@@ -1,0 +1,46 @@
+import * as THREE from 'three';
+
+/** Owns the renderer. The drawing buffer size is independent of the on-screen size. */
+export class Stage {
+  constructor(canvas, createScene) {
+    this.canvas = canvas;
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(1); // Buffer sizes below are exact pixels.
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.content = createScene(this.renderer);
+  }
+
+  setDuration(duration) {
+    this.content.setDuration(duration);
+  }
+
+  /** Resizes the drawing buffer without touching the canvas's CSS size. */
+  setBufferSize(width, height) {
+    this.renderer.setSize(width, height, false);
+    this.content.setAspect(width / height);
+  }
+
+  /** Switches to the exact output size, or throws if the GPU cannot provide it. */
+  setOutputSize({ width, height }) {
+    this.setBufferSize(width, height);
+    const gl = this.renderer.getContext();
+    if (gl.drawingBufferWidth !== width || gl.drawingBufferHeight !== height) {
+      throw new Error(`This device cannot render at ${width} × ${height}.`);
+    }
+  }
+
+  /** Draws the scene at `time` seconds. The result depends on nothing else. */
+  render(time) {
+    if (this.renderer.getContext().isContextLost()) {
+      throw new Error('The browser stopped the 3D renderer. Reload the page and try again.');
+    }
+    this.content.update(time);
+    this.renderer.render(this.content.scene, this.content.camera);
+  }
+}

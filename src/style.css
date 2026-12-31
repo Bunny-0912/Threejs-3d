@@ -1,28 +1,297 @@
-html,
+:root {
+  --ink: #241c17;
+  --surface: #30261f;
+  --line: #56473b;
+  --text: #f6ece0;
+  --muted: #c7b5a3;
+  --accent: #f08a5d;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
 body {
-  height: 100%;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 100vh;
+  height: 100dvh;
   margin: 0;
   overflow: hidden;
-  background: #1b2030;
+  background: var(--ink);
+  color: var(--text);
+  font: 15px/1.4 system-ui, sans-serif;
+}
+
+#stage {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  margin: max(12px, env(safe-area-inset-top)) 12px 12px;
+  overflow: hidden;
 }
 
 #scene {
-  position: fixed;
-  inset: 0;
   display: block;
-  width: 100%;
-  height: 100%;
+  border-radius: 6px;
+}
+
+#panel {
+  display: grid;
+  gap: 12px;
+  padding: 12px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  background: var(--surface);
+}
+
+button,
+select {
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  font: inherit;
+  cursor: pointer;
+}
+
+:is(button, select, a):focus-visible,
+input[type='range']:focus-visible,
+.segmented input:focus-visible + span {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+:disabled {
+  cursor: default;
+}
+
+/* Transport */
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+#play {
+  flex: none;
+  width: 44px;
+  padding: 10px;
+  background: var(--text);
+}
+
+#play svg {
+  display: block;
+  width: 24px;
+  fill: var(--ink);
+}
+
+#play[aria-label='Play'] .icon-pause,
+#play[aria-label='Pause'] .icon-play {
+  display: none;
+}
+
+#scrubber {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  margin: 0;
+  accent-color: var(--accent);
   touch-action: none;
 }
 
-#hint {
-  position: fixed;
-  left: 16px;
-  right: 16px;
-  bottom: 16px;
+#time {
+  flex: none;
+  min-width: 6.6em;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Settings */
+#settings {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  min-width: 0;
   margin: 0;
-  color: #c9d1e4;
-  font: 13px/1.5 system-ui, sans-serif;
+  padding: 0;
+  border: 0;
+}
+
+#settings:disabled,
+.transport:has(:disabled) {
+  opacity: 0.5;
+}
+
+.segmented {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(3, 1fr);
+  border-radius: 8px;
+  background: var(--ink);
+}
+
+.segmented label {
+  position: relative;
+}
+
+.segmented input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.segmented span {
+  display: grid;
+  place-content: center;
+  min-height: 48px;
+  padding: 4px 12px;
+  border-radius: 8px;
+  line-height: 1.2;
   text-align: center;
-  pointer-events: none;
+}
+
+.segmented small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.segmented input:checked + span {
+  background: var(--text);
+  color: var(--ink);
+}
+
+.segmented input:checked + span small {
+  color: inherit;
+}
+
+.field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+}
+
+.field select {
+  flex: 1;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  background: var(--ink);
+  color: var(--text);
+  font-size: 16px; /* Smaller text makes iOS zoom in on focus. */
+}
+
+/* Export */
+.export {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+#export {
+  grid-column: 1 / -1;
+  padding: 0 20px;
+  background: var(--accent);
+  color: var(--ink);
+  font-weight: 650;
+}
+
+#export.cancel {
+  background: var(--line);
+  color: var(--text);
+}
+
+#progress {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 4px;
+  background: var(--ink);
+  accent-color: var(--accent);
+}
+
+#progress::-webkit-progress-bar {
+  background: var(--ink);
+}
+
+#progress::-webkit-progress-value {
+  background: var(--accent);
+}
+
+#progress::-moz-progress-bar {
+  background: var(--accent);
+}
+
+#status {
+  min-height: 1.4em;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+#status.error {
+  color: #ffb4a0;
+}
+
+#save {
+  color: var(--accent);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* Desktop: settings and export share one row. */
+@media (min-width: 860px) and (min-height: 501px) {
+  #panel {
+    grid-template-columns: auto minmax(280px, 1fr);
+    align-items: start;
+    gap: 12px 32px;
+    padding-inline: 24px;
+  }
+
+  .transport {
+    grid-column: 1 / -1;
+  }
+
+  #settings {
+    grid-template-columns: auto auto auto;
+    gap: 20px;
+  }
+
+  .segmented {
+    grid-column: auto;
+  }
+}
+
+/* Phones held sideways: controls beside the preview. */
+@media (max-height: 500px) and (orientation: landscape) {
+  body {
+    grid-template-rows: 100%;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 40%);
+  }
+
+  #stage {
+    margin-left: max(12px, env(safe-area-inset-left));
+  }
+
+  #panel {
+    align-content: start;
+    overflow-y: auto;
+  }
 }

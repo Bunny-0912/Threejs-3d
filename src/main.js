@@ -1,129 +1,210 @@
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { createGui } from './gui.js';
-import { createLights } from './lights.js';
-import { createGround, createObjects } from './objects.js';
+import { AnimationController } from './animation.js';
+import { bitrateFor, FORMATS } from './config.js';
+import { exportVideo } from './export/index.js';
+import { createDemoScene } from './scene/demoScene.js';
+import { Stage } from './stage.js';
 
-const canvas = document.querySelector('#scene');
-const settings = {
-  animate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
-  speed: 1,
-  floatHeight: 0.15,
+const $ = (id) => document.getElementById(id);
+const ui = {
+  stage: $('stage'),
+  canvas: $('scene'),
+  play: $('play'),
+  scrubber: $('scrubber'),
+  time: $('time'),
+  settings: $('settings'),
+  duration: $('duration'),
+  fps: $('fps'),
+  export: $('export'),
+  progress: $('progress'),
+  status: $('status'),
+  save: $('save'),
 };
 
-// Renderer
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-
-// Scene
-const scene = new THREE.Scene();
-scene.background = new THREE.Color('#1b2030');
-scene.fog = new THREE.Fog(scene.background, 14, 32);
-
-const objects = createObjects();
-const lights = createLights();
-scene.add(createGround(), lights.ambient, lights.sun, ...objects);
-
-// Camera and controls
-const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
-camera.position.set(5, 4.5, 9);
-
-const controls = new OrbitControls(camera, canvas);
-controls.target.set(0, 1.2, 0);
-controls.enableDamping = true;
-controls.minDistance = 3;
-controls.maxDistance = 22;
-controls.maxPolarAngle = Math.PI / 2 - 0.05; // Stay above the ground.
-controls.autoRotateSpeed = 1;
-controls.saveState();
-
-// Selection
-const outline = new THREE.BoxHelper(objects[0], '#ffffff');
-scene.add(outline);
-
-const { showObject } = createGui({
-  settings,
-  scene,
-  lights,
-  controls,
-  objects,
-  onSelect: select,
-  onResetCamera: () => controls.reset(),
+const stage = new Stage(ui.canvas, createDemoScene);
+const animation = new AnimationController({
+  duration: Number(ui.duration.value),
+  fps: Number(ui.fps.value),
+  onFrame: showFrame,
 });
 
-function select(mesh) {
-  outline.setFromObject(mesh);
-  showObject(mesh);
+// Start with the shape that suits the screen.
+let format = window.innerHeight > window.innerWidth ? '9:16' : '16:9';
+let exportAbort = null; // Set while a video is being exported.
+let downloadUrl = null;
+
+/* Preview */
+
+function showFrame(frame) {
+  stage.render(animation.timeOf(frame));
+  ui.scrubber.value = frame;
+  ui.time.value = `${animation.timeOf(frame).toFixed(2)} / ${animation.duration} s`;
+  ui.scrubber.setAttribute('aria-valuetext', `${animation.timeOf(frame).toFixed(2)} seconds`);
 }
 
-select(objects[1]);
+/** Fits the canvas into the available space, keeping the video's shape. */
+function layout() {
+  const { width, height } = FORMATS[format];
+  const scale = Math.min(ui.stage.clientWidth / width, ui.stage.clientHeight / height);
+  const cssWidth = Math.max(1, Math.floor(width * scale));
+  const cssHeight = Math.max(1, Math.floor(height * scale));
+  ui.canvas.style.width = `${cssWidth}px`;
+  ui.canvas.style.height = `${cssHeight}px`;
 
-const raycaster = new THREE.Raycaster();
-const pointer = new THREE.Vector2();
-const pointerDown = new THREE.Vector2();
-
-function pick(event) {
-  const rect = canvas.getBoundingClientRect();
-  pointer.set(
-    ((event.clientX - rect.left) / rect.width) * 2 - 1,
-    -((event.clientY - rect.top) / rect.height) * 2 + 1,
-  );
-  raycaster.setFromCamera(pointer, camera);
-  return raycaster.intersectObjects(objects)[0]?.object;
+  // While exporting, the drawing buffer belongs to the exporter.
+  if (exportAbort) return;
+  const density = Math.min(window.devicePixelRatio, 2);
+  const bufferScale = Math.min(1, scale * density);
+  stage.setBufferSize(Math.round(width * bufferScale), Math.round(height * bufferScale));
+  showFrame(animation.frame);
 }
 
-canvas.addEventListener('pointerdown', (event) => {
-  pointerDown.set(event.clientX, event.clientY);
-});
-
-canvas.addEventListener('click', (event) => {
-  // Ignore the click that ends an orbit drag.
-  if (pointerDown.distanceTo(new THREE.Vector2(event.clientX, event.clientY)) > 5) return;
-  const mesh = pick(event);
-  if (mesh) select(mesh);
-});
-
-canvas.addEventListener('pointermove', (event) => {
-  if (event.buttons === 0) canvas.style.cursor = pick(event) ? 'pointer' : 'grab';
-});
-
-// Responsive sizing
-function resize() {
-  const { innerWidth: width, innerHeight: height } = window;
-  camera.aspect = width / height;
-  // Widen the vertical field of view on narrow screens so every object stays in frame.
-  camera.fov = camera.aspect < 1 ? Math.min(45 / camera.aspect, 80) : 45;
-  camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setSize(width, height, false);
+function setPlaying(playing) {
+  if (playing) animation.play();
+  else animation.pause();
+  ui.play.setAttribute('aria-label', playing ? 'Pause' : 'Play');
 }
 
-window.addEventListener('resize', resize);
-resize();
+function applyTiming() {
+  const duration = Number(ui.duration.value);
+  stage.setDuration(duration);
+  animation.configure({ duration, fps: Number(ui.fps.value) });
+  ui.scrubber.max = animation.frameCount - 1;
+  showFrame(animation.frame);
+}
 
-// Render loop
-const timer = new THREE.Timer();
-timer.connect(document); // Avoids a time jump after the tab was hidden.
-let elapsed = 0;
+function loop(now) {
+  requestAnimationFrame(loop);
+  if (!exportAbort) animation.tick(now);
+}
 
-renderer.setAnimationLoop((timestamp) => {
-  timer.update(timestamp);
-  const delta = timer.getDelta();
+/* Export */
 
-  if (settings.animate) {
-    const step = delta * settings.speed;
-    elapsed += step;
-    objects.forEach((mesh, index) => {
-      mesh.rotation.x += step * 0.25;
-      mesh.rotation.y += step * 0.5;
-      mesh.position.y =
-        mesh.userData.baseY + Math.sin(elapsed * 1.5 + index * 1.2) * settings.floatHeight;
+function setStatus(message, isError = false) {
+  ui.status.textContent = message;
+  ui.status.classList.toggle('error', isError);
+}
+
+function setExporting(exporting) {
+  ui.settings.disabled = exporting;
+  ui.play.disabled = exporting;
+  ui.scrubber.disabled = exporting;
+  ui.progress.hidden = !exporting;
+  ui.export.textContent = exporting ? 'Cancel' : 'Render & Download Video';
+  ui.export.classList.toggle('cancel', exporting);
+}
+
+function clearDownload() {
+  if (downloadUrl) URL.revokeObjectURL(downloadUrl);
+  downloadUrl = null;
+  ui.save.hidden = true;
+}
+
+function offerDownload(blob, filename) {
+  downloadUrl = URL.createObjectURL(blob);
+  ui.save.href = downloadUrl;
+  ui.save.download = filename;
+  ui.save.hidden = false;
+  ui.save.click();
+}
+
+async function startExport() {
+  const { fps, frameCount } = animation;
+  const size = FORMATS[format];
+  const resumeFrame = animation.frame;
+
+  setPlaying(false);
+  clearDownload();
+  exportAbort = new AbortController();
+  setExporting(true);
+  setStatus('Preparing…');
+  ui.progress.value = 0;
+  const startedAt = performance.now();
+
+  try {
+    stage.setOutputSize(size);
+    const video = await exportVideo({
+      canvas: ui.canvas,
+      ...size,
+      fps,
+      frameCount,
+      bitrate: bitrateFor(size, fps),
+      signal: exportAbort.signal,
+      renderFrame: (index) => stage.render(animation.timeOf(index)),
+      onProgress: (done) => {
+        ui.progress.value = done / frameCount;
+        const secondsLeft = (((performance.now() - startedAt) / done) * (frameCount - done)) / 1000;
+        // Announcing every frame would flood screen readers.
+        if (done % 10 === 0 || done === frameCount) {
+          setStatus(
+            done === frameCount
+              ? 'Finishing the file…'
+              : `Frame ${done} of ${frameCount}${done > 0 ? `, about ${Math.ceil(secondsLeft)} s left` : ''}`,
+          );
+        }
+      },
     });
-  }
 
-  outline.update();
-  controls.update(delta);
-  renderer.render(scene, camera);
+    offerDownload(
+      video.blob,
+      `video-${size.width}x${size.height}-${fps}fps.${video.extension}`,
+    );
+    const megabytes = (video.blob.size / 1e6).toFixed(1);
+    setStatus(
+      video.slow
+        ? `Saved (${video.label}, ${megabytes} MB). This device was too slow to record at full speed, so the video runs longer than planned.`
+        : `Saved (${video.label}, ${megabytes} MB)`,
+    );
+  } catch (error) {
+    if (exportAbort.signal.aborted) {
+      setStatus('Export canceled');
+    } else {
+      console.error(error);
+      setStatus(`Export failed: ${error.message}`, true);
+    }
+  } finally {
+    exportAbort = null;
+    setExporting(false);
+    animation.frame = resumeFrame;
+    layout();
+  }
+}
+
+/* Events */
+
+ui.play.addEventListener('click', () => setPlaying(!animation.playing));
+
+ui.scrubber.addEventListener('input', () => {
+  setPlaying(false);
+  animation.seek(Number(ui.scrubber.value));
 });
+
+ui.duration.addEventListener('change', applyTiming);
+ui.fps.addEventListener('change', applyTiming);
+
+document.querySelectorAll('input[name="format"]').forEach((input) => {
+  input.checked = input.value === format;
+  input.addEventListener('change', () => {
+    format = input.value;
+    layout();
+  });
+});
+
+ui.export.addEventListener('click', () => {
+  if (exportAbort) exportAbort.abort();
+  else startExport();
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.code !== 'Space' || exportAbort) return;
+  if (event.target.closest('button, select, a, input[type="radio"]')) return;
+  event.preventDefault();
+  setPlaying(!animation.playing);
+});
+
+/* Start */
+
+applyTiming();
+new ResizeObserver(layout).observe(ui.stage);
+layout();
+setPlaying(!window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+requestAnimationFrame(loop);
