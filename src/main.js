@@ -212,9 +212,14 @@ if (expressions) {
 
 const { actions } = stage.content;
 if (actions) {
-  for (const name of actions) {
-    const label = name.replaceAll('_', ' ');
-    ui.action.add(new Option(label[0].toUpperCase() + label.slice(1), name));
+  for (const [title, names] of Object.entries(actions)) {
+    const section = document.createElement('optgroup');
+    section.label = title;
+    for (const name of names) {
+      const label = name.replaceAll('_', ' ');
+      section.append(new Option(label[0].toUpperCase() + label.slice(1), name));
+    }
+    ui.action.add(section);
   }
   ui.actionField.hidden = false;
   ui.action.addEventListener('change', () => {

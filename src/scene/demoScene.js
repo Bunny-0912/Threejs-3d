@@ -2,7 +2,7 @@ import gsap from 'gsap';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { EXPRESSIONS, expressionAt } from '../engine/characterSystem/faceTexture.js';
-import { createHeroCharacter, HERO_ACTIONS, REST_POSE } from '../engine/characterSystem/heroCharacter.js';
+import { createHeroCharacter, HERO_ACTIONS, REST_POSE, TRAIL } from '../engine/characterSystem/heroCharacter.js';
 import { blobGeometry, createToonLights, toonMaterial, toonMesh } from '../engine/characterSystem/toon.js';
 
 const BACKDROP = '#b9dcf2';
@@ -18,6 +18,27 @@ const ACTION_LENGTH = 5; // Seconds. Every hero action loops or finishes within 
 const ACTION_TURN = 0.75;
 const WALK_CADENCE = 1.3; // Step cycles (two steps) per second in the directional walks.
 const WALK_ZOOM = 1.15; // Keeps his feet in the picture when he comes close.
+
+/**
+ * Framing for actions that need their own: `y` is the height in the middle of the picture,
+ * `zoom` how much more of the scene is visible, `x` a shift to screen right and `above`
+ * how far the camera looks down from.
+ */
+const ACTION_VIEWS = {
+  superman_fly: { y: 2.1, zoom: 1.1 },
+  aerial_clash: { y: 2.35, zoom: 1.25 },
+  slam_fall: { y: 2.4, zoom: 1.3 },
+  open_door: { x: 0.5, zoom: 1.05 },
+  sleep: { x: -0.15, y: 1.1, zoom: 1.1, above: 1.5 },
+};
+
+/** The Action menu's sections. Hero actions not listed here come first, as "Basics". */
+const ACTION_SECTIONS = {
+  'Ground fighting': ['fight_stance', 'punch', 'kick', 'block', 'dodge', 'hit_react'],
+  'Aerial & superhero': ['superman_fly', 'aerial_clash', 'slam_fall'],
+  Vehicles: ['ride_bicycle', 'ride_motorcycle', 'drive_car'],
+  Everyday: ['open_door', 'use_phone', 'call_phone', 'think_pose', 'clap', 'thumbs_up', 'sleep', 'stretch'],
+};
 
 /** The hero's face through the story. Add, move or change keyframes here. */
 const EXPRESSION_KEYFRAMES = [
@@ -100,7 +121,7 @@ function walkTurnAway(time) {
  * same interface: { scene, camera, setAspect, setDuration, update }. Optional extras:
  * `ready`, a promise for anything that loads before the first frame, `expressions` with
  * setExpression(name), which fill the Expression menu, and `actions` with
- * setAction(name), which fill the Action menu.
+ * setAction(name), which fill the Action menu: { 'Section title': [names] }.
  *
  * Rule for clean exports: everything drawn must be a function of time. No
  * Math.random(), no clocks and no "+= delta" inside update().
@@ -143,15 +164,19 @@ export function createDemoScene() {
     const time = videoTime % (walk?.length ?? ACTION_LENGTH);
     let tracked = 0; // How far the camera follows him along z.
     if (walk) tracked = poseDirectionalWalk(hero, chosenAction, time) * walk.track;
-    else hero.setAction(chosenAction, time, { turn: ACTION_TURN, showProps: true });
+    else {
+      const turn = HERO_ACTIONS[chosenAction].turn ?? ACTION_TURN;
+      hero.setAction(chosenAction, time, { turn, showProps: true });
+    }
     const blink = Math.max(0, 1 - Math.abs(time - 2.2) / 0.09);
     hero.setExpression(chosenExpression ?? HERO_ACTIONS[chosenAction]?.expression ?? 'happy', { blink });
     box.visible = false;
     confetti.group.visible = false;
-    const height = frame.height * (walk ? WALK_ZOOM : 1);
+    const { x = 0, y = FRAME_CENTER, zoom = walk ? WALK_ZOOM : 1, above = 0.35 } = ACTION_VIEWS[chosenAction] ?? {};
+    const height = frame.height * zoom;
     const distance = height / 2 / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-    camera.position.set(0, FRAME_CENTER + 0.35, distance + tracked);
-    camera.lookAt(0, FRAME_CENTER, tracked);
+    camera.position.set(x, y + above, distance + tracked);
+    camera.lookAt(x, y, tracked);
   }
 
   return {
@@ -164,7 +189,11 @@ export function createDemoScene() {
       chosenExpression = name;
     },
 
-    actions: [...Object.keys(HERO_ACTIONS), ...Object.keys(DIRECTIONAL_WALKS)],
+    actions: {
+      Basics: Object.keys(HERO_ACTIONS).filter((name) => !Object.values(ACTION_SECTIONS).flat().includes(name)),
+      'Directional walks': Object.keys(DIRECTIONAL_WALKS),
+      ...ACTION_SECTIONS,
+    },
 
     /** Shows one action for the whole video, or follows the story again with null. */
     setAction(name) {
@@ -190,6 +219,11 @@ export function createDemoScene() {
       }
       const repeats = Math.max(1, Math.round(duration / STORY_LENGTH));
       const storyTime = ((time / duration) * repeats * STORY_LENGTH) % STORY_LENGTH;
+      // His poses a moment ago, for the drawstrings.
+      const trail = TRAIL.map((ago) => {
+        timeline.time(Math.max(0, storyTime - ago));
+        return { ...pose };
+      });
       timeline.time(storyTime);
 
       const breath = Math.sin((storyTime / STORY_LENGTH) * Math.PI * 2 * 5);
@@ -199,7 +233,7 @@ export function createDemoScene() {
         leftY: pose.leftY + breath * 0.012,
         rightY: pose.rightY + breath * 0.012 + pose.wave * 0.02,
         rightX: pose.rightX + pose.wave * 0.13,
-      });
+      }, trail);
 
       const { expression, from, mix } = chosenExpression
         ? { expression: chosenExpression }
