@@ -14,8 +14,10 @@ const HOME = -1.25;
 const BOX_X = 1.3;
 const BOX_SIZE = 0.8;
 const BURST = 7.12; // When the box pops.
-const ACTION_LENGTH = 5; // Seconds. Every action loops or finishes within this.
+const ACTION_LENGTH = 5; // Seconds. Every hero action loops or finishes within this.
 const ACTION_TURN = 0.75;
+const WALK_CADENCE = 1.3; // Step cycles (two steps) per second in the directional walks.
+const WALK_ZOOM = 1.15; // Keeps his feet in the picture when he comes close.
 
 /** The hero's face through the story. Add, move or change keyframes here. */
 const EXPRESSION_KEYFRAMES = [
@@ -28,6 +30,70 @@ const EXPRESSION_KEYFRAMES = [
   { at: 8.6, expression: 'happy' },
 ];
 const BLINKS = [0.9, 2.2, 4.75, 9.3];
+
+/**
+ * Walks towards and away from the camera, for the Action menu and for stories. `length`
+ * is in seconds, and `track` is how much of his movement the camera follows. `move`
+ * gives his position `z`, his `speed` and his `turn` (0 faces the camera).
+ */
+export const DIRECTIONAL_WALKS = {
+  walk_toward_camera: { length: 5, track: 0, move: (time) => walkStraight(time, -4, 1.5, 5) },
+  walk_away: { length: 5, track: 0, move: (time) => walkStraight(time, 1.5, -4, 5) },
+  walk_turn_away: { length: 10, track: 0.25, move: walkTurnAway },
+};
+
+/**
+ * Poses the hero `time` seconds into one of DIRECTIONAL_WALKS, and returns his z. To use
+ * one in a story, call it in update() instead of hero.setPose():
+ * poseDirectionalWalk(hero, 'walk_away', storyTime - 3). `settings` override the pose.
+ */
+export function poseDirectionalWalk(hero, name, time, settings = {}) {
+  const { length, move } = DIRECTIONAL_WALKS[name];
+  const t = THREE.MathUtils.clamp(time, 0, length);
+  const { z, speed, turn, headTurn = 0 } = move(t);
+  // Each cycle covers two strides, so this stride keeps the planted foot in place.
+  const stride = speed / (2 * WALK_CADENCE);
+  const swing = 0.5 + 0.5 * Math.min(1, speed);
+  hero.setPose({
+    walk: 1, forward: 1, step: t * WALK_CADENCE, stride, turn, headTurn,
+    crouch: 0.03, leftSwing: swing, rightSwing: swing, ...settings,
+  });
+  hero.object.position.z = z; // The pose only places him along x.
+  return z;
+}
+
+function walkStraight(time, from, to, length) {
+  return {
+    z: THREE.MathUtils.lerp(from, to, time / length),
+    speed: Math.abs(to - from) / length,
+    turn: to > from ? 0 : Math.PI,
+  };
+}
+
+/** Walks up to the camera, turns around stepping on the spot, and walks off. */
+function walkTurnAway(time) {
+  const [start, near, far] = [-3, 1, -4];
+  const length = 10;
+  const pivot = 1.2; // Seconds spent turning.
+  const ramp = 0.6; // Seconds to slow down before the turn, and to speed up after it.
+  // Each ramp covers half the distance of a full-speed walk.
+  const speed = (near - start + near - far) / (length - pivot - ramp);
+  const stop = (near - start) / speed + ramp / 2;
+  const go = stop + pivot;
+
+  // Time left until he stops, or passed since he set off again.
+  const walking = time < stop ? stop - time : Math.max(0, time - go);
+  const u = Math.min(1, walking / ramp);
+  // The integral of the eased speed below.
+  const distance = speed * (ramp * (u ** 3 - u ** 4 / 2) + Math.max(0, walking - ramp));
+  const turned = THREE.MathUtils.clamp((time - stop) / pivot, 0, 1);
+  return {
+    z: near - distance,
+    speed: speed * THREE.MathUtils.smoothstep(u, 0, 1),
+    turn: Math.PI * THREE.MathUtils.smoothstep(turned, 0, 1),
+    headTurn: 0.35 * Math.sin(turned * Math.PI) ** 2, // The head leads the turn.
+  };
+}
 
 /**
  * The demo scene. To make your own video, replace this file with one returning the
@@ -72,15 +138,20 @@ export function createDemoScene() {
   let chosenAction = null;
 
   /** The hero alone, in the middle of the picture. */
-  function showAction(time) {
-    hero.setAction(chosenAction, time, { turn: ACTION_TURN, showProps: true });
+  function showAction(videoTime) {
+    const walk = DIRECTIONAL_WALKS[chosenAction];
+    const time = videoTime % (walk?.length ?? ACTION_LENGTH);
+    let tracked = 0; // How far the camera follows him along z.
+    if (walk) tracked = poseDirectionalWalk(hero, chosenAction, time) * walk.track;
+    else hero.setAction(chosenAction, time, { turn: ACTION_TURN, showProps: true });
     const blink = Math.max(0, 1 - Math.abs(time - 2.2) / 0.09);
-    hero.setExpression(chosenExpression ?? HERO_ACTIONS[chosenAction].expression, { blink });
+    hero.setExpression(chosenExpression ?? HERO_ACTIONS[chosenAction]?.expression ?? 'happy', { blink });
     box.visible = false;
     confetti.group.visible = false;
-    const distance = frame.height / 2 / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-    camera.position.set(0, FRAME_CENTER + 0.35, distance);
-    camera.lookAt(0, FRAME_CENTER, 0);
+    const height = frame.height * (walk ? WALK_ZOOM : 1);
+    const distance = height / 2 / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+    camera.position.set(0, FRAME_CENTER + 0.35, distance + tracked);
+    camera.lookAt(0, FRAME_CENTER, tracked);
   }
 
   return {
@@ -93,7 +164,7 @@ export function createDemoScene() {
       chosenExpression = name;
     },
 
-    actions: Object.keys(HERO_ACTIONS),
+    actions: [...Object.keys(HERO_ACTIONS), ...Object.keys(DIRECTIONAL_WALKS)],
 
     /** Shows one action for the whole video, or follows the story again with null. */
     setAction(name) {
@@ -114,7 +185,7 @@ export function createDemoScene() {
 
     update(time) {
       if (chosenAction) {
-        showAction(time % ACTION_LENGTH);
+        showAction(time);
         return;
       }
       const repeats = Math.max(1, Math.round(duration / STORY_LENGTH));
