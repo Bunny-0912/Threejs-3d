@@ -53,6 +53,19 @@
           Character
           <select id="character" autocomplete="off"></select>
         </label>
+        <label class="field" id="hair-style-field" hidden>
+          Hair style
+          <select id="hair-style" autocomplete="off">
+            <option value="">Character's own</option>
+          </select>
+        </label>
+        <div class="field" id="hair-color-field" hidden>
+          <label for="hair-color">Hair color</label>
+          <select id="hair-color" autocomplete="off">
+            <option value="">Character's own</option>
+          </select>
+          <div class="swatches" id="hair-swatches" role="group" aria-label="Hair color swatches"></div>
+        </div>
         <label class="field" id="expression-field" hidden>
           Expression
           <select id="expression">

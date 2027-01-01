@@ -1,5 +1,7 @@
 import { AnimationController } from './animation.js';
 import { bitrateFor, FORMATS } from './config.js';
+import { characterPreset, setHairPreview } from './engine/characterSystem/characterPresets.js';
+import { HAIR_COLORS, HAIR_STYLES, HATS } from './engine/characterSystem/headwear.js';
 import { exportVideo } from './export/index.js';
 import { createDemoScene } from './scene/demoScene.js';
 import { Stage } from './stage.js';
@@ -16,6 +18,11 @@ const ui = {
   fps: $('fps'),
   characterField: $('character-field'),
   character: $('character'),
+  hairStyleField: $('hair-style-field'),
+  hairStyle: $('hair-style'),
+  hairColorField: $('hair-color-field'),
+  hairColor: $('hair-color'),
+  hairSwatches: $('hair-swatches'),
   expressionField: $('expression-field'),
   expression: $('expression'),
   actionField: $('action-field'),
@@ -210,10 +217,50 @@ if (characters) {
   }
   ui.character.selectedIndex = 0; // Browsers may restore the last choice on reload.
   ui.characterField.hidden = false;
-  ui.character.addEventListener('change', () => {
-    stage.content.setCharacter(ui.character.value);
-    showFrame(animation.frame);
+
+  const readable = (name) => {
+    const label = name.replaceAll('_', ' ');
+    return label[0].toUpperCase() + label.slice(1);
+  };
+  ui.hairStyle.add(new Option('None (bald)', 'none'));
+  for (const [title, names] of [['Hairstyles', Object.keys(HAIR_STYLES)], ['Caps', Object.keys(HATS)]]) {
+    const section = document.createElement('optgroup');
+    section.label = title;
+    for (const name of names) section.append(new Option(readable(name), name));
+    ui.hairStyle.add(section);
+  }
+  const swatches = Object.entries(HAIR_COLORS).map(([label, color]) => {
+    ui.hairColor.add(new Option(label, color));
+    const swatch = document.createElement('button');
+    swatch.type = 'button';
+    swatch.title = label;
+    swatch.setAttribute('aria-label', label);
+    swatch.style.setProperty('--swatch', color);
+    swatch.addEventListener('click', () => {
+      ui.hairColor.value = color;
+      recast();
+    });
+    ui.hairSwatches.append(swatch);
+    return { swatch, color };
   });
+  const markSwatch = () => {
+    const { hair, hairColor } = characterPreset(ui.character.value);
+    for (const { swatch, color } of swatches) {
+      swatch.setAttribute('aria-pressed', hair !== 'none' && color === hairColor);
+    }
+  };
+  /** Shows the chosen character with the chosen hair. */
+  function recast() {
+    setHairPreview({ style: ui.hairStyle.value, color: ui.hairColor.value });
+    stage.content.setCharacter(ui.character.value);
+    markSwatch();
+    showFrame(animation.frame);
+  }
+  for (const menu of [ui.hairStyle, ui.hairColor]) menu.selectedIndex = 0;
+  for (const menu of [ui.character, ui.hairStyle, ui.hairColor]) menu.addEventListener('change', recast);
+  markSwatch();
+  ui.hairStyleField.hidden = false;
+  ui.hairColorField.hidden = false;
 }
 
 const { expressions } = stage.content;
