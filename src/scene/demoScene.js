@@ -1,42 +1,35 @@
 import gsap from 'gsap';
 import * as THREE from 'three';
-import { BODY_PRESETS, createCharacter, EXPRESSIONS } from '../engine/characterSystem/characterBase.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { EXPRESSIONS, expressionAt } from '../engine/characterSystem/faceTexture.js';
+import { createHeroCharacter, REST_POSE } from '../engine/characterSystem/heroCharacter.js';
+import { blobGeometry, createToonLights, toonMaterial, toonMesh } from '../engine/characterSystem/toon.js';
 
-const BACKDROP = '#b7a6ea';
-const FOV = 30;
-// One turn on the spot, one pose per quarter.
-const POSES = ['front', 'three_quarter', 'side_profile', 'three_quarter'];
-// The hero acts instead: [angle, expression] per quarter.
-const HERO_POSES = [
-  ['front', 'happy'],
-  ['three_quarter', 'smug'],
-  ['front', 'shocked'],
-  ['three_quarter', 'neutral'],
+const BACKDROP = '#b9dcf2';
+const FOV = 28;
+const STORY_LENGTH = 10; // Seconds. Other durations repeat or stretch it.
+const HOME = -1.25;
+const BOX_X = 1.3;
+const BOX_SIZE = 0.8;
+const BURST = 7.12; // When the box pops.
+
+/** The hero's face through the story. Add, move or change keyframes here. */
+const EXPRESSION_KEYFRAMES = [
+  { at: 0, expression: 'happy' },
+  { at: 2.9, expression: 'shocked' },
+  { at: 4.2, expression: 'smug' },
+  { at: 5.35, expression: 'angry' },
+  { at: 6.25, expression: 'determined' },
+  { at: BURST, expression: 'excited' },
+  { at: 8.6, expression: 'happy' },
 ];
-
-/**
- * Where everyone stands. `presets` follows the order of BODY_PRESETS, `steps` are
- * [width, height, front edge z] blocks, and `frame` is the area the camera must show.
- */
-const LAYOUTS = {
-  wide: {
-    hero: [0, 0, 1],
-    presets: [[-5, 0, 0.3], [-3.45, 0, 0], [-1.85, 0, -0.3], [1.85, 0, -0.3], [3.6, 0, 0], [5.2, 0, 0.3]],
-    steps: [],
-    frame: { width: 12.6, height: 4, centerY: 1.5 },
-  },
-  tall: {
-    hero: [0, 0, 1.7],
-    presets: [[-1.6, 2.3, -0.6], [0, 2.3, -0.6], [1.6, 2.3, -0.6], [-1.75, 4.7, -2.3], [0, 4.7, -2.3], [1.65, 4.7, -2.3]],
-    steps: [[40, 2.3, 0.1], [40, 4.7, -1.6]],
-    frame: { width: 5.9, height: 8.8, centerY: 3.5 },
-  },
-};
+const BLINKS = [0.9, 2.2, 4.75, 9.3];
 
 /**
  * The demo scene. To make your own video, replace this file with one returning the
- * same interface: { scene, camera, ready, setAspect, setDuration, update }. `ready`
- * is optional: a promise for anything that loads before the first frame.
+ * same interface: { scene, camera, setAspect, setDuration, update }. Optional extras:
+ * `ready`, a promise for anything that loads before the first frame, and `expressions`
+ * with setExpression(name), which fill the Expression menu.
  *
  * Rule for clean exports: everything drawn must be a function of time. No
  * Math.random(), no clocks and no "+= delta" inside update().
@@ -44,126 +37,288 @@ const LAYOUTS = {
 export function createDemoScene() {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(BACKDROP);
-  scene.fog = new THREE.Fog(BACKDROP, 24, 48);
-
+  scene.fog = new THREE.Fog(BACKDROP, 14, 34);
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 80);
 
-  // Lighting. The sun stays on the camera's side: seen edge-on, a flat character
-  // would cast only a thin line.
-  const sun = new THREE.DirectionalLight('#fff3e0', 3);
+  const { ambient, sun } = createToonLights();
+  sun.position.set(-3.2, 6.5, 5.5);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.radius = 3;
+  sun.shadow.radius = 2;
   sun.shadow.normalBias = 0.03;
-  Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 34 });
-  scene.add(sun, sun.target, new THREE.HemisphereLight('#ffffff', '#b9a4f0', 2));
+  Object.assign(sun.shadow.camera, { left: -4.5, right: 4.5, top: 5, bottom: -4, near: 1, far: 18 });
 
-  const ground = new THREE.MeshStandardMaterial({ color: '#c3b1f5', roughness: 1 });
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(60, 64), ground);
+  const floor = new THREE.Mesh(
+    new THREE.CircleGeometry(60, 64),
+    new THREE.MeshLambertMaterial({ color: '#a9dba0', toneMapped: false }),
+  );
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
 
-  const steps = LAYOUTS.tall.steps.map(([width, height, front]) => {
-    const step = new THREE.Mesh(new THREE.BoxGeometry(width, height, 3), ground);
-    step.position.set(0, height / 2, front - 1.5);
-    step.castShadow = true;
-    step.receiveShadow = true;
-    return step;
-  });
+  const hero = createHeroCharacter();
+  const box = createMysteryBox();
+  const confetti = createConfetti();
+  scene.add(ambient, sun, floor, createClouds(), hero.object, box, confetti.group);
 
-  const hero = createCharacter({
-    character: 'hero_green_hoodie',
-    expression: 'happy',
-    expressions: EXPRESSIONS,
-    resolution: 3,
-  });
-  const presets = Object.keys(BODY_PRESETS).map((preset) => createCharacter({ preset }));
-  const cast = [hero, ...presets];
-  scene.add(floor, ...steps, ...cast.map(({ mesh }) => mesh));
-
-  let layout = LAYOUTS.wide;
-  let cameraDistance = 15;
-  let animation = createTimeline(10);
+  const { timeline, pose, prop, view } = createStory();
+  let duration = STORY_LENGTH;
+  let frame = { width: 1, height: 1 };
+  let chosenExpression = null;
 
   return {
     scene,
     camera,
-    ready: Promise.all(cast.map(({ ready }) => ready)),
+    expressions: EXPRESSIONS,
+
+    /** Holds one expression for the whole video, or follows the story again with null. */
+    setExpression(name) {
+      chosenExpression = name;
+    },
 
     setAspect(aspect) {
-      layout = aspect > 1.2 ? LAYOUTS.wide : LAYOUTS.tall;
-      const { frame } = layout;
-      const visibleHeight = Math.max(frame.height, frame.width / aspect);
-      cameraDistance = visibleHeight / 2 / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-      steps.forEach((step) => {
-        step.visible = layout === LAYOUTS.tall;
-      });
+      // Fit the action's width and the hero's height, whichever needs more room.
+      const height = Math.max(3.9, 3.2 / aspect);
+      frame = { height, width: height * aspect };
       camera.aspect = aspect;
       camera.updateProjectionMatrix();
     },
 
-    setDuration(duration) {
-      animation.timeline.kill();
-      animation = createTimeline(duration);
+    setDuration(seconds) {
+      duration = seconds;
     },
 
     update(time) {
-      const { timeline, view, duration, turns } = animation;
-      timeline.time(time);
-      const progress = time / duration;
+      const repeats = Math.max(1, Math.round(duration / STORY_LENGTH));
+      const storyTime = ((time / duration) * repeats * STORY_LENGTH) % STORY_LENGTH;
+      timeline.time(storyTime);
 
-      const { centerY } = layout.frame;
-      camera.position.set(
-        Math.sin(view.azimuth) * cameraDistance,
-        centerY + view.lift,
-        Math.cos(view.azimuth) * cameraDistance,
-      );
-      camera.lookAt(0, centerY, 0);
-
-      sun.target.position.set(0, centerY, 0);
-      sun.position.set(Math.sin(view.sunAngle) * 9, centerY + 10, Math.cos(view.sunAngle) * 9);
-
-      cast.forEach((character, index) => {
-        const [x, y, z] = index === 0 ? layout.hero : layout.presets[index - 1];
-        // The turn ripples through the cast. It starts mid-pose, so the video loops.
-        const beat = THREE.MathUtils.euclideanModulo(
-          progress * turns * POSES.length + 0.5 - index * 0.06,
-          POSES.length,
-        );
-        const pose = Math.floor(beat);
-        const withinPose = beat - pose;
-        // 1 at the instant the drawing changes, 0 through the rest of the pose.
-        const change = 1 - THREE.MathUtils.smoothstep(Math.min(withinPose, 1 - withinPose), 0, 0.14);
-        const breath = Math.sin(progress * turns * 2 * Math.PI * 2 - index * 0.8) * 0.01;
-
-        // Scale evenly: squashing would turn the round heads into ovals.
-        if (character === hero) {
-          const [angle, expression] = HERO_POSES[pose];
-          hero.setAngle(angle);
-          hero.setExpression(expression);
-        } else {
-          character.setAngle(POSES[pose]);
-        }
-        character.mesh.position.set(x, y + change * 0.14, z);
-        character.mesh.scale.setScalar(1 + breath);
-        character.faceCamera(camera);
+      const breath = Math.sin((storyTime / STORY_LENGTH) * Math.PI * 2 * 5);
+      hero.setPose({
+        ...pose,
+        crouch: pose.crouch + 0.008 * (1 + breath),
+        leftY: pose.leftY + breath * 0.012,
+        rightY: pose.rightY + breath * 0.012 + pose.wave * 0.02,
+        rightX: pose.rightX + pose.wave * 0.13,
       });
+
+      const { expression, from, mix } = chosenExpression
+        ? { expression: chosenExpression }
+        : expressionAt(EXPRESSION_KEYFRAMES, storyTime);
+      const blink = Math.max(...BLINKS.map((at) => 1 - Math.min(1, Math.abs(storyTime - at) / 0.09)));
+      hero.setExpression(expression, { from, mix, blink });
+
+      box.visible = prop.size > 0.001 && prop.y < 6;
+      box.position.set(BOX_X + prop.shake * Math.sin(storyTime * 55) * 0.03, prop.y, 0.05);
+      box.rotation.y = -0.35;
+      box.scale.set(prop.size * (2 - prop.squash), prop.size * prop.squash, prop.size * (2 - prop.squash));
+      confetti.update(storyTime - BURST);
+
+      // Close-ups may not crop the action in narrow formats.
+      const zoom = Math.max(view.zoom, Math.min(1, 2.5 / frame.width));
+      const distance = (frame.height * zoom) / 2 / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+      const centerY = THREE.MathUtils.lerp(1.5, view.y, (1 - zoom) / (1 - view.zoom || 1));
+      camera.position.set(view.x + view.orbit * distance, centerY + 0.35, distance);
+      camera.lookAt(view.x, centerY, 0);
     },
   };
 }
 
+/* ---------------------------------- Story --------------------------------- */
+
+const hands = (side, x, y, z, curl = 0.35, palm = 0) => {
+  const sign = side === 'left' ? 1 : -1;
+  return {
+    [`${side}X`]: sign * x, [`${side}Y`]: y, [`${side}Z`]: z, [`${side}Curl`]: curl, [`${side}Palm`]: palm,
+  };
+};
+const REST_LEFT = hands('left', 0.56, 0.02, 0.1);
+const REST_RIGHT = hands('right', 0.56, 0.02, 0.1);
+
 /** GSAP keyframes. Every track ends on its starting value, so the video loops. */
-function createTimeline(duration) {
-  const view = { azimuth: -0.2, lift: 1.8, sunAngle: -0.75 };
-  const half = { duration: duration / 2, ease: 'sine.inOut', yoyo: true, repeat: 1 };
-  const timeline = gsap
-    .timeline({ paused: true })
-    .to(view, { azimuth: 0.2, lift: 2.8, ...half }, 0)
-    .to(view, { sunAngle: -0.35, ...half }, 0);
+function createStory() {
+  // He starts mid-wave, so the first frame already says hello.
+  const waving = hands('right', 0.66, 1.12, 0.16, 0.02, 1);
+  const pose = { ...REST_POSE, ...waving, x: HOME, turn: 0.12, headTilt: -0.1, wave: 0 };
+  const prop = { y: 8, size: 1, squash: 1, shake: 0 };
+  const view = { x: -0.95, y: 1.5, zoom: 1, orbit: 0 };
+  const start = { ...pose };
+
+  const timeline = gsap.timeline({ paused: true });
+  const act = (at, duration, values, ease = 'power2.inOut') => timeline.to(pose, { ...values, duration, ease }, at);
+  const show = (at, duration, values, ease = 'sine.inOut') => timeline.to(view, { ...values, duration, ease }, at);
+  const move = (at, duration, values, ease = 'none') => timeline.to(prop, { ...values, duration, ease }, at);
+
+  // Hello!
+  act(0, 0.25, { wave: 1 }, 'sine.inOut');
+  act(0.25, 0.25, { wave: -1 }, 'sine.inOut');
+  act(0.5, 0.25, { wave: 1 }, 'sine.inOut');
+  act(0.75, 0.25, { wave: 0 }, 'sine.inOut');
+
+  // Strolls across. Two cycles of 0.7 units, matched by `stride`, so no foot slides.
+  act(1, 0.35, { ...REST_RIGHT, turn: 1.05, headTilt: 0, headTurn: -0.45 });
+  act(1.15, 0.25, { walk: 1 }, 'sine.inOut');
+  act(1.2, 1.5, { x: HOME + 1.4, step: 2 }, 'sine.inOut');
+  act(2.5, 0.25, { walk: 0 }, 'sine.inOut');
+  show(1.1, 1.7, { x: 0.68 });
+
+  // A mystery box crashes down: shock.
+  move(2.55, 0.35, { y: 0 }, 'power2.in');
+  move(2.9, 0.07, { squash: 0.72 });
+  move(2.97, 0.45, { squash: 1 }, 'elastic.out(1, 0.35)');
+  act(2.9, 0.16, {
+    jump: 0.24, lean: -0.16, turn: 0.55, headTurn: -0.1, headNod: -0.08,
+    ...hands('left', 0.62, 0.98, 0.3, 0, 1), ...hands('right', 0.62, 0.98, 0.3, 0, 1),
+  }, 'power2.out');
+  act(3.06, 0.16, { jump: 0 }, 'power2.in');
+  act(3.22, 0.1, { crouch: 0.07 }, 'power1.out');
+  act(3.32, 0.25, { crouch: 0.02 });
+  show(2.95, 0.4, { zoom: 0.9, x: 0.55, y: 1.42 }, 'power2.out');
+
+  // Oh, just a box. Hand on hip, thumb at himself.
+  act(4.1, 0.4, {
+    lean: -0.05, crouch: 0, turn: 0.25, sway: 0.06, headTilt: 0.2, headTurn: 0.1,
+    ...hands('left', 0.46, 0.06, 0.16, 0.9), ...hands('right', 0.24, 0.5, 0.5, 0.85, 0.4),
+  });
+  show(4.1, 0.6, { zoom: 0.72, x: 0.42, y: 1.7, orbit: -0.08 });
+
+  // The box rattles at him: anger, with fists and a stamp.
+  move(5.2, 0.1, { shake: 1 });
+  move(5.9, 0.15, { shake: 0 });
+  act(5.3, 0.25, {
+    turn: 0.6, lean: 0.18, sway: 0, headTilt: 0, headTurn: -0.15, headNod: -0.04, stance: 0.24,
+    ...hands('left', 0.58, 0.12, 0.26, 1), ...hands('right', 0.58, 0.12, 0.26, 1),
+  }, 'power3.out');
+  act(5.6, 0.12, { jump: 0.09 }, 'power1.out');
+  act(5.72, 0.1, { jump: 0, crouch: 0.06 }, 'power2.in');
+  act(5.82, 0.2, { crouch: 0.02 });
+  show(5.2, 0.5, { zoom: 0.92, x: 0.6, y: 1.4, orbit: 0.05 });
+
+  // Determined: winds up...
+  act(6.2, 0.45, {
+    turn: 0.8, twist: -0.5, headTurn: 0.15, lean: 0.12, crouch: 0.1,
+    ...hands('right', 0.6, 0.85, -0.2, 1), ...hands('left', 0.3, 0.55, 0.46, 1),
+  });
+  // ...and slams the box, which bursts into confetti.
+  act(6.9, 0.14, { twist: 0.45, headTurn: -0.65, lean: 0.24, ...hands('right', 0.06, -0.02, 0.72, 1) }, 'power3.in');
+  move(7.03, 0.08, { size: 1.2, squash: 0.8 }, 'power2.out');
+  move(7.11, 0.05, { size: 0 }, 'power2.in');
+
+  // Excited: two big jumps.
+  act(7.2, 0.25, {
+    turn: 0.15, twist: 0, headTurn: 0, lean: 0, crouch: 0.12, stance: 0.2,
+    ...hands('left', 0.68, 1.16, 0.1, 0.05, 1), ...hands('right', 0.68, 1.16, 0.1, 0.05, 1),
+  });
+  for (const at of [7.45, 8]) {
+    act(at, 0.2, { jump: 0.42, crouch: 0 }, 'power2.out');
+    act(at + 0.2, 0.2, { jump: 0 }, 'power2.in');
+    act(at + 0.4, 0.15, { crouch: at < 8 ? 0.12 : 0 }, 'sine.out');
+  }
+  act(7.45, 0.27, { headTilt: 0.16 });
+  act(8, 0.27, { headTilt: -0.12 });
+  show(BURST, 0.5, { zoom: 1, x: 0.4, y: 1.5, orbit: 0 }, 'power2.out');
+
+  // Strolls home and waves again.
+  timeline.set(pose, { heading: -1, step: 0 }, 8.4);
+  act(8.45, 0.3, { turn: -1.05, headTilt: 0, headTurn: 0.45, stance: REST_POSE.stance, ...REST_LEFT, ...REST_RIGHT });
+  act(8.55, 0.2, { walk: 1 }, 'sine.inOut');
+  act(8.55, 1.05, { x: HOME, step: 2 }, 'sine.inOut');
+  act(9.45, 0.2, { walk: 0 }, 'sine.inOut');
+  act(9.55, 0.4, { ...waving, turn: start.turn, headTurn: 0, headTilt: start.headTilt, headNod: 0 });
+  show(8.5, 1.3, { x: -0.95 });
+  timeline.set(pose, { heading: 1, step: 0 }, 9.99);
+  timeline.set(prop, { y: 8, size: 1, squash: 1 }, 9.99);
 
   // Play through once so every tween records its start value in order. After this,
   // seeking to any time gives the same result whichever way you get there.
-  timeline.time(duration).time(0);
+  timeline.time(STORY_LENGTH).time(0);
+  return { timeline, pose, prop, view };
+}
 
-  return { timeline, view, duration, turns: Math.max(1, Math.round(duration / 5)) };
+/* ---------------------------------- Props --------------------------------- */
+
+function createMysteryBox() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const context = canvas.getContext('2d');
+  context.fillStyle = '#FFC93C';
+  context.fillRect(0, 0, 256, 256);
+  // Drawn rather than typed, so it looks the same with any system font.
+  context.strokeStyle = '#FFFFFF';
+  context.lineWidth = 34;
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+  context.beginPath();
+  context.arc(128, 92, 42, Math.PI, Math.PI * 2.3);
+  context.quadraticCurveTo(128, 132, 128, 158);
+  context.stroke();
+  context.beginPath();
+  context.arc(128, 208, 19, 0, Math.PI * 2);
+  context.fillStyle = '#FFFFFF';
+  context.fill();
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
+
+  const geometry = new RoundedBoxGeometry(BOX_SIZE, BOX_SIZE, BOX_SIZE, 5, 0.09);
+  geometry.translate(0, BOX_SIZE / 2 + 0.018, 0); // Squash towards the floor.
+  return toonMesh(geometry, toonMaterial('#FFFFFF', { map: texture }), { outline: 0.018 });
+}
+
+function createConfetti() {
+  const group = new THREE.Group();
+  const geometry = blobGeometry(0.05, 0.05, 0.016, { squareness: 0.4 });
+  const colors = ['#FFC93C', '#FF6B6B', '#4D96FF', '#FFFFFF', '#9B5DE5'].map((color) => toonMaterial(color));
+  const pieces = Array.from({ length: 46 }, (_, i) => {
+    const mesh = toonMesh(geometry, colors[i % colors.length], { outline: 0.008, receiveShadow: false });
+    group.add(mesh);
+    const angle = i * 2.39996; // Golden angle: even spread without randomness.
+    const spread = Math.sqrt((i + 0.5) / 46);
+    return {
+      mesh,
+      spin: 4 + (i % 7),
+      velocity: new THREE.Vector3(
+        Math.cos(angle) * spread * 2.1,
+        3.1 + ((i * 7) % 11) * 0.22,
+        Math.sin(angle) * spread * 1.6,
+      ),
+    };
+  });
+
+  return {
+    group,
+    /** `age` is the time since the burst. */
+    update(age) {
+      group.visible = age > 0 && age < 2;
+      if (!group.visible) return;
+      for (const { mesh, velocity, spin } of pieces) {
+        mesh.position.set(
+          BOX_X + velocity.x * age,
+          Math.max(0.02, 0.45 + velocity.y * age - 3.4 * age ** 2),
+          velocity.z * age,
+        );
+        mesh.rotation.set(age * spin, age * spin * 0.7, 0);
+        mesh.scale.setScalar(Math.min(1, age * 12) * (1 - THREE.MathUtils.smoothstep(age, 1.3, 2)));
+      }
+    },
+  };
+}
+
+function createClouds() {
+  const group = new THREE.Group();
+  const material = toonMaterial('#FFFFFF', { fog: false });
+  const puffs = [[0, 0, 1], [-0.85, -0.16, 0.66], [0.85, -0.12, 0.72]];
+  for (const [x, y, scale] of [[-5.2, 4.6, 1], [4.6, 5.6, 1.15], [0.4, 7.4, 0.8]]) {
+    for (const [dx, dy, size] of puffs) {
+      const puff = toonMesh(blobGeometry(0.95 * size, 0.62 * size, 0.5 * size), material, {
+        outline: 0,
+        receiveShadow: false,
+      });
+      puff.castShadow = false;
+      puff.position.set(x + dx * scale, y + dy * scale, -11);
+      puff.scale.setScalar(scale);
+      group.add(puff);
+    }
+  }
+  return group;
 }

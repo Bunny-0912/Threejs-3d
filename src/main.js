@@ -14,6 +14,8 @@ const ui = {
   settings: $('settings'),
   duration: $('duration'),
   fps: $('fps'),
+  expressionField: $('expression-field'),
+  expression: $('expression'),
   export: $('export'),
   progress: $('progress'),
   status: $('status'),
@@ -182,6 +184,19 @@ ui.scrubber.addEventListener('input', () => {
 
 ui.duration.addEventListener('change', applyTiming);
 ui.fps.addEventListener('change', applyTiming);
+
+// Scenes without a character simply have no Expression menu.
+const { expressions } = stage.content;
+if (expressions) {
+  for (const name of expressions) {
+    ui.expression.add(new Option(name[0].toUpperCase() + name.slice(1), name));
+  }
+  ui.expressionField.hidden = false;
+  ui.expression.addEventListener('change', () => {
+    stage.content.setExpression(ui.expression.value || null);
+    showFrame(animation.frame);
+  });
+}
 
 document.querySelectorAll('input[name="format"]').forEach((input) => {
   input.checked = input.value === format;

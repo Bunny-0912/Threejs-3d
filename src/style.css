@@ -178,6 +178,14 @@ input[type='range']:focus-visible,
   color: var(--muted);
 }
 
+.field[hidden] {
+  display: none;
+}
+
+#expression-field {
+  grid-column: 1 / -1;
+}
+
 .field select {
   flex: 1;
   min-width: 0;
@@ -270,11 +278,15 @@ input[type='range']:focus-visible,
   }
 
   #settings {
-    grid-template-columns: auto auto auto;
+    grid-template-columns: repeat(4, auto);
     gap: 20px;
   }
 
   .segmented {
+    grid-column: auto;
+  }
+
+  #expression-field {
     grid-column: auto;
   }
 }
