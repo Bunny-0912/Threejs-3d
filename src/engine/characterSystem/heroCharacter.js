@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { characterPreset, DEFAULT_CHARACTER } from './characterPresets.js';
+import { characterPreset, DEFAULT_CHARACTER, LOOK_KEYS } from './characterPresets.js';
 import { createFaceTexture, DEFAULT_EXPRESSION, projectFaceUVs } from './faceTexture.js';
 import { createHeadwear } from './headwear.js';
 import { blobGeometry, OUTLINE_COLOR, ribTexture, softRamp, Sweep, toonMaterial, toonMesh, tubeGeometry } from './toon.js';
@@ -15,13 +15,11 @@ import { blobGeometry, OUTLINE_COLOR, ribTexture, softRamp, Sweep, toonMaterial,
  *
  * Props: add any Object3D to `rightHandGrip`, `leftHandGrip` or `bothHandsGrip`.
  * Actions: setAction('carry_box_both', time). HERO_ACTIONS lists them all.
+ * Clothes and skin: setLook({ outfitStyle: 'hoodie', skinColor: '#FDE2D2' }), also per scene.
  * Small lifelike movements: set `life.time` before each frame. See LIFE_DEFAULTS.
  */
 
-const SKIN = '#FFFFFF';
 const GOLD = '#FFC93C';
-/** What an outfit that doesn't say otherwise comes with. */
-const OUTFIT_DEFAULTS = { shoes: '#FFFFFF', sole: '#D3D6DB', lace: '#B4B9C1' };
 
 const SCALE = 1.15;
 const HIP_HEIGHT = 0.92;
@@ -208,45 +206,89 @@ function dragOf(pose, trail) {
   return drag;
 }
 
-const darker = (color) => `#${new THREE.Color(color).multiplyScalar(0.68).getHexString()}`;
-
-/**
- * Creates the hero, or anyone else from CHARACTER_PRESETS. Pass another character's `life`
- * to share its settings.
- */
-export function createHeroCharacter(character = DEFAULT_CHARACTER, { life = { ...LIFE_DEFAULTS } } = {}) {
-  const body = characterPreset(character);
-  const outfit = { ...OUTFIT_DEFAULTS, ...body.outfit };
-  outfit.trim ??= darker(outfit.top);
-  outfit.cuffs ??= outfit.pants;
-  const bodyScale = SCALE * body.height;
-  const materials = {
+/** Clothes only: nothing here knows the skin's color, nor the skin theirs. */
+function clothMaterials(outfit) {
+  return {
     hoodie: toonMaterial(outfit.top),
     sleeves: toonMaterial(outfit.sleeves ?? outfit.top),
     joggers: toonMaterial(outfit.pants),
     skirt: toonMaterial(outfit.skirt?.color ?? outfit.pants),
-    skin: toonMaterial(SKIN),
     sneaker: toonMaterial(outfit.shoes),
     sole: toonMaterial(outfit.sole),
     lace: toonMaterial(outfit.lace),
     seam: new THREE.MeshBasicMaterial({ color: OUTLINE_COLOR, toneMapped: false }),
   };
+}
+
+/** Frees an object and everything in it, except the materials in `keep`. */
+function discard(object, keep = []) {
+  object.removeFromParent();
+  object.traverse(({ geometry, material }) => {
+    geometry?.dispose();
+    for (const item of [material ?? []].flat()) {
+      if (keep.includes(item)) continue;
+      item.map?.dispose();
+      item.dispose();
+    }
+  });
+}
+
+/**
+ * Creates the hero, or anyone else from CHARACTER_PRESETS. Pass another character's `life`
+ * to share its settings. `look` replaces parts of the preset's look: see setLook().
+ */
+export function createHeroCharacter(character = DEFAULT_CHARACTER, { life = { ...LIFE_DEFAULTS }, look = {} } = {}) {
+  const body = characterPreset(character, look);
+  const bodyScale = SCALE * body.height;
+  const skin = toonMaterial(body.skinColor);
 
   const root = new THREE.Group();
   root.scale.set(bodyScale * body.width, bodyScale, bodyScale);
   const hips = new THREE.Group();
-  const pelvis = toonMesh(blobGeometry(0.272, 0.2, 0.255, { squareness: 0.15 }), materials.skirt);
-  pelvis.position.y = -0.03;
   const head = createHead(body);
-  const { group: torso, drawstrings } = createTorso(materials, outfit);
-  hips.add(pelvis, torso, head.group);
+  hips.add(head.group);
   root.add(hips);
+  const arms = [-1, 1].map((side) => createArm(side, skin, body.ring && side > 0));
+  for (const arm of arms) root.add(...arm.objects);
 
-  const arms = [-1, 1].map((side) => createArm(side, materials, outfit, body.ring && side > 0));
-  const legs = [-1, 1].map((side) => createLeg(side, materials, outfit));
-  for (const limb of [...arms, ...legs]) root.add(...limb.objects);
-  const skirt = outfit.skirt && createSkirt(legs, outfit.skirt.length, materials);
-  if (skirt) root.add(skirt.mesh);
+  // Everything he wears, and can change.
+  let pelvis;
+  let torso;
+  let drawstrings;
+  let legs;
+  let skirt;
+  let worn = []; // All of it that isn't on his arms.
+  let storyLook = { ...look };
+  let wornOutfit = null;
+  let lastPose = null;
+
+  function dress(outfit) {
+    worn.forEach((part) => discard(part, [skin]));
+    const materials = { ...clothMaterials(outfit), skin };
+    pelvis = toonMesh(blobGeometry(0.272, 0.2, 0.255, { squareness: 0.15 }), materials.skirt);
+    pelvis.position.y = -0.03;
+    ({ group: torso, drawstrings } = createTorso(materials, outfit));
+    hips.add(pelvis, torso);
+    arms.forEach((arm) => arm.dress(materials, outfit));
+    legs = [-1, 1].map((side) => createLeg(side, materials, outfit));
+    skirt = outfit.skirt && createSkirt(legs, outfit.skirt.length, materials);
+    const lower = legs.flatMap((leg) => leg.objects);
+    if (skirt) lower.push(skirt.mesh);
+    root.add(...lower);
+    worn = [pelvis, torso, ...lower];
+  }
+
+  /** Puts on the story's look, under whatever the interface tries out. */
+  function refreshLook() {
+    const { skinColor, outfit } = characterPreset(character, storyLook);
+    skin.color.set(skinColor);
+    head.face.setSkinColor(skinColor);
+    const signature = JSON.stringify(outfit);
+    if (signature === wornOutfit) return;
+    wornOutfit = signature;
+    dress(outfit);
+    if (lastPose) applyPose(...lastPose); // New clothes still have to follow the body.
+  }
 
   const face = head.face;
   face.setExpression(DEFAULT_EXPRESSION);
@@ -254,6 +296,7 @@ export function createHeroCharacter(character = DEFAULT_CHARACTER, { life = { ..
   // Lets an interface find these settings through the scene.
   root.name = 'hero';
   root.userData.life = life;
+  root.userData.refreshLook = refreshLook;
   let facing = 0; // Which way the head points, before it follows a glance.
   let asleep = 0;
   let gaze = null; // Where an action keeps his eyes, instead of glancing around.
@@ -272,8 +315,10 @@ export function createHeroCharacter(character = DEFAULT_CHARACTER, { life = { ..
   bothHandsGrip.name = 'bothHandsGrip';
   root.add(bothHandsGrip);
   let props = null; // Built by the first action that shows one.
+  refreshLook();
 
   function applyPose(settings, trail = []) {
+    lastPose = [settings, trail];
     const pose = { ...REST_POSE, ...settings };
     const drag = dragOf(pose, trail);
     if (life.isTalking) addTalkingGestures(pose, life.time);
@@ -414,6 +459,7 @@ export function createHeroCharacter(character = DEFAULT_CHARACTER, { life = { ..
         bar: pose[`${name}Bar`],
         back: pose[`${name}Back`],
         backwards,
+        hips,
         atGrip: pose[`${name}AtGrip`],
       });
     });
@@ -428,13 +474,26 @@ export function createHeroCharacter(character = DEFAULT_CHARACTER, { life = { ..
 
     /** Frees everything he is made of. Remove him from the scene first. */
     dispose() {
-      root.traverse(({ geometry, material }) => {
-        geometry?.dispose();
-        for (const item of [material ?? []].flat()) {
-          item.map?.dispose();
-          item.dispose();
-        }
-      });
+      discard(root);
+    },
+
+    /**
+     * Changes his skin or clothes, for a scene or for good. Settings left out are the
+     * preset's own, and none depends on another:
+     * setLook({ skinColor, outfitStyle, bottoms, topColor, pantsColor, shoeColor }).
+     * A story may call it in every update(): it only does something when the look changes.
+     * What the interface's menus choose goes before it.
+     */
+    setLook(look = {}) {
+      if (LOOK_KEYS.every((key) => look[key] === storyLook[key])) return;
+      const previous = storyLook;
+      storyLook = { ...look };
+      try {
+        refreshLook();
+      } catch (error) {
+        storyLook = previous;
+        throw error;
+      }
     },
 
     /**
@@ -1684,6 +1743,7 @@ function createActionProps({ root, bodyScale, rightHandGrip, leftHandGrip, bothH
 /** The head, with its hair, hat and glasses fixed to the ball itself. */
 function createHead(body) {
   const face = createFaceTexture({
+    skinColor: body.skinColor,
     wrinkles: body.wrinkles,
     mustache: body.mustache && body.hairColor,
     browColor: body.ageStage === 'elderly' ? body.hairColor : null,
@@ -1691,7 +1751,8 @@ function createHead(body) {
   const geometry = new THREE.SphereGeometry(HEAD_RADIUS, 72, 48);
   projectFaceUVs(geometry);
   // No shadows on the head: it stays clean and bright.
-  const ball = toonMesh(geometry, toonMaterial(SKIN, { map: face.texture, gradientMap: softRamp }), {
+  // The texture brings the skin's color, also beyond the face: its edge covers the rest.
+  const ball = toonMesh(geometry, toonMaterial('#FFFFFF', { map: face.texture, gradientMap: softRamp }), {
     outline: 0.017,
     receiveShadow: false,
   });
@@ -1746,12 +1807,21 @@ function createTorso(materials, outfit) {
     return mesh;
   };
 
-  add(latheGeometry(torsoProfile, TORSO_WIDTH, TORSO_DEPTH), materials.hoodie);
+  add(
+    latheGeometry(torsoProfile, TORSO_WIDTH, TORSO_DEPTH),
+    outfit.knit ? toonMaterial(outfit.top, { map: ribTexture(64) }) : materials.hoodie,
+  );
   const hem = add(
     bandGeometry(0.415, 0.13, TORSO_WIDTH, TORSO_DEPTH),
-    outfit.belt ? toonMaterial(outfit.belt) : toonMaterial(outfit.trim, { map: ribTexture(44) }),
+    toonMaterial(outfit.belt ?? outfit.trim, outfit.belt || outfit.plain ? {} : { map: ribTexture(44) }),
   );
   hem.position.y = -0.09;
+  if (outfit.stripes) {
+    for (const y of [0.035, 0.075]) {
+      const stripe = add(bandGeometry(0.42, 0.02, TORSO_WIDTH, TORSO_DEPTH), toonMaterial(outfit.stripes), { outline: 0 });
+      stripe.position.y = hem.position.y + y;
+    }
+  }
 
   if (outfit.hood) addHood(add, materials);
   else addCollar(add, outfit);
@@ -1795,6 +1865,9 @@ function addCollar(add, outfit) {
   const material = toonMaterial(outfit.collarColor ?? (outfit.collar === 'fold' ? outfit.top : outfit.trim));
   const fold = outfit.collar === 'fold';
   add(neckRing({ x: 0.212, z: 0.205, y: 0.785, drop: 0.045, radius: fold ? 0.052 : 0.042 }), material);
+  if (outfit.stripes) {
+    add(neckRing({ x: 0.246, z: 0.239, y: 0.807, drop: 0.045, radius: 0.012 }), toonMaterial(outfit.stripes), { outline: 0 });
+  }
 }
 
 /**
@@ -1856,8 +1929,12 @@ function addChestDetails(group, materials, outfit) {
   const opening = (v) => lerp(open.low, open.high, v);
 
   if (open) panel(open.color, { bottom: open.bottom, top: 0.76, from: (v) => -opening(v), to: opening, lift: 0.01 });
+  if (outfit.placket) {
+    const at = (v) => opening(v) - 0.004;
+    pair(outfit.placket, { bottom: open.bottom, top: 0.76, from: at, to: (v) => at(v) + 0.04, lift: 0.016 });
+  }
   if (outfit.lapels) {
-    const bottom = 0.36;
+    const bottom = Math.max(0.36, open.bottom);
     const side = (v) => opening((lerp(bottom, 0.755, v) - open.bottom) / (0.76 - open.bottom));
     pair(outfit.lapels, { bottom, top: 0.755, from: side, to: (v) => side(v) + 0.07 * Math.sin(Math.PI * Math.min(v, 0.6)), lift: 0.02 });
   }
@@ -1874,14 +1951,23 @@ function addChestDetails(group, materials, outfit) {
     pin(blobGeometry(0.036, 0.03, 0.022, { squareness: 0.3 }), outfit.tie, 0, 0.71, 0.03);
   }
   if (outfit.zip) {
-    const points = Array.from({ length: 8 }, (_, i) => 0.05 + i * 0.095).map((y) => vec(0, y, chestZ(0, y) + 0.008));
+    const top = outfit.closed ?? 0.715;
+    const points = Array.from({ length: 8 }, (_, i) => lerp(0.05, top, i / 7)).map((y) => vec(0, y, chestZ(0, y) + 0.008));
     group.add(toonMesh(tubeGeometry(points, 0.01, { samples: 30, sides: 8 }), toonMaterial(outfit.zip), { outline: 0.007 }));
-    pin(blobGeometry(0.014, 0.03, 0.01), outfit.zip, 0, 0.66, 0.024, 0.006);
+    pin(blobGeometry(0.014, 0.03, 0.01), outfit.zip, 0, Math.min(0.66, top - 0.02), 0.024, 0.006);
+  } else if (outfit.closed) {
+    // Where the two halves of a jacket meet.
+    const points = Array.from({ length: 4 }, (_, i) => lerp(0.05, outfit.closed, i / 3)).map((y) => vec(0, y, chestZ(0, y) + 0.004));
+    group.add(new THREE.Mesh(tubeGeometry(points, 0.0075, { samples: 14, sides: 6 }), materials.seam));
   }
   if (outfit.buttons) {
-    // A tie hides the middle, and a polo shirt only opens at the top.
-    const heights = outfit.shortSleeves ? [0.56, 0.65] : [0.12, 0.25, 0.38, 0.51, 0.64];
-    for (const y of heights) pin(blobGeometry(0.018, 0.018, 0.01), outfit.buttons, outfit.tie ? 0.06 : 0, y, 0.012, 0.006);
+    const heights = outfit.buttonHeights ?? [0.12, 0.25, 0.38, 0.51, 0.64];
+    for (const y of heights) {
+      let x = outfit.tie ? 0.06 : 0; // A tie hides the middle.
+      if (outfit.closed) x = 0.035;
+      if (outfit.placket) x = opening((y - open.bottom) / (0.76 - open.bottom)) + 0.016;
+      pin(blobGeometry(0.018, 0.018, 0.01), outfit.buttons, x, y, outfit.placket ? 0.02 : 0.012, 0.006);
+    }
   }
   if (outfit.badge) pin(blobGeometry(0.042, 0.05, 0.018, { squareness: 0.1 }), GOLD, 0.13, 0.56, 0.014);
   if (outfit.letter) {
@@ -1890,9 +1976,18 @@ function addChestDetails(group, materials, outfit) {
     group.add(toonMesh(tubeGeometry(points, 0.014, { samples: 26, sides: 8, reference: vec(0, 0, 1) }), toonMaterial(outfit.letter), { outline: 0.008 }));
   }
   if (outfit.belt) {
-    const buckle = toonMesh(blobGeometry(0.055, 0.045, 0.016, { squareness: 0.5 }), toonMaterial(GOLD), { outline: 0.009 });
+    const buckle = toonMesh(blobGeometry(0.055, 0.045, 0.016, { squareness: 0.5 }), toonMaterial(outfit.buckle ?? GOLD), { outline: 0.009 });
     buckle.position.set(0, -0.025, 0.415 * TORSO_DEPTH + 0.006);
     group.add(buckle);
+  }
+  if (outfit.pouches) {
+    const material = toonMaterial(outfit.pouches);
+    for (const angle of [-0.95, -0.5, 0.5, 0.95, 2.4, -2.4]) {
+      const pouch = toonMesh(blobGeometry(0.042, 0.055, 0.022, { squareness: 0.55 }), material, { outline: 0.009 });
+      pouch.position.set(Math.sin(angle) * 0.415 * TORSO_WIDTH, -0.03, Math.cos(angle) * 0.415 * TORSO_DEPTH);
+      pouch.rotation.y = angle;
+      group.add(pouch);
+    }
   }
 }
 
@@ -2048,24 +2143,46 @@ const stops = (list) => (t) => {
   return THREE.MathUtils.lerp(from, to, THREE.MathUtils.smoothstep(t, a, b));
 };
 
-function createArm(side, materials, outfit, ring) {
-  const short = outfit.shortSleeves;
-  const sleeve = short
-    ? createLimb(
-      materials.sleeves,
-      stops([[0, 0.02], [0.06, 0.128], [0.3, 0.136], [0.43, 0.14], [0.475, 0.096], [0.92, 0.088], [1, 0.02]]),
-      { bare: materials.skin, clothed: 10 },
-    )
-    : createLimb(
-      materials.sleeves,
-      stops([[0, 0.02], [0.06, 0.128], [0.3, 0.134], [0.75, 0.123], [0.92, 0.115], [1, 0.02]]),
-    );
-  const hand = createHand(side, materials, ring);
-  const cuff = short
-    ? toonMesh(blobGeometry(0.07, 0.1, 0.07), materials.skin, { outline: 0.012 }) // His wrist.
-    : toonMesh(bandGeometry(0.088, 0.1), toonMaterial(outfit.trim, { map: ribTexture(14) }));
-  cuff.position.y = -0.04;
-  hand.group.add(cuff);
+/** A bare arm's hand, plus whatever sleeve dress() puts on it. */
+function createArm(side, skin, ring) {
+  const hand = createHand(side, skin, ring);
+  const clothes = new THREE.Group();
+  let sleeve = null;
+  let cuff = null;
+  let patch = null;
+
+  function dress(materials, outfit) {
+    for (const part of [...clothes.children, cuff]) if (part) discard(part, [skin]);
+    const short = outfit.shortSleeves;
+    sleeve = short
+      ? createLimb(
+        materials.sleeves,
+        stops([[0, 0.02], [0.06, 0.128], [0.3, 0.136], [0.43, 0.14], [0.475, 0.096], [0.92, 0.088], [1, 0.02]]),
+        { bare: skin, clothed: 10 },
+      )
+      : createLimb(
+        materials.sleeves,
+        stops([[0, 0.02], [0.06, 0.128], [0.3, 0.134], [0.75, 0.123], [0.92, 0.115], [1, 0.02]]),
+      );
+    clothes.add(sleeve.mesh);
+    cuff = short
+      ? toonMesh(blobGeometry(0.07, 0.1, 0.07), skin, { outline: 0.012 }) // His wrist.
+      : toonMesh(
+        bandGeometry(0.088, 0.1),
+        toonMaterial(outfit.sleeveCuffs ?? outfit.trim, outfit.plain ? {} : { map: ribTexture(14) }),
+      );
+    cuff.position.y = -0.04;
+    if (outfit.stripes && !short) {
+      for (const y of [0.022, 0.058]) {
+        const stripe = toonMesh(bandGeometry(0.092, 0.018), toonMaterial(outfit.stripes), { outline: 0 });
+        stripe.position.y = y;
+        cuff.add(stripe);
+      }
+    }
+    hand.group.add(cuff);
+    patch = outfit.patches ? createShoulderPatch(outfit.patches, outfit.top) : null;
+    if (patch) clothes.add(patch);
+  }
 
   // Just off the palm, in the loop the curled fingers make.
   const grip = new THREE.Group();
@@ -2085,9 +2202,10 @@ function createArm(side, materials, outfit, ring) {
   return {
     side,
     grip,
-    objects: [sleeve.mesh, hand.group],
+    objects: [clothes, hand.group],
+    dress,
     update(shoulder, target, pole, {
-      curl, palm, upright, point, thumbOut, bar, back, backwards, atGrip,
+      curl, palm, upright, point, thumbOut, bar, back, backwards, hips, atGrip,
     }) {
       wanted.copy(target);
       // Where the grip ends up depends on how the arm bends, so close in on it.
@@ -2107,24 +2225,43 @@ function createArm(side, materials, outfit, ring) {
         }
       }
       sleeve.update(shoulder, joint, target);
+      if (patch) {
+        // On the outside of the upper arm, and on top of a raised one.
+        along.subVectors(sleeve.points[4], sleeve.points[6]).normalize();
+        across.set(side, 0.3, 0).transformDirection(hips.matrix);
+        across.addScaledVector(along, -across.dot(along)).normalize();
+        thumb.crossVectors(along, across);
+        patch.quaternion.setFromRotationMatrix(matrix.makeBasis(thumb, along, across));
+        patch.position.copy(sleeve.points[5]).addScaledVector(across, 0.13);
+      }
       hand.group.position.copy(target);
       hand.curl(curl, point, thumbOut);
     },
   };
 }
 
+/** A police department's emblem, facing +z. */
+function createShoulderPatch(color, inside) {
+  const patch = new THREE.Group();
+  const edge = toonMesh(blobGeometry(0.05, 0.06, 0.016, { squareness: 0.3 }), toonMaterial(color), { outline: 0.008 });
+  const middle = toonMesh(blobGeometry(0.03, 0.038, 0.01, { squareness: 0.2 }), toonMaterial(inside), { outline: 0 });
+  middle.position.z = 0.01;
+  patch.add(edge, middle);
+  return patch;
+}
+
 /**
- * A white cartoon hand: four fingers hanging along -y and a thumb at +z. The fingers
+ * A cartoon hand in the color of his skin: four fingers hanging along -y and a thumb at +z. The fingers
  * stand just far enough apart for their outlines to draw a line between them.
  */
-function createHand(side, materials, ring) {
+function createHand(side, skin, ring) {
   const group = new THREE.Group();
   const palm = toonMesh(blobGeometry(0.056, 0.095, 0.116, {
     squareness: 0.25,
     deform: (p) => {
       p.z *= 1 - 0.3 * THREE.MathUtils.smoothstep(p.y, -0.02, 0.095); // Narrow at the wrist.
     },
-  }), materials.skin, { outline: 0.012 });
+  }), skin, { outline: 0.012 });
   palm.position.y = -0.13;
   group.add(palm);
 
@@ -2138,7 +2275,7 @@ function createHand(side, materials, ring) {
     { base: vec(inward * 0.014, -0.095, 0.078), length: 0.14, radius: 0.032, thumb: true },
   ].map((finger) => {
     const sweep = new Sweep(SAMPLES, { sides: 14 });
-    const mesh = toonMesh(sweep.geometry, materials.skin, { outline: 0.011 });
+    const mesh = toonMesh(sweep.geometry, skin, { outline: 0.011 });
     mesh.frustumCulled = false;
     mesh.children[0].frustumCulled = false;
     group.add(mesh);
@@ -2194,6 +2331,7 @@ function createHand(side, materials, ring) {
 }
 
 function createLeg(side, materials, outfit) {
+  const cuffs = outfit.cuffs ?? outfit.pants;
   let trouser;
   if (outfit.shorts) {
     trouser = createLimb(
@@ -2213,7 +2351,7 @@ function createLeg(side, materials, outfit) {
   foot.add(...createSneaker(materials));
   const cuff = toonMesh(
     bandGeometry(0.102, 0.1),
-    outfit.ribbed ? toonMaterial(outfit.cuffs, { map: ribTexture(16) }) : toonMaterial(outfit.cuffs),
+    outfit.ribbed ? toonMaterial(cuffs, { map: ribTexture(16) }) : toonMaterial(cuffs),
   );
   cuff.position.y = ANKLE_HEIGHT - 0.095;
   foot.add(cuff);

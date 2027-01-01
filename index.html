@@ -66,6 +66,24 @@
           </select>
           <div class="swatches" id="hair-swatches" role="group" aria-label="Hair color swatches"></div>
         </div>
+        <div class="field" id="skin-color-field" hidden>
+          <label for="skin-color">Skin color</label>
+          <div class="swatches" id="skin-swatches" role="group" aria-label="Skin color swatches"></div>
+          <input type="color" id="skin-color" title="Custom skin color" autocomplete="off" />
+        </div>
+        <label class="field" id="outfit-style-field" hidden>
+          Outfit style
+          <select id="outfit-style" autocomplete="off">
+            <option value="">Character's own</option>
+          </select>
+        </label>
+        <div class="field" id="outfit-colors-field" hidden>
+          <label class="color">Top color<input type="color" id="top-color" autocomplete="off" /></label>
+          <label class="color">Pants/skirt color<input type="color" id="pants-color" autocomplete="off" /></label>
+          <label class="color">Shoes color<input type="color" id="shoe-color" autocomplete="off" /></label>
+          <button id="randomize-outfit" type="button">Randomize Outfit</button>
+          <button id="reset-outfit" type="button">Reset outfit</button>
+        </div>
         <label class="field" id="expression-field" hidden>
           Expression
           <select id="expression">

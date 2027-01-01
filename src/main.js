@@ -1,6 +1,8 @@
 import { AnimationController } from './animation.js';
 import { bitrateFor, FORMATS } from './config.js';
-import { characterPreset, setHairPreview } from './engine/characterSystem/characterPresets.js';
+import {
+  characterPreset, OUTFIT_STYLES, randomOutfit, setHairPreview, setLookPreview, SKIN_COLORS,
+} from './engine/characterSystem/characterPresets.js';
 import { HAIR_COLORS, HAIR_STYLES, HATS } from './engine/characterSystem/headwear.js';
 import { exportVideo } from './export/index.js';
 import { createDemoScene } from './scene/demoScene.js';
@@ -23,6 +25,17 @@ const ui = {
   hairColorField: $('hair-color-field'),
   hairColor: $('hair-color'),
   hairSwatches: $('hair-swatches'),
+  skinColorField: $('skin-color-field'),
+  skinColor: $('skin-color'),
+  skinSwatches: $('skin-swatches'),
+  outfitStyleField: $('outfit-style-field'),
+  outfitStyle: $('outfit-style'),
+  outfitColorsField: $('outfit-colors-field'),
+  topColor: $('top-color'),
+  pantsColor: $('pants-color'),
+  shoeColor: $('shoe-color'),
+  randomizeOutfit: $('randomize-outfit'),
+  resetOutfit: $('reset-outfit'),
   expressionField: $('expression-field'),
   expression: $('expression'),
   actionField: $('action-field'),
@@ -229,33 +242,96 @@ if (characters) {
     for (const name of names) section.append(new Option(readable(name), name));
     ui.hairStyle.add(section);
   }
-  const swatches = Object.entries(HAIR_COLORS).map(([label, color]) => {
-    ui.hairColor.add(new Option(label, color));
-    const swatch = document.createElement('button');
-    swatch.type = 'button';
-    swatch.title = label;
-    swatch.setAttribute('aria-label', label);
-    swatch.style.setProperty('--swatch', color);
-    swatch.addEventListener('click', () => {
-      ui.hairColor.value = color;
-      recast();
+  /** A row of color buttons. Returns a function that marks the one in use. */
+  const addSwatches = (row, colors, choose) => {
+    const swatches = Object.entries(colors).map(([label, color]) => {
+      const swatch = document.createElement('button');
+      swatch.type = 'button';
+      swatch.title = label;
+      swatch.setAttribute('aria-label', label);
+      swatch.style.setProperty('--swatch', color);
+      swatch.addEventListener('click', () => choose(color));
+      row.append(swatch);
+      return { swatch, color };
     });
-    ui.hairSwatches.append(swatch);
-    return { swatch, color };
+    return (current) => {
+      for (const { swatch, color } of swatches) {
+        swatch.setAttribute('aria-pressed', color.toLowerCase() === current?.toLowerCase());
+      }
+    };
+  };
+  for (const [label, color] of Object.entries(HAIR_COLORS)) ui.hairColor.add(new Option(label, color));
+  const markHair = addSwatches(ui.hairSwatches, HAIR_COLORS, (color) => {
+    ui.hairColor.value = color;
+    recast();
   });
   const markSwatch = () => {
     const { hair, hairColor } = characterPreset(ui.character.value);
-    for (const { swatch, color } of swatches) {
-      swatch.setAttribute('aria-pressed', hair !== 'none' && color === hairColor);
-    }
+    markHair(hair === 'none' ? null : hairColor);
   };
   /** Shows the chosen character with the chosen hair. */
   function recast() {
     setHairPreview({ style: ui.hairStyle.value, color: ui.hairColor.value });
     stage.content.setCharacter(ui.character.value);
     markSwatch();
+    showLook();
     showFrame(animation.frame);
   }
+
+  // Skin and clothes are chosen apart: neither ever changes the other.
+  let skinColor = null;
+  let outfit = {}; // Only what was chosen here. The rest is the character's own.
+  const markSkin = addSwatches(ui.skinSwatches, SKIN_COLORS, (color) => {
+    skinColor = color;
+    applyLook();
+  });
+  const outfitOption = (style, bottoms) => (OUTFIT_STYLES[style].bottoms.length > 1 ? `${style}:${bottoms}` : style);
+  for (const [style, { label, bottoms }] of Object.entries(OUTFIT_STYLES)) {
+    for (const kind of bottoms) {
+      const legs = { long: 'jeans', shorts: 'shorts', skirt: 'skirt' }[kind];
+      ui.outfitStyle.add(new Option(bottoms.length > 1 ? `${label} & ${legs}` : label, outfitOption(style, kind)));
+    }
+  }
+  /** Brings the controls in line with what the character wears. */
+  function showLook() {
+    const worn = characterPreset(ui.character.value);
+    ui.skinColor.value = worn.skinColor;
+    markSkin(worn.skinColor);
+    ui.outfitStyle.value = outfit.outfitStyle ? outfitOption(worn.outfitStyle, worn.bottoms) : '';
+    for (const key of ['topColor', 'pantsColor', 'shoeColor']) ui[key].value = worn[key];
+  }
+  function applyLook() {
+    setLookPreview({ skinColor, ...outfit });
+    stage.content.scene.getObjectByName('hero').userData.refreshLook();
+    showLook();
+    showFrame(animation.frame);
+  }
+  ui.skinColor.addEventListener('input', () => {
+    skinColor = ui.skinColor.value;
+    applyLook();
+  });
+  ui.outfitStyle.addEventListener('change', () => {
+    const [outfitStyle, bottoms] = ui.outfitStyle.value.split(':');
+    outfit = { ...outfit, outfitStyle, bottoms };
+    applyLook();
+  });
+  for (const key of ['topColor', 'pantsColor', 'shoeColor']) {
+    ui[key].addEventListener('input', () => {
+      outfit = { ...outfit, [key]: ui[key].value };
+      applyLook();
+    });
+  }
+  ui.randomizeOutfit.addEventListener('click', () => {
+    outfit = randomOutfit();
+    applyLook();
+  });
+  ui.resetOutfit.addEventListener('click', () => {
+    outfit = {};
+    applyLook();
+  });
+  showLook();
+  for (const field of [ui.skinColorField, ui.outfitStyleField, ui.outfitColorsField]) field.hidden = false;
+
   for (const menu of [ui.hairStyle, ui.hairColor]) menu.selectedIndex = 0;
   for (const menu of [ui.character, ui.hairStyle, ui.hairColor]) menu.addEventListener('change', recast);
   markSwatch();
@@ -322,7 +398,7 @@ ui.export.addEventListener('click', () => {
 
 document.addEventListener('keydown', (event) => {
   if (event.code !== 'Space' || exportAbort) return;
-  if (event.target.closest('button, select, summary, a, input[type="radio"], input[type="checkbox"]')) return;
+  if (event.target.closest('button, select, summary, a, input[type="radio"], input[type="checkbox"], input[type="color"]')) return;
   event.preventDefault();
   setPlaying(!animation.playing);
 });
