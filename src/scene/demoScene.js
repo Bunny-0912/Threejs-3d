@@ -8,6 +8,8 @@ import { blobGeometry, createToonLights, toonMaterial, toonMesh } from '../engin
 const BACKDROP = '#b9dcf2';
 const FOV = 28;
 const STORY_LENGTH = 10; // Seconds. Other durations repeat or stretch it.
+const FRAME_HEIGHT = 4.2; // Room for the hero and his highest jump.
+const FRAME_CENTER = 1.74;
 const HOME = -1.25;
 const BOX_X = 1.3;
 const BOX_SIZE = 0.8;
@@ -77,7 +79,7 @@ export function createDemoScene() {
 
     setAspect(aspect) {
       // Fit the action's width and the hero's height, whichever needs more room.
-      const height = Math.max(3.9, 3.2 / aspect);
+      const height = Math.max(FRAME_HEIGHT, 3.2 / aspect);
       frame = { height, width: height * aspect };
       camera.aspect = aspect;
       camera.updateProjectionMatrix();
@@ -116,7 +118,7 @@ export function createDemoScene() {
       // Close-ups may not crop the action in narrow formats.
       const zoom = Math.max(view.zoom, Math.min(1, 2.5 / frame.width));
       const distance = (frame.height * zoom) / 2 / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-      const centerY = THREE.MathUtils.lerp(1.5, view.y, (1 - zoom) / (1 - view.zoom || 1));
+      const centerY = THREE.MathUtils.lerp(FRAME_CENTER, view.y, (1 - zoom) / (1 - view.zoom || 1));
       camera.position.set(view.x + view.orbit * distance, centerY + 0.35, distance);
       camera.lookAt(view.x, centerY, 0);
     },
@@ -131,8 +133,8 @@ const hands = (side, x, y, z, curl = 0.35, palm = 0) => {
     [`${side}X`]: sign * x, [`${side}Y`]: y, [`${side}Z`]: z, [`${side}Curl`]: curl, [`${side}Palm`]: palm,
   };
 };
-const REST_LEFT = hands('left', 0.56, 0.02, 0.1);
-const REST_RIGHT = hands('right', 0.56, 0.02, 0.1);
+const REST_LEFT = hands('left', REST_POSE.leftX, REST_POSE.leftY, REST_POSE.leftZ);
+const REST_RIGHT = hands('right', -REST_POSE.rightX, REST_POSE.rightY, REST_POSE.rightZ);
 
 /** GSAP keyframes. Every track ends on its starting value, so the video loops. */
 function createStory() {
@@ -140,7 +142,7 @@ function createStory() {
   // Both arms hang at his sides unless a keyframe below moves them.
   const pose = { ...REST_POSE, x: HOME, turn: 0.12, headTilt: -0.06, wave: 0 };
   const prop = { y: 8, size: 1, squash: 1, shake: 0 };
-  const view = { x: -0.95, y: 1.5, zoom: 1, orbit: 0 };
+  const view = { x: -0.95, y: FRAME_CENTER, zoom: 1, orbit: 0 };
   const start = { ...pose };
 
   const timeline = gsap.timeline({ paused: true });
@@ -173,26 +175,26 @@ function createStory() {
   act(3.06, 0.16, { jump: 0 }, 'power2.in');
   act(3.22, 0.1, { crouch: 0.07 }, 'power1.out');
   act(3.32, 0.25, { crouch: 0.02 });
-  show(2.95, 0.4, { zoom: 0.9, x: 0.55, y: 1.42 }, 'power2.out');
+  show(2.95, 0.4, { zoom: 0.95, x: 0.55, y: 1.68 }, 'power2.out');
 
   // Oh, just a box. Arms relaxed at his sides.
   act(4.1, 0.4, {
     lean: -0.05, crouch: 0, turn: 0.25, sway: 0.06, headTilt: 0.2, headTurn: 0.1,
     ...REST_LEFT, ...REST_RIGHT,
   });
-  show(4.1, 0.6, { zoom: 0.72, x: 0.42, y: 1.7, orbit: -0.08 });
+  show(4.1, 0.6, { zoom: 0.8, x: 0.42, y: 1.78, orbit: -0.08 });
 
   // The box rattles at him: anger, with fists and a stamp.
   move(5.2, 0.1, { shake: 1 });
   move(5.9, 0.15, { shake: 0 });
   act(5.3, 0.25, {
     turn: 0.6, lean: 0.18, sway: 0, headTilt: 0, headTurn: -0.15, headNod: -0.04, stance: 0.24,
-    ...hands('left', 0.58, 0.12, 0.26, 1), ...hands('right', 0.58, 0.12, 0.26, 1),
+    ...hands('left', 0.48, 0.12, 0.26, 1), ...hands('right', 0.48, 0.12, 0.26, 1),
   }, 'power3.out');
   act(5.6, 0.12, { jump: 0.09 }, 'power1.out');
   act(5.72, 0.1, { jump: 0, crouch: 0.06 }, 'power2.in');
   act(5.82, 0.2, { crouch: 0.02 });
-  show(5.2, 0.5, { zoom: 0.92, x: 0.6, y: 1.4, orbit: 0.05 });
+  show(5.2, 0.5, { zoom: 0.92, x: 0.6, y: 1.62, orbit: 0.05 });
 
   // Determined: winds up...
   act(6.2, 0.45, {
@@ -216,7 +218,7 @@ function createStory() {
   }
   act(7.45, 0.27, { headTilt: 0.16 });
   act(8, 0.27, { headTilt: -0.12 });
-  show(BURST, 0.5, { zoom: 1, x: 0.4, y: 1.5, orbit: 0 }, 'power2.out');
+  show(BURST, 0.5, { zoom: 1, x: 0.4, y: FRAME_CENTER, orbit: 0 }, 'power2.out');
 
   // Strolls home, ready to wave again.
   timeline.set(pose, { heading: -1, step: 0 }, 8.4);

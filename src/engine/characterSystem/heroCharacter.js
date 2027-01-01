@@ -415,22 +415,31 @@ function createArm(side, materials) {
   };
 }
 
-/** A white glove-like hand. Fingers hang along -y, the thumb sits at +z. */
+/**
+ * A white cartoon hand: four fingers hanging along -y and a thumb at +z. The fingers
+ * stand just far enough apart for their outlines to draw a line between them.
+ */
 function createHand(side, materials) {
   const group = new THREE.Group();
-  const palm = toonMesh(blobGeometry(0.062, 0.1, 0.095, { squareness: 0.2 }), materials.skin, { outline: 0.012 });
+  const palm = toonMesh(blobGeometry(0.056, 0.095, 0.116, {
+    squareness: 0.25,
+    deform: (p) => {
+      p.z *= 1 - 0.3 * THREE.MathUtils.smoothstep(p.y, -0.02, 0.095); // Narrow at the wrist.
+    },
+  }), materials.skin, { outline: 0.012 });
   palm.position.y = -0.13;
   group.add(palm);
 
-  const SAMPLES = 9;
+  const SAMPLES = 18;
   const inward = -side; // The palm's side.
   const fingers = [
-    { base: vec(0, -0.19, 0.056), length: 0.125, radius: 0.034 },
-    { base: vec(0, -0.205, 0), length: 0.14, radius: 0.036 },
-    { base: vec(0, -0.19, -0.055), length: 0.115, radius: 0.033 },
-    { base: vec(inward * 0.012, -0.105, 0.075), length: 0.105, radius: 0.034, thumb: true },
+    { base: vec(0, -0.185, 0.087), length: 0.14, radius: 0.0265 },
+    { base: vec(0, -0.195, 0.029), length: 0.155, radius: 0.0265 },
+    { base: vec(0, -0.19, -0.029), length: 0.145, radius: 0.0265 },
+    { base: vec(0, -0.175, -0.086), length: 0.12, radius: 0.025 },
+    { base: vec(inward * 0.014, -0.095, 0.078), length: 0.14, radius: 0.032, thumb: true },
   ].map((finger) => {
-    const sweep = new Sweep(SAMPLES, { sides: 10 });
+    const sweep = new Sweep(SAMPLES, { sides: 14 });
     const mesh = toonMesh(sweep.geometry, materials.skin, { outline: 0.011 });
     mesh.frustumCulled = false;
     mesh.children[0].frustumCulled = false;
@@ -440,7 +449,7 @@ function createHand(side, materials) {
     const radii = points.map((_, i) => {
       const left = (1 - i / (SAMPLES - 1)) * finger.length;
       const inTip = Math.max(0, 1 - left / finger.radius);
-      return finger.radius * Math.max(0.03, Math.sqrt(1 - inTip ** 2));
+      return finger.radius * Math.max(0.005, Math.sqrt(1 - inTip ** 2));
     });
     return { ...finger, sweep, points, radii };
   });
@@ -457,7 +466,7 @@ function createHand(side, materials) {
         for (let i = 1; i < SAMPLES; i += 1) {
           const bent = amount * (0.35 + (i / (SAMPLES - 1)) * (thumb ? 1 : 2.5));
           // The thumb starts out pointing away from the fingers.
-          const out = thumb ? 0.75 * (1 - amount * 0.8) : base.z * 2.4 * (1 - amount);
+          const out = thumb ? 0.75 * (1 - amount * 0.8) : base.z * 2.6 * (1 - amount);
           points[i].copy(points[i - 1]).add({
             x: inward * Math.sin(bent) * step,
             y: -Math.cos(bent) * Math.cos(out) * step,
