@@ -16,6 +16,8 @@ const ui = {
   fps: $('fps'),
   expressionField: $('expression-field'),
   expression: $('expression'),
+  actionField: $('action-field'),
+  action: $('action'),
   export: $('export'),
   progress: $('progress'),
   status: $('status'),
@@ -195,6 +197,20 @@ if (expressions) {
   ui.expression.addEventListener('change', () => {
     stage.content.setExpression(ui.expression.value || null);
     showFrame(animation.frame);
+  });
+}
+
+const { actions } = stage.content;
+if (actions) {
+  for (const name of actions) {
+    const label = name.replaceAll('_', ' ');
+    ui.action.add(new Option(label[0].toUpperCase() + label.slice(1), name));
+  }
+  ui.actionField.hidden = false;
+  ui.action.addEventListener('change', () => {
+    stage.content.setAction(ui.action.value || null);
+    // Start at its beginning: some actions only happen once.
+    animation.seek(0);
   });
 }
 
