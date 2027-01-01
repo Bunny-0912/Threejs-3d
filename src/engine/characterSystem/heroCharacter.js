@@ -24,11 +24,13 @@ const HIP_HEIGHT = 0.92;
 const HEAD_RADIUS = 0.5;
 /** Base of the neck, from the hips: the middle of the collar. The head turns around it. */
 const NECK = { y: 0.825, z: -0.03 };
-const SHOULDER = { x: 0.35, y: 0.63 };
+const SHOULDER = { x: 0.3, y: 0.63 };
 const ARM_BONE = 0.345;
 const LEG_BONE = 0.31;
 const ANKLE_HEIGHT = 0.3;
-const TORSO_DEPTH = 0.82; // Front to back, compared with side to side.
+// The torso's width and its depth, front to back, compared with its profile's radius.
+const TORSO_WIDTH = 0.85;
+const TORSO_DEPTH = 0.82;
 
 const vec = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -53,8 +55,8 @@ export const REST_POSE = {
   stride: 0.35,
   // Each hand: position, finger curl from 0 to 1, and palm from 0 (facing the body)
   // to 1 (facing forwards when raised).
-  leftX: 0.56, leftY: 0.02, leftZ: 0.1, leftCurl: 0.35, leftPalm: 0,
-  rightX: -0.56, rightY: 0.02, rightZ: 0.1, rightCurl: 0.35, rightPalm: 0,
+  leftX: 0.5, leftY: 0.02, leftZ: 0.1, leftCurl: 0.35, leftPalm: 0,
+  rightX: -0.5, rightY: 0.02, rightZ: 0.1, rightCurl: 0.35, rightPalm: 0,
 };
 
 export function createHeroCharacter() {
@@ -71,7 +73,7 @@ export function createHeroCharacter() {
 
   const root = new THREE.Group();
   const hips = new THREE.Group();
-  const pelvis = toonMesh(blobGeometry(0.37, 0.2, 0.3, { squareness: 0.15 }), materials.joggers);
+  const pelvis = toonMesh(blobGeometry(0.32, 0.2, 0.3, { squareness: 0.15 }), materials.joggers);
   pelvis.position.y = -0.03;
   const head = createHead();
   hips.add(pelvis, createTorso(materials), head.group);
@@ -193,22 +195,22 @@ function chestZ(x, y) {
   const a = torsoProfile[above - 1];
   const b = torsoProfile[above];
   const radius = THREE.MathUtils.lerp(a.x, b.x, (y - a.y) / (b.y - a.y || 1));
-  return TORSO_DEPTH * Math.sqrt(Math.max(0, radius ** 2 - x ** 2));
+  return TORSO_DEPTH * Math.sqrt(Math.max(0, radius ** 2 - (x / TORSO_WIDTH) ** 2));
 }
 
-function latheGeometry(points, depth = 1) {
+function latheGeometry(points, width = 1, depth = 1) {
   const geometry = new THREE.LatheGeometry(points.map((p) => new THREE.Vector2(p.x, p.y)), 56);
-  return geometry.scale(1, 1, depth);
+  return geometry.scale(width, 1, depth);
 }
 
 /** A ribbed band from y = 0 up to `height`. */
-function bandGeometry(radius, height, depth = 1) {
+function bandGeometry(radius, height, width = 1, depth = 1) {
   const edge = Math.min(0.025, height / 3);
   const points = [
     [0.01, 0], [radius - edge, 0], [radius - edge * 0.3, edge * 0.3], [radius, edge],
     [radius, height - edge], [radius - edge * 0.3, height - edge * 0.3], [radius - edge, height], [0.01, height],
   ];
-  return latheGeometry(points.map(([x, y]) => ({ x, y })), depth);
+  return latheGeometry(points.map(([x, y]) => ({ x, y })), width, depth);
 }
 
 function createTorso(materials) {
@@ -219,9 +221,9 @@ function createTorso(materials) {
     return mesh;
   };
 
-  add(latheGeometry(torsoProfile, TORSO_DEPTH), materials.hoodie);
+  add(latheGeometry(torsoProfile, TORSO_WIDTH, TORSO_DEPTH), materials.hoodie);
   const hem = add(
-    bandGeometry(0.415, 0.13, TORSO_DEPTH),
+    bandGeometry(0.415, 0.13, TORSO_WIDTH, TORSO_DEPTH),
     toonMaterial(COLORS.hoodieTrim, { map: ribTexture(44) }),
   );
   hem.position.y = -0.09;
@@ -232,15 +234,14 @@ function createTorso(materials) {
     const angle = (i / 14) * Math.PI * 2; // 0 is the front.
     const front = (1 + Math.cos(angle)) / 2;
     ring.push(vec(
-      Math.sin(angle) * 0.35,
-      // High enough to hide the bottom of the head, but touching it only on the inside:
-      // that keeps the ink line between them, and the mouth in view.
-      0.87 - 0.1 * front,
-      Math.cos(angle) * 0.32 + NECK.z,
+      Math.sin(angle) * 0.31,
+      // The front edge ends level with the bottom of the head, clear of the chin.
+      0.83 - 0.09 * front,
+      Math.cos(angle) * 0.3 + NECK.z,
     ));
   }
   add(
-    tubeGeometry(ring, (t) => 0.105 - 0.025 * Math.cos(t * Math.PI * 2), {
+    tubeGeometry(ring, (t) => 0.095 - 0.02 * Math.cos(t * Math.PI * 2), {
       closed: true,
       samples: 64,
       sides: 18,
@@ -249,7 +250,7 @@ function createTorso(materials) {
     materials.hoodie,
   );
   const sack = add(
-    blobGeometry(0.33, 0.27, 0.17, {
+    blobGeometry(0.28, 0.27, 0.17, {
       deform: (p) => {
         // Narrow towards a soft point at the bottom.
         if (p.y < 0) p.x *= 1 - 0.5 * (p.y / 0.27) ** 2;
@@ -265,7 +266,7 @@ function createTorso(materials) {
   for (const side of [-1, 1]) {
     const x = side * 0.11;
     const string = [
-      vec(x, 0.73, 0.35),
+      vec(x, 0.7, 0.335),
       vec(x * 1.06, 0.64, chestZ(x, 0.64) + 0.045),
       vec(x * 1.12, 0.54, chestZ(x, 0.54) + 0.03),
       vec(x * 1.16, 0.41, chestZ(x, 0.41) + 0.028),
@@ -280,7 +281,7 @@ function createTorso(materials) {
 function createPocket(materials) {
   const bottom = 0.075;
   const top = 0.36;
-  const halfWidth = (v) => THREE.MathUtils.lerp(0.3, 0.17, THREE.MathUtils.smoothstep(v, 0.2, 1));
+  const halfWidth = (v) => THREE.MathUtils.lerp(0.255, 0.145, THREE.MathUtils.smoothstep(v, 0.2, 1));
   const surface = (u, v, lift) => {
     const x = (u * 2 - 1) * halfWidth(v);
     const y = THREE.MathUtils.lerp(bottom, top, v);
