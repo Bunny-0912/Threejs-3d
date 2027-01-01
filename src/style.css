@@ -62,7 +62,7 @@ select {
 }
 
 :is(button, select, summary, a):focus-visible,
-input:is([type='range'], [type='checkbox']):focus-visible,
+input:is([type='range'], [type='checkbox'], [type='color']):focus-visible,
 .segmented input:focus-visible + span {
   outline: 2px solid var(--text);
   outline-offset: 2px;
@@ -187,6 +187,9 @@ input:is([type='range'], [type='checkbox']):focus-visible,
 #character-field,
 #hair-style-field,
 #hair-color-field,
+#skin-color-field,
+#outfit-style-field,
+#outfit-colors-field,
 #expression-field,
 #action-field,
 #life {
@@ -217,6 +220,35 @@ input:is([type='range'], [type='checkbox']):focus-visible,
 .swatches button[aria-pressed='true'] {
   border-color: var(--surface);
   box-shadow: 0 0 0 2px var(--accent);
+}
+
+#skin-color-field,
+#outfit-colors-field {
+  flex-wrap: wrap;
+}
+
+.field input[type='color'] {
+  width: 44px;
+  height: 44px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--ink);
+  cursor: pointer;
+}
+
+.color {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+#outfit-colors-field button {
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  background: var(--ink);
+  color: var(--text);
 }
 
 /* Lifelike motion */
@@ -359,6 +391,8 @@ input:is([type='range'], [type='checkbox']):focus-visible,
 
   #hair-style-field,
   #hair-color-field,
+  #skin-color-field,
+  #outfit-style-field,
   #expression-field,
   #action-field {
     grid-column: span 2;

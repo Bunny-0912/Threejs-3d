@@ -12,7 +12,6 @@ const SIZE = 1024;
 /** How much of the head the canvas covers, in radians from the front. Beyond it is plain skin. */
 const COVERAGE = THREE.MathUtils.degToRad(75);
 
-const SKIN = '#FFFFFF';
 const INK = '#1C1129'; // Near-black with a hint of purple.
 const IRIS_GLOW = '#563A85';
 const MOUTH = '#4A1230';
@@ -202,9 +201,10 @@ export function projectFaceUVs(geometry) {
 
 /**
  * `features` belong to a character rather than an expression: `wrinkles` (true or false),
- * and the colors of a `mustache` and of brows that aren't black, `browColor`.
+ * and the colors of a `mustache` and of brows that aren't black, `browColor`. `skinColor`
+ * fills everything behind them, and the rest of the head.
  */
-export function createFaceTexture(features = {}) {
+export function createFaceTexture({ skinColor = '#FFFFFF', ...features } = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = SIZE;
   canvas.height = SIZE;
@@ -213,9 +213,23 @@ export function createFaceTexture(features = {}) {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
   let drawn = '';
+  let skin = skinColor;
+  let lastFace = null;
+
+  function draw(face) {
+    lastFace = face;
+    drawFace(context, face, { ...features, skin });
+    texture.needsUpdate = true;
+  }
 
   return {
     texture,
+
+    setSkinColor(color) {
+      if (color === skin) return;
+      skin = color;
+      if (lastFace) draw(lastFace);
+    },
 
     /**
      * Draws `expression`, or the blend `mix` (0 to 1) of the way there from another face.
@@ -242,8 +256,7 @@ export function createFaceTexture(features = {}) {
       const signature = Object.values(face).map((value) => value.toFixed(2)).join();
       if (signature === drawn) return;
       drawn = signature;
-      drawFace(context, face, features);
-      texture.needsUpdate = true;
+      draw(face);
     },
   };
 }
@@ -260,9 +273,9 @@ function shapeSpeech(face, { open, round }) {
   face.grit = 0;
 }
 
-function drawFace(ctx, face, { wrinkles, mustache, browColor }) {
+function drawFace(ctx, face, { skin, wrinkles, mustache, browColor }) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = SKIN;
+  ctx.fillStyle = skin;
   ctx.fillRect(0, 0, SIZE, SIZE);
   ctx.translate(SIZE / 2, SIZE / 2 - 34); // Keeps open mouths clear of the collar.
   ctx.scale(1.14, 1.14);
