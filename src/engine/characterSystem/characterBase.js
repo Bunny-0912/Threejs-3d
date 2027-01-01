@@ -50,7 +50,7 @@ export const BODY_PRESETS = {
   },
   elder: {
     head: 80, torso: 108, leg: 62, shoulder: 50, waist: 60, hip: 52, depth: 0.86,
-    armWidth: 29, legWidth: 33, shoe: 0.96, eye: 0.84, brow: 11, stoop: 14,
+    armWidth: 29, legWidth: 33, shoe: 0.96, eye: 0.84, brow: 6, stoop: 14,
     browColor: '#BDB4D2', wrinkles: true,
   },
   bulky: {
@@ -203,21 +203,21 @@ function drawSideShoe(x, length, scale, colors) {
   const h = SHOE_HEIGHT * scale;
   const base = -OUTLINE_WIDTH / 2;
   const heel = x - 23 * scale;
-  const toe = x + 46 * scale * length;
-  const ankle = x + 16 * scale;
+  const toe = x + 34 * scale * length;
+  const ankle = x + 13 * scale;
   const sole = base - 8;
   return [
     path(
-      `M${heel} ${sole}L${heel + 1} ${-h - 2}H${ankle}C${ankle + 6 * scale} ${-h * 0.72} ${toe} ${-h * 0.86} ${toe} ${sole}Z`,
+      `M${heel} ${sole}V${-h * 0.72}Q${heel} ${-h - 1} ${heel + 8 * scale} ${-h - 1}H${ankle}C${toe - 6 * scale} ${-h - 1} ${toe} ${-h * 0.78} ${toe} ${sole}Z`,
       colors.sneaker,
     ),
     line(`M${heel + 9 * scale} ${sole - 7}H${ankle - 4 * scale}`, colors.sneakerShade, 6),
     path(
-      `M${toe - 19 * scale} ${sole}Q${toe - 17 * scale} ${-h * 0.66} ${toe - 9 * scale} ${-h * 0.62}Q${toe} ${-h * 0.52} ${toe} ${sole}Z`,
+      `M${toe - 20 * scale} ${sole}Q${toe - 19 * scale} ${-h * 0.72} ${toe - 6 * scale} ${-h * 0.74}Q${toe} ${-h * 0.56} ${toe} ${sole}Z`,
       colors.sneakerTrim,
     ),
     line(
-      `M${ankle - 3 * scale} ${-h * 0.84}l${7 * scale} ${4 * scale}M${ankle + 5 * scale} ${-h * 0.68}l${5 * scale} ${4 * scale}`,
+      `M${ankle - 7 * scale} ${-h * 0.76}h${8 * scale}`,
       colors.sneakerTrim,
       4,
     ),
@@ -228,24 +228,25 @@ function drawSideShoe(x, length, scale, colors) {
 /** The lowered hood, bunched up behind the head. */
 function drawHood({ angle, body, colors, neckY, headX }) {
   const r = body.head;
-  const shift = { front: 0, three_quarter: -r * 0.2, side_profile: -r * 0.44 }[angle];
-  const rx = { front: r * 0.86, three_quarter: r * 0.76, side_profile: r * 0.54 }[angle];
+  const shift = { front: 0, three_quarter: -r * 0.13, side_profile: -r * 0.3 }[angle];
+  const rx = { front: r * 0.72, three_quarter: r * 0.64, side_profile: r * 0.48 }[angle];
   const cx = headX * 0.5 + shift;
   return (
-    ellipse(cx, neckY - r * 0.1, rx, r * 0.36, colors.hoodieShade, INK) +
-    ellipse(cx, neckY - r * 0.17, rx * 0.76, r * 0.22, colors.hoodieInside)
+    ellipse(cx, neckY - r * 0.06, rx, r * 0.3, colors.hoodieShade, INK) +
+    ellipse(cx, neckY - r * 0.13, rx * 0.76, r * 0.18, colors.hoodieInside)
   );
 }
 
 function drawTorso({ angle, body, colors, shoulder, waist, hip, neckY, hipY, id }) {
-  const neck = shoulder * 0.5;
+  const neck = shoulder * 0.3;
   const height = hipY - neckY;
+  const drop = Math.min(56, height * 0.46); // Height of the rounded shoulder.
   const hem = 13;
   const shape =
-    `M${-neck} ${neckY}Q${-shoulder} ${neckY} ${-shoulder} ${neckY + 28}` +
-    `C${-waist} ${neckY + height * 0.5} ${-waist} ${neckY + height * 0.75} ${-hip} ${hipY}` +
-    `H${hip}C${waist} ${neckY + height * 0.75} ${waist} ${neckY + height * 0.5} ${shoulder} ${neckY + 28}` +
-    `Q${shoulder} ${neckY} ${neck} ${neckY}Z`;
+    `M${-neck} ${neckY}C${-shoulder * 0.74} ${neckY} ${-shoulder} ${neckY + drop * 0.42} ${-shoulder} ${neckY + drop}` +
+    `C${-shoulder} ${neckY + (drop + height) / 2} ${-waist} ${neckY + height * 0.75} ${-hip} ${hipY}` +
+    `H${hip}C${waist} ${neckY + height * 0.75} ${shoulder} ${neckY + (drop + height) / 2} ${shoulder} ${neckY + drop}` +
+    `C${shoulder} ${neckY + drop * 0.42} ${shoulder * 0.74} ${neckY} ${neck} ${neckY}Z`;
 
   // Front details slide towards the viewing direction as the body turns.
   const front = { front: 0, three_quarter: waist * 0.3, side_profile: waist * 0.96 }[angle];
@@ -259,7 +260,7 @@ function drawTorso({ angle, body, colors, shoulder, waist, hip, neckY, hipY, id 
     `M${front - topHalf} ${pocketTop}H${front + topHalf}L${front + bottomHalf} ${pocketMiddle}` +
     `V${pocketBottom}H${front - bottomHalf}V${pocketMiddle}Z`;
 
-  const stringGap = Math.min(15, neck * 0.55);
+  const stringGap = Math.min(15, shoulder * 0.28);
   const stringLength = Math.min(46, height * 0.36);
   const strings = {
     front: [-stringGap, stringGap],
@@ -291,57 +292,47 @@ function drawTorso({ angle, body, colors, shoulder, waist, hip, neckY, hipY, id 
 
 function drawArms({ angle, body, colors, shoulder, waist, neckY, hipY }) {
   const width = body.armWidth;
-  const shoulderY = neckY + width / 2 + 7;
+  const shoulderY = neckY + width / 2 + 13;
   const handY = hipY + 1;
   const elbowY = (shoulderY + handY) / 2;
   const reach = Math.max(shoulder, waist);
 
-  const arm = (x, elbowX, handX, thumb, color = colors.hoodie, y = handY) => {
+  const arm = (x, elbowX, handX, color = colors.hoodie, y = handY) => {
     const wristY = y - width * 0.5;
     const d = `M${x} ${shoulderY}Q${elbowX} ${elbowY} ${handX} ${wristY}`;
     return (
       limb(d, color, width) +
-      drawHand(handX, y + 2, width * 0.5 + 3, thumb) +
+      drawHand(handX, y, width * 0.4 + 3) +
       // Cuff.
       limb(`M${handX - width * 0.36} ${wristY}H${handX + width * 0.36}`, colors.hoodieShade, 8)
     );
   };
 
   if (angle === 'front') {
-    const x = shoulder - width / 2 + 2;
+    const x = shoulder - width / 2 - 3;
     const hand = reach + width * 0.42;
     return {
-      behind: arm(-x, -hand - 5, -hand, -1) + arm(x, hand + 5, hand, 1),
+      behind: arm(-x, -hand - 5, -hand) + arm(x, hand + 5, hand),
       inFront: '',
     };
   }
   if (angle === 'three_quarter') {
     return {
-      behind: arm(shoulder - width / 2, reach + 12, reach + width * 0.3, 1, colors.hoodieShade),
-      inFront: arm(-shoulder + width * 0.45, -reach - 8, -reach + width * 0.06, 1),
+      behind: arm(shoulder - width / 2, reach + 12, reach + width * 0.3, colors.hoodieShade),
+      inFront: arm(-shoulder + width * 0.45, -reach - 8, -reach + width * 0.06),
     };
   }
   return {
-    behind: arm(shoulder * 0.3, reach, reach + 3, 1, colors.hoodieShade, handY - 9),
-    inFront: arm(-shoulder * 0.14, -shoulder * 0.5, shoulder * 0.06, 1),
+    behind: arm(shoulder * 0.3, reach, reach + 3, colors.hoodieShade, handY - 9),
+    inFront: arm(-shoulder * 0.14, -shoulder * 0.5, shoulder * 0.06),
   };
 }
 
-/** A rounded mitten hand. `thumb` is 1 or -1, the side the thumb points to. */
-function drawHand(x, y, r, thumb) {
-  const thumbX = x + thumb * r * 0.62;
+/** A soft, round mitten hand. */
+function drawHand(x, y, r) {
   return [
     ellipse(x, y + r * 0.2, r, r * 1.04, SKIN_SHADE, INK),
     ellipse(x + 1, y + r * 0.02, r - 4, r * 0.84, SKIN),
-    line(
-      `M${x - r * 0.3} ${y + r * 0.66}v${r * 0.34}M${x + r * 0.28} ${y + r * 0.66}v${r * 0.34}`,
-      OUTLINE_COLOR,
-      3,
-    ),
-    ellipse(
-      thumbX, y + r * 0.05, r * 0.34, r * 0.56, SKIN,
-      `${INK} transform="rotate(${-thumb * 24} ${thumbX} ${y})"`,
-    ),
   ].join('');
 }
 
@@ -361,17 +352,17 @@ function drawHead({ angle, body, headX: x, headY: y, id }) {
 function drawFace({ angle, body, x, y, r }) {
   // Each eye is [x offset, width factor]; offsets are fractions of the head radius.
   const { eyes, mouth } = {
-    front: { eyes: [[-0.35, 1], [0.35, 1]], mouth: 0 },
-    three_quarter: { eyes: [[0.04, 1], [0.64, 0.8]], mouth: 0.36 },
-    side_profile: { eyes: [[0.56, 0.74]], mouth: 0.7 },
+    front: { eyes: [[-0.27, 1], [0.27, 1]], mouth: 0 },
+    three_quarter: { eyes: [[0.13, 1], [0.6, 0.72]], mouth: 0.37 },
+    side_profile: { eyes: [[0.64, 0.7]], mouth: 0.6 },
   }[angle];
-  const eyeY = y + r * 0.1;
-  const ry = r * 0.27 * body.eye;
+  const eyeY = y + r * 0.2;
+  const ry = r * 0.3 * body.eye;
   const parts = [];
 
   for (const [offset, factor] of eyes) {
     const ex = x + offset * r;
-    const rx = r * 0.18 * body.eye * factor;
+    const rx = r * 0.2 * body.eye * factor;
     parts.push(
       ellipse(ex, eyeY, rx, ry, OUTLINE_COLOR),
       // Violet reflection in the lower half, then the two highlights.
@@ -382,8 +373,10 @@ function drawFace({ angle, body, x, y, r }) {
 
     // Brows slope gently down towards the outside of the face.
     const side = { front: Math.sign(offset), three_quarter: offset > 0.5 ? 1 : -1, side_profile: -1 }[angle];
-    const half = r * 0.19 * factor;
-    const browY = eyeY - ry - r * 0.17;
+    // Thick brows are drawn shorter and higher, so they never touch the eyes or each other.
+    const thickness = body.brow + (body.browColor ? OUTLINE_WIDTH * 2 : 0);
+    const half = r * 0.17 * factor - Math.max(0, thickness - 10) / 2;
+    const browY = eyeY - ry - r * 0.05 - thickness / 2;
     const brow = `M${ex - half} ${browY + (side < 0 ? 4 : 0)}Q${ex} ${browY - r * 0.09} ${ex + half} ${browY + (side > 0 ? 4 : 0)}`;
     parts.push(
       body.browColor
@@ -394,7 +387,7 @@ function drawFace({ angle, body, x, y, r }) {
     if (body.wrinkles) {
       const outer = ex + side * (rx + 7);
       parts.push(
-        line(`M${ex - rx * 0.8} ${eyeY + ry + 7}q${rx * 0.8} 6 ${rx * 1.6} 0`, '#A99FC4', 3),
+        line(`M${ex - rx * 0.8} ${eyeY + ry + 5}q${rx * 0.8} 5 ${rx * 1.6} 0`, '#A99FC4', 3),
         line(`M${outer} ${eyeY + 2}l${side * 7} -3M${outer} ${eyeY + 9}l${side * 7} 3`, '#A99FC4', 3),
       );
     }
@@ -407,13 +400,13 @@ function drawFace({ angle, body, x, y, r }) {
   if (body.wrinkles) {
     const fx = x + { front: 0, three_quarter: 0.3, side_profile: 0.5 }[angle] * r;
     parts.push(
-      line(`M${fx - 20} ${y - r * 0.6}q20 -7 40 0M${fx - 13} ${y - r * 0.73}q13 -5 26 0`, '#A99FC4', 3),
+      line(`M${fx - 20} ${y - r * 0.5}q20 -7 40 0M${fx - 13} ${y - r * 0.63}q13 -5 26 0`, '#A99FC4', 3),
     );
   }
 
   const mx = x + mouth * r;
-  const mw = r * (angle === 'side_profile' ? 0.1 : 0.14);
-  parts.push(line(`M${mx - mw} ${y + r * 0.53}q${mw} ${r * 0.12} ${mw * 2} 0`, OUTLINE_COLOR, 5));
+  const mw = r * (angle === 'side_profile' ? 0.06 : 0.08);
+  parts.push(line(`M${mx - mw} ${y + r * 0.66}q${mw} ${r * 0.08} ${mw * 2} 0`, OUTLINE_COLOR, 4.5));
   return parts.join('');
 }
 

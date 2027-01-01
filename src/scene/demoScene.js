@@ -124,9 +124,10 @@ export function createDemoScene() {
         const change = 1 - THREE.MathUtils.smoothstep(Math.min(withinPose, 1 - withinPose), 0, 0.14);
         const breath = Math.sin(progress * turns * 2 * Math.PI * 2 - index * 0.8) * 0.01;
 
+        // Scale evenly: squashing would turn the round heads into ovals.
         character.setAngle(POSES[pose]);
         character.mesh.position.set(x, y + change * 0.14, z);
-        character.mesh.scale.set(1 - change * 0.16 - breath, 1 + change * 0.04 + breath, 1);
+        character.mesh.scale.setScalar(1 + breath);
         character.faceCamera(camera);
       });
     },
