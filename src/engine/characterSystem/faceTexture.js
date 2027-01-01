@@ -26,6 +26,7 @@ const VEIN = '#E8453C';
 const BURST = '#FF9F1C';
 const FROST = '168, 218, 255';
 const ENVY = '176, 226, 150';
+const WRINKLE = '#A99FC4';
 
 /*
  * eyeW, eyeH      eye radii             iris     pupil size, 1 fills the whole eye
@@ -199,7 +200,11 @@ export function projectFaceUVs(geometry) {
   uv.needsUpdate = true;
 }
 
-export function createFaceTexture() {
+/**
+ * `features` belong to a character rather than an expression: `wrinkles` (true or false),
+ * and the colors of a `mustache` and of brows that aren't black, `browColor`.
+ */
+export function createFaceTexture(features = {}) {
   const canvas = document.createElement('canvas');
   canvas.width = SIZE;
   canvas.height = SIZE;
@@ -237,7 +242,7 @@ export function createFaceTexture() {
       const signature = Object.values(face).map((value) => value.toFixed(2)).join();
       if (signature === drawn) return;
       drawn = signature;
-      drawFace(context, face);
+      drawFace(context, face, features);
       texture.needsUpdate = true;
     },
   };
@@ -255,7 +260,7 @@ function shapeSpeech(face, { open, round }) {
   face.grit = 0;
 }
 
-function drawFace(ctx, face) {
+function drawFace(ctx, face, { wrinkles, mustache, browColor }) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = SKIN;
   ctx.fillRect(0, 0, SIZE, SIZE);
@@ -266,11 +271,13 @@ function drawFace(ctx, face) {
   drawWash(ctx, FROST, face.frost);
   drawWash(ctx, ENVY, face.envy);
   drawBlush(ctx, face.blush);
+  if (wrinkles) drawWrinkles(ctx, face);
   for (const side of [-1, 1]) {
     drawEye(ctx, face, side);
-    drawBrow(ctx, face, side);
+    drawBrow(ctx, face, side, browColor);
   }
   drawMouth(ctx, face);
+  if (mustache) drawMustache(ctx, face, mustache);
   drawSweat(ctx, face.sweat);
   drawVein(ctx, face.vein);
   drawBurst(ctx, face.burst);
@@ -293,6 +300,44 @@ function drawBlush(ctx, amount) {
   ctx.globalAlpha = 0.75 * amount;
   for (const side of [-1, 1]) fillEllipse(ctx, side * 226, 132, 54, 30, BLUSH);
   ctx.restore();
+}
+
+/** Soft lines on the forehead, pushed up by the brows, and at the outer corners of the eyes. */
+function drawWrinkles(ctx, face) {
+  const brows = Math.min(face.browL, face.browR) - face.browArch * 0.8 - 19;
+  const y = Math.max(brows - 14, -284);
+  ctx.beginPath();
+  for (const [half, height] of [[84, y], [54, y - 24]]) {
+    ctx.moveTo(-half, height);
+    ctx.quadraticCurveTo(0, height - 14, half, height);
+  }
+  for (const side of [-1, 1]) {
+    const x = side * (146 + face.eyeW * (1 + side * face.eyeSkew) + 20);
+    for (const rise of [-1, 0, 1]) {
+      ctx.moveTo(x, 18 + rise * 12);
+      ctx.lineTo(x + side * (rise ? 20 : 25), 18 + rise * 24);
+    }
+  }
+  ctx.strokeStyle = WRINKLE;
+  ctx.lineWidth = 7;
+  ctx.stroke();
+}
+
+/** Two lobes resting on the upper lip, so they move with every mouth. */
+function drawMustache(ctx, face, color) {
+  const y = face.mouthY + Math.min(face.lipTop, 0) + (face.cornerL + face.cornerR) / 4 - 8;
+  ctx.beginPath();
+  ctx.moveTo(0, y - 26);
+  ctx.bezierCurveTo(34, y - 46, 76, y - 26, 104, y + 8);
+  ctx.bezierCurveTo(70, y + 14, 30, y + 16, 0, y - 2);
+  ctx.bezierCurveTo(-30, y + 16, -70, y + 14, -104, y + 8);
+  ctx.bezierCurveTo(-76, y - 26, -34, y - 46, 0, y - 26);
+  ctx.closePath();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 9;
+  ctx.stroke();
 }
 
 /** A drop running down the temple. */
@@ -520,7 +565,7 @@ function drawStar(ctx, x, y, radius) {
   ctx.fill();
 }
 
-function drawBrow(ctx, face, side) {
+function drawBrow(ctx, face, side, color) {
   const x = side * 150;
   const y = side < 0 ? face.browL : face.browR;
   const half = 68;
@@ -529,6 +574,10 @@ function drawBrow(ctx, face, side) {
   ctx.quadraticCurveTo(x, y - face.browArch * 1.6, x + side * half, y - face.browTilt);
   ctx.strokeStyle = INK;
   ctx.lineWidth = 38;
+  ctx.stroke();
+  if (!color) return;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 22;
   ctx.stroke();
 }
 

@@ -14,6 +14,8 @@ const ui = {
   settings: $('settings'),
   duration: $('duration'),
   fps: $('fps'),
+  characterField: $('character-field'),
+  character: $('character'),
   expressionField: $('expression-field'),
   expression: $('expression'),
   actionField: $('action-field'),
@@ -197,7 +199,23 @@ ui.scrubber.addEventListener('input', () => {
 ui.duration.addEventListener('change', applyTiming);
 ui.fps.addEventListener('change', applyTiming);
 
-// Scenes without a character simply have no Expression menu.
+// Scenes without a character simply have none of these menus.
+const { characters } = stage.content;
+if (characters) {
+  for (const [title, cast] of Object.entries(characters)) {
+    const section = document.createElement('optgroup');
+    section.label = title;
+    for (const { name, label } of cast) section.append(new Option(label, name));
+    ui.character.add(section);
+  }
+  ui.character.selectedIndex = 0; // Browsers may restore the last choice on reload.
+  ui.characterField.hidden = false;
+  ui.character.addEventListener('change', () => {
+    stage.content.setCharacter(ui.character.value);
+    showFrame(animation.frame);
+  });
+}
+
 const { expressions } = stage.content;
 if (expressions) {
   for (const name of expressions) {
