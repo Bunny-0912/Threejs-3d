@@ -13,23 +13,26 @@ export const OUTLINE_WIDTH = 5;
 /** SVG pixels per world unit. The default teen is about 2.3 units tall. */
 export const PIXELS_PER_UNIT = 160;
 
-const SKIN = '#FFFFFF';
-const SKIN_SHADE = '#CBC3E2';
-const EYE_COLOR = '#43257D';
-const MOUTH_COLOR = '#7A2048';
-const TONGUE_COLOR = '#FF8FA8';
+const SKIN = '#FCFCFC';
+const SKIN_SHADE = '#BABDD0';
+const EYE_COLOR = '#2D1E49';
+const EYE_GLOW_COLOR = '#553D79';
+const MOUTH_COLOR = '#2A1D4B';
+const TONGUE_COLOR = '#D4797C';
 
+// Colors are exact pixels from the reference sheet, IMG_20270101_115139.png: the most
+// common value within each part.
 export const CHARACTERS = {
   hero_green_hoodie: {
-    hoodie: '#2E8B57',
-    hoodieShade: '#216842',
-    hoodieCuff: '#277A4D', // Ribbed cuffs and hem.
-    hoodieInside: '#184D31',
-    drawstring: '#FFFFFF',
-    pants: '#8E8E93',
-    pantsShade: '#6E6E73',
-    sneaker: '#FFFFFF',
-    sneakerShade: '#D8D1EA',
+    hoodie: '#4AA573',
+    hoodieShade: '#33755A',
+    hoodieCuff: '#49A26F', // Ribbed cuffs and hem.
+    hoodieInside: '#296E59',
+    drawstring: '#F1F0EE',
+    pants: '#9F9FA1',
+    pantsShade: '#72727C',
+    sneaker: '#F5F5F3',
+    sneakerShade: '#BBBFCB',
   },
 };
 
@@ -444,7 +447,7 @@ function drawEye(expression, x, y, rx, ry) {
   const parts = [
     ellipse(x, y, rx, ry, OUTLINE_COLOR),
     ellipse(x, y + ry * 0.06, rx * 0.82, ry * 0.84, EYE_COLOR),
-    ellipse(x, y + ry * 0.52, rx * 0.6, ry * 0.32, '#7A56CC'),
+    ellipse(x, y + ry * 0.52, rx * 0.6, ry * 0.32, EYE_GLOW_COLOR),
     ellipse(x - rx * 0.28, y + ry * shine, rx * 0.4, ry * (smug ? 0.2 : 0.29), '#FFFFFF'),
     ellipse(x + rx * 0.36, y + ry * 0.44, rx * 0.2, ry * 0.14, '#FFFFFF'),
   ];
