@@ -2,7 +2,7 @@ import gsap from 'gsap';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { EXPRESSIONS, expressionAt } from '../engine/characterSystem/faceTexture.js';
-import { createHeroCharacter, REST_POSE } from '../engine/characterSystem/heroCharacter.js';
+import { createHeroCharacter, HERO_ACTIONS, REST_POSE } from '../engine/characterSystem/heroCharacter.js';
 import { blobGeometry, createToonLights, toonMaterial, toonMesh } from '../engine/characterSystem/toon.js';
 
 const BACKDROP = '#b9dcf2';
@@ -14,6 +14,8 @@ const HOME = -1.25;
 const BOX_X = 1.3;
 const BOX_SIZE = 0.8;
 const BURST = 7.12; // When the box pops.
+const ACTION_LENGTH = 5; // Seconds. Every action loops or finishes within this.
+const ACTION_TURN = 0.75;
 
 /** The hero's face through the story. Add, move or change keyframes here. */
 const EXPRESSION_KEYFRAMES = [
@@ -30,8 +32,9 @@ const BLINKS = [0.9, 2.2, 4.75, 9.3];
 /**
  * The demo scene. To make your own video, replace this file with one returning the
  * same interface: { scene, camera, setAspect, setDuration, update }. Optional extras:
- * `ready`, a promise for anything that loads before the first frame, and `expressions`
- * with setExpression(name), which fill the Expression menu.
+ * `ready`, a promise for anything that loads before the first frame, `expressions` with
+ * setExpression(name), which fill the Expression menu, and `actions` with
+ * setAction(name), which fill the Action menu.
  *
  * Rule for clean exports: everything drawn must be a function of time. No
  * Math.random(), no clocks and no "+= delta" inside update().
@@ -66,6 +69,19 @@ export function createDemoScene() {
   let duration = STORY_LENGTH;
   let frame = { width: 1, height: 1 };
   let chosenExpression = null;
+  let chosenAction = null;
+
+  /** The hero alone, in the middle of the picture. */
+  function showAction(time) {
+    hero.setAction(chosenAction, time, { turn: ACTION_TURN, showProps: true });
+    const blink = Math.max(0, 1 - Math.abs(time - 2.2) / 0.09);
+    hero.setExpression(chosenExpression ?? HERO_ACTIONS[chosenAction].expression, { blink });
+    box.visible = false;
+    confetti.group.visible = false;
+    const distance = frame.height / 2 / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+    camera.position.set(0, FRAME_CENTER + 0.35, distance);
+    camera.lookAt(0, FRAME_CENTER, 0);
+  }
 
   return {
     scene,
@@ -75,6 +91,13 @@ export function createDemoScene() {
     /** Holds one expression for the whole video, or follows the story again with null. */
     setExpression(name) {
       chosenExpression = name;
+    },
+
+    actions: Object.keys(HERO_ACTIONS),
+
+    /** Shows one action for the whole video, or follows the story again with null. */
+    setAction(name) {
+      chosenAction = name;
     },
 
     setAspect(aspect) {
@@ -90,6 +113,10 @@ export function createDemoScene() {
     },
 
     update(time) {
+      if (chosenAction) {
+        showAction(time % ACTION_LENGTH);
+        return;
+      }
       const repeats = Math.max(1, Math.round(duration / STORY_LENGTH));
       const storyTime = ((time / duration) * repeats * STORY_LENGTH) % STORY_LENGTH;
       timeline.time(storyTime);

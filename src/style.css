@@ -182,7 +182,8 @@ input[type='range']:focus-visible,
   display: none;
 }
 
-#expression-field {
+#expression-field,
+#action-field {
   grid-column: 1 / -1;
 }
 

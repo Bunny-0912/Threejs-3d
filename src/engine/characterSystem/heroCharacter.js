@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { createFaceTexture, DEFAULT_EXPRESSION, projectFaceUVs } from './faceTexture.js';
 import { blobGeometry, OUTLINE_COLOR, ribTexture, softRamp, Sweep, toonMaterial, toonMesh, tubeGeometry } from './toon.js';
 
@@ -8,6 +9,9 @@ import { blobGeometry, OUTLINE_COLOR, ribTexture, softRamp, Sweep, toonMaterial,
  *
  * Sizes below are before SCALE, which enlarges all of him. Body parts above the legs
  * are measured from the hips.
+ *
+ * Props: add any Object3D to `rightHandGrip`, `leftHandGrip` or `bothHandsGrip`.
+ * Actions: setAction('carry_box_both', time). HERO_ACTIONS lists them all.
  */
 
 const COLORS = {
@@ -34,7 +38,12 @@ const ANKLE_HEIGHT = 0.3;
 const TORSO_WIDTH = 0.7225;
 const TORSO_DEPTH = 0.697;
 
+/** From the middle of the hand to its grip. The palm's surface is at 0.056. */
+const GRIP_DEPTH = 0.072;
+const RUN_DUTY = 0.35;
+
 const vec = (x, y, z) => new THREE.Vector3(x, y, z);
+const UP = vec(0, 1, 0);
 
 /** Every pose setting and its resting value. Hands are measured from the hips. */
 export const REST_POSE = {
@@ -55,10 +64,24 @@ export const REST_POSE = {
   step: 0,
   heading: 1,
   stride: 0.35,
+  forward: 0, // 1 steps the way he faces instead of along x.
+  run: 0, // Turns the walk into a run, with both feet off the floor between steps.
+  hipsBack: 0, // Moves the hips behind the feet, to squat or sit.
+  // Tips all of him over, feet first: negative falls on his back, positive on his
+  // front. He stays on top of the floor.
+  pitch: 0,
+  slide: 0, // Moves him the way he faces.
+  // Each foot, added to the walk: up and forwards.
+  leftFootY: 0, leftFootZ: 0, rightFootY: 0, rightFootZ: 0,
   // Each hand: position, finger curl from 0 to 1, and palm from 0 (facing the body)
   // to 1 (facing forwards when raised).
   leftX: 0.43, leftY: 0.02, leftZ: 0.1, leftCurl: 0.35, leftPalm: 0,
   rightX: -0.43, rightY: 0.02, rightZ: 0.1, rightCurl: 0.35, rightPalm: 0,
+  // Each arm: how much it swings while walking, how far the elbow sticks out, how much
+  // the thumb is kept on top (1 holds things level, more tips them towards him) and a
+  // stretched index finger.
+  leftSwing: 1, leftElbow: 1, leftUpright: 0, leftPoint: 0,
+  rightSwing: 1, rightElbow: 1, rightUpright: 0, rightPoint: 0,
 };
 
 export function createHeroCharacter() {
@@ -93,8 +116,111 @@ export function createHeroCharacter() {
   const hand = vec();
   const pole = vec();
 
+  const [rightHandGrip, leftHandGrip] = arms.map((arm) => arm.grip);
+  const bothHandsGrip = new THREE.Group();
+  bothHandsGrip.name = 'bothHandsGrip';
+  root.add(bothHandsGrip);
+  let props = null; // Built by the first action that shows one.
+
+  function applyPose(settings) {
+    const pose = { ...REST_POSE, ...settings };
+    const phase = pose.step * Math.PI * 2;
+    const { walk, run } = pose;
+    // The part of each cycle a foot spends on the floor. Below half, he takes off.
+    const duty = THREE.MathUtils.lerp(0.5, RUN_DUTY, run);
+    // A walk is highest over the standing leg, a run in mid-air.
+    const bounce = walk * THREE.MathUtils.lerp(
+      0.035 * (0.5 - 0.5 * Math.cos(phase * 2)),
+      0.09 * (0.5 + 0.5 * Math.cos(phase * 2 - (duty + 0.5) * Math.PI * 2)),
+      run,
+    );
+
+    // Lying down he rests on his back, or on his toes and face.
+    const clearance = Math.abs(Math.sin(pose.pitch)) * (pose.pitch < 0 ? 0.25 : 0.42);
+    root.position.set(
+      pose.x + Math.sin(pose.turn) * pose.slide,
+      pose.jump + clearance,
+      Math.cos(pose.turn) * pose.slide,
+    );
+    root.rotation.set(pose.pitch, pose.turn, 0, 'YXZ');
+    hips.position.set(0, HIP_HEIGHT - 0.035 * walk - pose.crouch + bounce, -pose.hipsBack);
+    hips.rotation.set(
+      pose.lean + walk * 0.05,
+      pose.twist + walk * 0.12 * Math.cos(phase),
+      pose.sway + walk * 0.04 * Math.sin(phase),
+    );
+    head.group.rotation.set(
+      pose.headNod - pose.lean * 0.5,
+      pose.headTurn - walk * 0.1 * Math.cos(phase),
+      pose.headTilt - pose.sway * 0.5,
+      'YXZ',
+    );
+    hips.updateMatrix();
+
+    // Travel direction along the stage, seen from the turned body.
+    const alongX = THREE.MathUtils.lerp(Math.cos(pose.turn) * pose.heading, 0, pose.forward);
+    const alongZ = THREE.MathUtils.lerp(Math.sin(pose.turn) * pose.heading, 1, pose.forward);
+    legs.forEach((leg) => {
+      const name = leg.side > 0 ? 'left' : 'right';
+      const cycle = THREE.MathUtils.euclideanModulo(pose.step + (leg.side > 0 ? 0 : 0.5), 1);
+      // First part: planted, sliding back exactly as fast as the body moves on.
+      // Second part: swinging forwards through the air.
+      const planted = cycle < duty;
+      const half = planted ? cycle / duty : (cycle - duty) / (1 - duty);
+      const reach = planted ? 1 - 2 * half : -Math.cos(half * Math.PI);
+      // The stage isn't scaled, so neither is the distance a planted foot slides back.
+      const travel = walk * (pose.stride / 2 / SCALE) * reach;
+      const lift = planted ? 0 : walk * Math.sin(half * Math.PI) * (0.15 + 0.23 * run);
+      const roll = planted ? 0 : walk * Math.sin(half * Math.PI * 2) * (0.45 + 0.25 * run);
+      leg.update(
+        hips,
+        leg.side * THREE.MathUtils.lerp(pose.stance, 0.15, walk) + alongX * travel,
+        lift + pose[`${name}FootY`],
+        alongZ * travel + pose[`${name}FootZ`],
+        roll - pose.jump * 0.5,
+      );
+    });
+
+    arms.forEach((arm) => {
+      const name = arm.side > 0 ? 'left' : 'right';
+      const swing = walk * 0.24 * Math.cos(phase) * -arm.side * pose[`${name}Swing`];
+      hand.set(
+        pose[`${name}X`] - arm.side * Math.abs(swing) * 0.2,
+        pose[`${name}Y`] + Math.abs(swing) * 0.3,
+        pose[`${name}Z`] + swing,
+      );
+      shoulder.set(arm.side * SHOULDER.x, SHOULDER.y, 0).applyMatrix4(hips.matrix);
+      hand.applyMatrix4(hips.matrix);
+      // Elbows point out and back.
+      pole.set(arm.side * 0.7 * pose[`${name}Elbow`], -0.35, -0.7).transformDirection(hips.matrix);
+      arm.update(shoulder, hand, pole, {
+        curl: pose[`${name}Curl`],
+        palm: pose[`${name}Palm`],
+        upright: pose[`${name}Upright`],
+        point: pose[`${name}Point`],
+      });
+    });
+    placeBetween(bothHandsGrip, rightHandGrip, leftHandGrip);
+  }
+
   return {
     object: root,
+
+    /**
+     * Attachment points for props: rightHandGrip.add(pen). Each hand's grip is in the
+     * palm, where the fingers close. Its axes are the hand's: +y to the wrist, +z to the
+     * thumb. So on a hanging arm a prop stands upright and faces forwards, and a handle
+     * or stick lies along z. In a hand held out in front, rotation.x = Math.PI / 2 stands
+     * a bottle upright.
+     *
+     * bothHandsGrip is halfway between the two hands and always level, with +x to his
+     * left and +z forwards.
+     *
+     * Props grow with the hero: he is scaled by 1.15.
+     */
+    rightHandGrip,
+    leftHandGrip,
+    bothHandsGrip,
 
     /**
      * Switches the face, at once or part of the way there:
@@ -104,64 +230,476 @@ export function createHeroCharacter() {
 
     /** Poses the whole body. Settings left out take their value from REST_POSE. */
     setPose(settings) {
-      const pose = { ...REST_POSE, ...settings };
-      const phase = pose.step * Math.PI * 2;
-      const { walk } = pose;
-      const bounce = walk * 0.035 * (0.5 - 0.5 * Math.cos(phase * 2));
+      applyPose(settings);
+      props?.show(null);
+    },
 
-      root.position.set(pose.x, pose.jump, 0);
-      root.rotation.y = pose.turn;
-      hips.position.set(0, HIP_HEIGHT - 0.035 * walk - pose.crouch + bounce, 0);
-      hips.rotation.set(
-        pose.lean + walk * 0.05,
-        pose.twist + walk * 0.12 * Math.cos(phase),
-        pose.sway + walk * 0.04 * Math.sin(phase),
-      );
-      head.group.rotation.set(
-        pose.headNod - pose.lean * 0.5,
-        pose.headTurn - walk * 0.1 * Math.cos(phase),
-        pose.headTilt - pose.sway * 0.5,
-        'YXZ',
-      );
-      hips.updateMatrix();
+    /**
+     * Poses him `time` seconds into one of HERO_ACTIONS. `settings` override the
+     * action's own pose, and `showProps` adds its example props (bag, box, chair...).
+     * Leave it off to attach your own.
+     *
+     * Looping actions repeat forever and the others hold their last pose. Walks and runs
+     * stay on the spot: to travel without sliding feet, pass
+     * { slide: time * HERO_ACTIONS.walk.speed }.
+     */
+    setAction(name, time = 0, { showProps = false, ...settings } = {}) {
+      const pose = { ...actionPose(name, time), ...settings };
+      if (showProps && !props) {
+        // The box waits on the floor exactly where his hands will meet it.
+        applyPose(actionPose('lift_heavy', GRAB));
+        props = createActionProps({ root, rightHandGrip, leftHandGrip, bothHandsGrip });
+      }
+      applyPose(pose);
+      props?.show(showProps ? name : null, time);
+    },
+  };
+}
 
-      // Travel direction along the stage, seen from the turned body.
-      const alongX = Math.cos(pose.turn) * pose.heading;
-      const alongZ = Math.sin(pose.turn) * pose.heading;
-      legs.forEach((leg) => {
-        const cycle = THREE.MathUtils.euclideanModulo(pose.step + (leg.side > 0 ? 0 : 0.5), 1);
-        // First half: planted, sliding back exactly as fast as the body moves on.
-        // Second half: swinging forwards through the air.
-        const planted = cycle < 0.5;
-        const half = planted ? cycle * 2 : cycle * 2 - 1;
-        const reach = planted ? 1 - 2 * half : -Math.cos(half * Math.PI);
-        // The stage isn't scaled, so neither is the distance a planted foot slides back.
-        const travel = walk * (pose.stride / 2 / SCALE) * reach;
-        const lift = planted ? 0 : walk * Math.sin(half * Math.PI) * 0.15;
-        const roll = planted ? 0 : walk * Math.sin(half * Math.PI * 2) * 0.45;
-        leg.update(
-          hips,
-          leg.side * THREE.MathUtils.lerp(pose.stance, 0.15, walk) + alongX * travel,
-          lift,
-          alongZ * travel,
-          roll - pose.jump * 0.5,
-        );
+/* --------------------------------- Actions -------------------------------- */
+
+const { lerp, clamp, euclideanModulo } = THREE.MathUtils;
+const wave = (time, period) => Math.sin((time / period) * Math.PI * 2);
+
+/** Settings for one hand. `x` counts outwards from the middle of the body. */
+function hand(name, x, y, z, { curl, palm, swing, elbow, upright, point } = {}) {
+  const settings = {
+    X: name === 'left' ? x : -x, Y: y, Z: z,
+    Curl: curl, Palm: palm, Swing: swing, Elbow: elbow, Upright: upright, Point: point,
+  };
+  return Object.fromEntries(
+    Object.entries(settings).filter(([, value]) => value !== undefined).map(([key, value]) => [name + key, value]),
+  );
+}
+const bothHands = (...settings) => ({ ...hand('left', ...settings), ...hand('right', ...settings) });
+
+const easeInOut = (t) => t * t * (3 - 2 * t);
+const easeIn = (t) => t * t;
+const easeOut = (t) => t * (2 - t);
+
+/**
+ * Blends through poses, [seconds, pose, ease], sorted by time. Settings a pose leaves
+ * out are at rest. Before the first and after the last pose, that one holds.
+ */
+function sequence(time, poses) {
+  const next = poses.findIndex(([at]) => at > time);
+  if (next === 0) return { ...REST_POSE, ...poses[0][1] };
+  if (next < 0) return { ...REST_POSE, ...poses.at(-1)[1] };
+  const [start, before] = poses[next - 1];
+  const [end, after, ease = easeInOut] = poses[next];
+  const mix = ease((time - start) / (end - start));
+  const from = { ...REST_POSE, ...before };
+  const to = { ...REST_POSE, ...after };
+  return Object.fromEntries(Object.keys(REST_POSE).map((key) => [key, lerp(from[key], to[key], mix)]));
+}
+
+/** Slow breathing, added to a pose that otherwise stands still. */
+function breathe(pose, time, amount = 1) {
+  const breath = wave(time, 2.5) * amount;
+  return {
+    ...pose,
+    crouch: pose.crouch + 0.008 * (amount + breath),
+    headNod: pose.headNod + breath * 0.012,
+    leftY: pose.leftY + breath * 0.012,
+    rightY: pose.rightY + breath * 0.012,
+  };
+}
+
+const STANDING = { ...REST_POSE };
+const WALKING = { ...REST_POSE, walk: 1, forward: 1 };
+/** Palms flat against the sides of a box in front of the chest. */
+const HOLDING = bothHands(0.36, 0.27, 0.42, { curl: 0.12, swing: 0, elbow: 0.45, upright: 1 });
+const SEATED = {
+  crouch: 0.29,
+  hipsBack: 0.31,
+  ...bothHands(0.27, 0.25, 0.2, { curl: 0.25, palm: 0.9 }),
+};
+/** Halfway on or off the chair, weight over the feet. */
+const LEANING = {
+  crouch: 0.17,
+  hipsBack: 0.24,
+  lean: 0.5,
+  headNod: -0.1,
+  ...bothHands(0.36, 0.16, 0.3, { curl: 0.3, palm: 0.5 }),
+};
+const SQUAT = { crouch: 0.35, hipsBack: 0.24, lean: 0.85, headNod: -0.1, stance: 0.2 };
+/** When the hands close on the box, in seconds. */
+const GRAB = 1.1;
+
+const carryBag = (side) => (time) => {
+  const sign = side === 'left' ? 1 : -1;
+  return {
+    ...WALKING,
+    step: time,
+    // Leans away from the weight.
+    sway: sign * 0.06,
+    headTilt: sign * -0.03,
+    ...hand(side, 0.47, 0.01, 0.05, { curl: 0.95, swing: 0.2 }),
+  };
+};
+
+/**
+ * Every action: `pose` gives the settings at a time in seconds, and `expression` suits
+ * it. Looping ones repeat after a length that fits evenly into 5 seconds; the others
+ * (`once`) finish within 5 and hold. `speed` is the distance walked per second.
+ */
+export const HERO_ACTIONS = {
+  idle: {
+    expression: 'happy',
+    pose: (time) => {
+      const shift = wave(time, 5);
+      return breathe({ ...STANDING, sway: shift * 0.02, headTilt: shift * 0.04, headTurn: shift * 0.06 }, time);
+    },
+  },
+  walk: {
+    expression: 'happy',
+    speed: 2 * REST_POSE.stride,
+    pose: (time) => ({ ...WALKING, step: time }),
+  },
+  run: {
+    expression: 'determined',
+    speed: (0.58 / RUN_DUTY) * 1.6,
+    pose: (time) => {
+      const step = time * 1.6;
+      const pump = Math.cos(step * Math.PI * 2);
+      // Bent elbows, fists pumping from the hips up to the chest.
+      const arm = (name, swing) => hand(name, 0.37 - 0.07 * Math.abs(swing), 0.3 + 0.17 * swing, 0.2 + 0.26 * swing, {
+        curl: 0.95, swing: 0, elbow: 0.6, upright: 0.5,
       });
+      return {
+        ...WALKING, run: 1, step, stride: 0.58, crouch: 0.1, lean: 0.3, headNod: -0.08,
+        ...arm('left', -pump), ...arm('right', pump),
+      };
+    },
+  },
+  carry_bag_left: { expression: 'happy', speed: 2 * REST_POSE.stride, props: ['bag'], pose: carryBag('left') },
+  carry_bag_right: { expression: 'happy', speed: 2 * REST_POSE.stride, props: ['bag'], pose: carryBag('right') },
+  carry_box_both: {
+    expression: 'determined',
+    speed: 2 * 0.22,
+    props: ['box'],
+    pose: (time) => ({ ...WALKING, step: time, stride: 0.22, crouch: 0.02, lean: -0.07, ...HOLDING }),
+  },
+  lift_heavy: {
+    once: true,
+    expression: 'determined',
+    props: ['box'],
+    pose: (time) => {
+      const reach = { curl: 0.12, swing: 0, elbow: 0.45, upright: 1 };
+      const low = { ...SQUAT, ...bothHands(0.36, 0.41, 0.58, reach) };
+      const pose = sequence(time, [
+        [0.1, STANDING],
+        [0.85, { ...SQUAT, ...bothHands(0.47, 0.42, 0.55, { ...reach, curl: 0 }) }],
+        [GRAB, low],
+        [1.4, { ...low, crouch: 0.33, headNod: -0.25 }],
+        // Straining: the legs push up first, then the back straightens.
+        [2.5, { crouch: 0.14, hipsBack: 0.14, lean: 0.36, headNod: -0.2, stance: 0.2, ...bothHands(0.36, 0.24, 0.51, reach) }],
+        [3.3, { crouch: 0, lean: -0.12, ...HOLDING }, easeOut],
+        [3.8, { crouch: 0.02, lean: -0.07, ...HOLDING }],
+      ]);
+      const strain = clamp(Math.min((time - GRAB) / 0.3, (3.3 - time) / 0.5), 0, 1);
+      return { ...pose, sway: wave(time, 0.125) * 0.012 * strain, headTilt: wave(time, 0.25) * 0.02 * strain };
+    },
+  },
+  sit: {
+    once: true,
+    expression: 'happy',
+    props: ['chair'],
+    pose: (time) => breathe(
+      sequence(time, [[0.2, STANDING], [0.8, LEANING], [1.4, SEATED, easeOut]]),
+      time,
+      clamp(time - 1.4, 0, 1) * 0.6,
+    ),
+  },
+  stand: {
+    once: true,
+    expression: 'happy',
+    props: ['chair'],
+    pose: (time) => breathe(
+      sequence(time, [[0.4, SEATED], [1, LEANING], [1.7, STANDING]]),
+      time,
+      clamp(time - 1.7, 0, 1),
+    ),
+  },
+  write: {
+    expression: 'determined',
+    props: ['chair', 'desk', 'pen'],
+    pose: (time) => {
+      // One line of small strokes from his left to his right, then back for the next.
+      const t = euclideanModulo(time, 2.5) / 2.5;
+      const back = clamp((t - 0.8) / 0.2, 0, 1);
+      const line = t < 0.8 ? t / 0.8 : 1 - easeInOut(back);
+      const writing = t < 0.8 ? Math.sin(Math.PI * clamp(t / 0.8, 0, 1)) ** 0.5 : 0;
+      const stroke = wave(time, 0.25);
+      return breathe({
+        ...STANDING, ...SEATED,
+        lean: 0.2, headNod: 0.16, headTurn: 0.08 - 0.12 * line, headTilt: 0.05,
+        ...hand('left', 0.41, 0.43, 0.44, { curl: 0.1, palm: 1, elbow: 1.2 }),
+        ...hand('right', 0.16 + 0.1 * line, 0.42 + 0.03 * Math.sin(back * Math.PI), 0.46 + 0.012 * stroke * writing, {
+          curl: 0.75, palm: 0.6, elbow: 1.2,
+        }),
+      }, time, 0.3);
+    },
+  },
+  eat: {
+    expression: 'happy',
+    props: ['food'],
+    pose: (time) => {
+      const t = euclideanModulo(time, 2.5);
+      const low = hand('right', 0.3, 0.3, 0.42, { curl: 0.5, upright: 1, elbow: 1 });
+      const high = hand('right', 0.28, 0.95, 0.52, { curl: 0.5, upright: 1, elbow: 1.8 });
+      const pose = sequence(t, [
+        [0.1, low],
+        [0.7, { ...high, headNod: 0.06 }],
+        [0.95, { ...high, headNod: 0.14 }],
+        [1.5, low],
+      ]);
+      const chew = clamp(Math.min((t - 1.1) / 0.2, (2.4 - t) / 0.2), 0, 1);
+      return { ...pose, headNod: pose.headNod + 0.03 * chew * wave(t, 0.3125), headTilt: 0.05 * chew };
+    },
+  },
+  drink: {
+    expression: 'happy',
+    props: ['cup'],
+    pose: (time) => {
+      const t = euclideanModulo(time, 5);
+      const low = hand('right', 0.3, 0.3, 0.42, { curl: 0.55, upright: 1, elbow: 1 });
+      const high = hand('right', 0.3, 0.93, 0.49, { curl: 0.55, upright: 1, elbow: 1.8 });
+      const pose = sequence(t, [
+        [0.6, low],
+        [1.5, high],
+        // Tips his head and back along with the cup.
+        [2, { ...high, rightUpright: 1.4, lean: -0.06, headNod: -0.1 }],
+        [3.2, { ...high, rightUpright: 1.6, lean: -0.09, headNod: -0.14 }],
+        [4.2, low],
+      ]);
+      return breathe(pose, time, 0.5);
+    },
+  },
+  point: {
+    expression: 'excited',
+    pose: (time) => {
+      const jab = Math.max(0, wave(time, 1.25)) ** 2;
+      return breathe({
+        ...STANDING, lean: 0.04 + 0.03 * jab,
+        ...hand('right', 0.34, 0.62, 0.58 + 0.06 * jab, { curl: 1, point: 1, upright: 0.8, elbow: 0.3 }),
+      }, time);
+    },
+  },
+  wave: {
+    expression: 'happy',
+    pose: (time) => {
+      const side = wave(time, 0.625);
+      return breathe({
+        ...STANDING, headTilt: -0.08, sway: 0.03,
+        ...hand('right', 0.66 - side * 0.13, 1.12 + side * 0.02, 0.16, { curl: 0.02, palm: 1 }),
+      }, time);
+    },
+  },
+  jump: {
+    expression: 'excited',
+    pose: (time) => {
+      const t = euclideanModulo(time, 1.25);
+      const ready = { crouch: 0.17, hipsBack: 0.08, lean: 0.28, ...bothHands(0.48, 0.1, -0.16, { curl: 0.6 }) };
+      const high = bothHands(0.64, 1.1, 0.12, { curl: 0.05, palm: 1 });
+      const air = clamp((t - 0.42) / 0.45, 0, 1);
+      return {
+        ...sequence(t, [
+          [0, STANDING],
+          [0.28, ready],
+          // The arms swing up in front of him.
+          [0.42, { lean: 0.06, ...bothHands(0.52, 0.45, 0.42, { curl: 0.3, palm: 0.5 }) }],
+          [0.64, { ...high, leftFootY: 0.07, rightFootY: 0.07 }],
+          [0.87, bothHands(0.6, 0.6, 0.2, { curl: 0.1, palm: 0.5 })],
+          [0.99, { crouch: 0.14, hipsBack: 0.06, lean: 0.18, ...bothHands(0.52, 0.16, 0.16) }, easeOut],
+          [1.25, STANDING],
+        ]),
+        jump: 0.55 * 4 * air * (1 - air),
+      };
+    },
+  },
+  fall: {
+    once: true,
+    expression: 'shocked',
+    pose: (time) => {
+      const flail = (x, y, z) => bothHands(x, y, z, { curl: 0, palm: 1 });
+      const down = { pitch: -1.4, slide: 1.45, headNod: 0.1, ...flail(0.64, 0.72, -0.08) };
+      const pose = sequence(time, [
+        [0.25, STANDING],
+        // His feet shoot away from under him...
+        [0.5, { pitch: -0.25, slide: 0.35, lean: 0.25, leftFootY: 0.1, leftFootZ: 0.2, ...flail(0.62, 0.85, 0.3) }],
+        [0.95, { ...down, headNod: 0.25, leftFootY: 0.3, leftFootZ: 0.26, rightFootY: 0.2, rightFootZ: 0.16 }, easeIn],
+        // ...he bounces once and stays down, one knee up.
+        [1.15, { ...down, jump: 0.1, leftFootY: 0.3, leftFootZ: 0.3, rightFootY: 0.24, rightFootZ: 0.26 }, easeOut],
+        [1.35, { ...down, leftFootY: 0.24, leftFootZ: 0.1, rightFootY: 0.06 }, easeIn],
+        [1.8, { ...down, leftFootY: 0.2 }],
+      ]);
+      return { ...pose, headTurn: wave(time, 2.5) * 0.12 * clamp(time - 1.8, 0, 1) };
+    },
+  },
+};
 
-      arms.forEach((arm) => {
-        const name = arm.side > 0 ? 'left' : 'right';
-        const swing = walk * 0.24 * Math.cos(phase) * -arm.side;
-        hand.set(
-          pose[`${name}X`] - arm.side * Math.abs(swing) * 0.2,
-          pose[`${name}Y`] + Math.abs(swing) * 0.3,
-          pose[`${name}Z`] + swing,
-        );
-        shoulder.set(arm.side * SHOULDER.x, SHOULDER.y, 0).applyMatrix4(hips.matrix);
-        hand.applyMatrix4(hips.matrix);
-        // Elbows point out and back.
-        pole.set(arm.side * 0.7, -0.35, -0.7).transformDirection(hips.matrix);
-        arm.update(shoulder, hand, pole, pose[`${name}Curl`], pose[`${name}Palm`]);
-      });
+/** The settings for setPose() at `time` seconds into an action. */
+export function actionPose(name, time = 0) {
+  if (!Object.hasOwn(HERO_ACTIONS, name)) {
+    throw new Error(`Unknown action "${name}". Use one of: ${Object.keys(HERO_ACTIONS).join(', ')}.`);
+  }
+  return { ...REST_POSE, ...HERO_ACTIONS[name].pose(time) };
+}
+
+const placing = { right: vec(), left: vec(), x: vec(), y: vec(), z: vec(), matrix: new THREE.Matrix4() };
+
+/** Puts `target` halfway between the hands' grips, upright and turned along with them. */
+function placeBetween(target, rightGrip, leftGrip) {
+  const { right, left, x, y, z, matrix } = placing;
+  for (const [point, grip] of [[right, rightGrip], [left, leftGrip]]) {
+    grip.parent.updateMatrix();
+    point.copy(grip.position).applyMatrix4(grip.parent.matrix);
+  }
+  target.position.addVectors(right, left).multiplyScalar(0.5);
+  x.subVectors(left, right).setY(0);
+  // Hands right above each other don't say which way to turn.
+  if (x.lengthSq() < 1e-6) x.set(1, 0, 0);
+  x.normalize();
+  y.copy(UP);
+  z.crossVectors(x, y);
+  target.quaternion.setFromRotationMatrix(matrix.makeBasis(x, y, z));
+}
+
+/* ------------------------------ Example props ----------------------------- */
+
+const SEAT_HEIGHT = 0.42;
+const DESK_HEIGHT = 0.83;
+const PEN_NIB = 0.16;
+const PEN_AXIS = vec(-0.3, 0.8, -0.4).normalize();
+
+/**
+ * Simple props for previewing the actions, attached to the grips like any other.
+ * Call it while he is posed at GRAB: that is where the box stands on the floor.
+ */
+function createActionProps({ root, rightHandGrip, leftHandGrip, bothHandsGrip }) {
+  const wood = toonMaterial('#C98B54');
+  const paper = toonMaterial('#FFFFFF');
+  const dark = toonMaterial('#4A3A5E');
+  const block = (parent, [width, height, depth], [x, y, z], material) => {
+    const radius = Math.min(width, height, depth) * 0.25;
+    const mesh = toonMesh(new RoundedBoxGeometry(width, height, depth, 3, radius), material, { outline: 0 });
+    // The box's own normals are split at its seams, so ink it with a slightly larger one.
+    const ink = new THREE.Mesh(
+      new RoundedBoxGeometry(width + 0.024, height + 0.024, depth + 0.024, 3, radius + 0.012),
+      new THREE.MeshBasicMaterial({ color: OUTLINE_COLOR, side: THREE.BackSide, toneMapped: false }),
+    );
+    mesh.add(ink);
+    mesh.position.set(x, y, z);
+    parent.add(mesh);
+    return mesh;
+  };
+  const group = (parent) => {
+    const object = new THREE.Group();
+    object.visible = false;
+    parent.add(object);
+    return object;
+  };
+
+  const bag = group(rightHandGrip);
+  bag.add(toonMesh(
+    tubeGeometry([vec(0, -0.1, -0.11), vec(0, -0.02, -0.1), vec(0, 0, 0), vec(0, -0.02, 0.1), vec(0, -0.1, 0.11)], 0.02),
+    dark,
+    { outline: 0.009 },
+  ));
+  block(bag, [0.15, 0.34, 0.52], [0, -0.27, 0], toonMaterial('#B5643C'));
+  block(bag, [0.17, 0.05, 0.07], [0, -0.2, 0.13], toonMaterial('#FFC93C'));
+  block(bag, [0.17, 0.05, 0.07], [0, -0.2, -0.13], toonMaterial('#FFC93C'));
+
+  // As wide as the gap between the palms, and resting on the floor when he grabs it.
+  const box = group(bothHandsGrip);
+  const inRoot = (grip) => grip.position.clone().applyMatrix4(grip.parent.matrix);
+  const gap = inRoot(rightHandGrip).distanceTo(inRoot(leftHandGrip));
+  const boxHeight = 0.46;
+  const boxBody = group(box);
+  boxBody.visible = true;
+  boxBody.position.y = boxHeight / 2 + 0.014 - bothHandsGrip.position.y;
+  block(boxBody, [gap, boxHeight, 0.42], [0, 0, 0], toonMaterial('#D9A066'));
+  block(boxBody, [0.1, boxHeight + 0.01, 0.43], [0, 0, 0], toonMaterial('#F3D9A4'));
+  const boxOnFloor = { position: bothHandsGrip.position.clone(), quaternion: bothHandsGrip.quaternion.clone() };
+
+  const pen = group(rightHandGrip);
+  pen.add(
+    toonMesh(tubeGeometry([vec(0, 0.16, 0), vec(0, 0, 0), vec(0, -0.12, 0)], 0.018), toonMaterial('#4D96FF'), { outline: 0.008 }),
+    toonMesh(tubeGeometry([vec(0, -0.11, 0), vec(0, -PEN_NIB, 0)], (t) => 0.016 * (1 - t) + 0.003), dark, { outline: 0.006 }),
+  );
+
+  // Held around the side, so the middle is further out from the palm.
+  const cup = group(rightHandGrip);
+  const cupBody = toonMesh(
+    latheGeometry([[0.001, -0.11], [0.075, -0.11], [0.085, -0.1], [0.098, 0.11], [0.085, 0.115], [0.08, 0.09], [0.001, 0.09]]
+      .map(([x, y]) => ({ x, y }))),
+    toonMaterial('#FF6B6B'),
+    { outline: 0.01 },
+  );
+  cupBody.position.x = 0.085;
+  cup.add(cupBody);
+  cup.rotation.x = Math.PI / 2;
+
+  const food = group(rightHandGrip);
+  const apple = toonMesh(blobGeometry(0.1, 0.095, 0.1, { squareness: 0.1 }), toonMaterial('#E8453C'), { outline: 0.01 });
+  const stem = toonMesh(tubeGeometry([vec(0, 0.08, 0), vec(0.005, 0.11, 0), vec(0.02, 0.14, 0)], 0.01), dark, { outline: 0 });
+  food.add(apple, stem);
+  food.position.x = 0.075;
+  food.rotation.x = Math.PI / 2;
+
+  const chair = group(root);
+  block(chair, [0.6, 0.06, 0.56], [0, SEAT_HEIGHT - 0.03, -0.45], wood);
+  block(chair, [0.56, 0.2, 0.05], [0, 0.88, -0.78], wood);
+  for (const x of [-0.25, 0.25]) {
+    block(chair, [0.055, SEAT_HEIGHT - 0.07, 0.055], [x, (SEAT_HEIGHT - 0.05) / 2 + 0.01, -0.22], wood);
+    block(chair, [0.055, 0.95, 0.055], [x, 0.49, -0.78], wood);
+  }
+
+  const desk = group(root);
+  block(desk, [1.3, 0.06, 0.62], [0, DESK_HEIGHT - 0.03, 0.43], wood);
+  for (const x of [-0.58, 0.58]) {
+    for (const z of [0.19, 0.67]) {
+      block(desk, [0.06, DESK_HEIGHT - 0.08, 0.06], [x, (DESK_HEIGHT - 0.06) / 2 + 0.01, z], wood);
+    }
+  }
+  const sheet = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.008, 0.42), paper);
+  sheet.receiveShadow = true;
+  sheet.position.set(-0.03, DESK_HEIGHT + 0.006, 0.4);
+  desk.add(sheet);
+
+  const all = { bag, box, pen, cup, food, chair, desk };
+  return {
+    /** Shows the props of one action, or none with null. */
+    show(name, time) {
+      const shown = HERO_ACTIONS[name]?.props ?? [];
+      for (const [key, prop] of Object.entries(all)) prop.visible = shown.includes(key);
+
+      if (bag.visible) {
+        const grip = name === 'carry_bag_left' ? leftHandGrip : rightHandGrip;
+        grip.add(bag);
+        // Hangs straight down, however the arm swings.
+        bag.quaternion.copy(grip.parent.quaternion).invert();
+      }
+      if (box.visible) {
+        const waiting = name === 'lift_heavy' && time < GRAB;
+        (waiting ? root : bothHandsGrip).add(box);
+        box.position.set(0, 0, 0);
+        box.quaternion.identity();
+        if (waiting) {
+          box.position.copy(boxOnFloor.position);
+          box.quaternion.copy(boxOnFloor.quaternion);
+        }
+      }
+      if (pen.visible) {
+        // Leans back over his hand, with the nib on the paper.
+        const { matrix, quaternion } = rightHandGrip.parent;
+        const above = pen.position.set(0, 0, 0).add(rightHandGrip.position).applyMatrix4(matrix).y - DESK_HEIGHT - 0.014;
+        pen.quaternion.copy(quaternion).invert();
+        const axis = PEN_AXIS.clone().applyQuaternion(pen.quaternion);
+        pen.position.copy(axis).multiplyScalar(PEN_NIB - above / PEN_AXIS.y);
+        pen.quaternion.setFromUnitVectors(UP, axis);
+      }
     },
   };
 }
@@ -390,6 +928,12 @@ function createArm(side, materials) {
   cuff.position.y = -0.04;
   hand.group.add(cuff);
 
+  // Just off the palm, in the loop the curled fingers make.
+  const grip = new THREE.Group();
+  grip.name = side > 0 ? 'leftHandGrip' : 'rightHandGrip';
+  grip.position.set(-side * GRIP_DEPTH, -0.185, 0);
+  hand.group.add(grip);
+
   const joint = vec();
   const along = vec();
   const thumb = vec();
@@ -398,19 +942,20 @@ function createArm(side, materials) {
 
   return {
     side,
+    grip,
     objects: [sleeve.mesh, hand.group],
-    update(shoulder, target, pole, curl, palm) {
+    update(shoulder, target, pole, { curl, palm, upright, point }) {
       solveJoint(shoulder, target, ARM_BONE, pole, joint);
       sleeve.update(shoulder, joint, target);
 
-      // The hand continues the forearm; `palm` rolls it around that line.
+      // The hand continues the forearm; `palm` and `upright` roll it around that line.
       along.subVectors(joint, target).normalize();
-      thumb.set(-side * palm, Math.abs(along.z) * 0.9, 1 - palm);
+      thumb.set(-side * palm, Math.abs(along.z) * 0.9, 1 - palm).lerp(UP, upright);
       thumb.addScaledVector(along, -thumb.dot(along)).normalize();
       across.crossVectors(along, thumb);
       hand.group.position.copy(target);
       hand.group.quaternion.setFromRotationMatrix(matrix.makeBasis(across, along, thumb));
-      hand.curl(curl);
+      hand.curl(curl, point);
     },
   };
 }
@@ -455,19 +1000,23 @@ function createHand(side, materials) {
   });
 
   let current = null;
+  let currentPoint = null;
   return {
     group,
-    curl(amount) {
-      if (amount === current) return;
-      current = amount;
-      for (const { base, length, thumb, sweep, points, radii } of fingers) {
+    /** Curls the fingers. `point` keeps the index finger out of it. */
+    curl(curled, point) {
+      if (curled === current && point === currentPoint) return;
+      current = curled;
+      currentPoint = point;
+      for (const [i, { base, length, thumb, sweep, points, radii }] of fingers.entries()) {
+        const amount = i === 0 ? curled * (1 - point) : curled;
         const step = length / (SAMPLES - 1);
         points[0].copy(base);
-        for (let i = 1; i < SAMPLES; i += 1) {
-          const bent = amount * (0.35 + (i / (SAMPLES - 1)) * (thumb ? 1 : 2.5));
+        for (let j = 1; j < SAMPLES; j += 1) {
+          const bent = amount * (0.35 + (j / (SAMPLES - 1)) * (thumb ? 1 : 2.5));
           // The thumb starts out pointing away from the fingers.
           const out = thumb ? 0.75 * (1 - amount * 0.8) : base.z * 2.6 * (1 - amount);
-          points[i].copy(points[i - 1]).add({
+          points[j].copy(points[j - 1]).add({
             x: inward * Math.sin(bent) * step,
             y: -Math.cos(bent) * Math.cos(out) * step,
             z: Math.cos(bent) * Math.sin(out) * step,
