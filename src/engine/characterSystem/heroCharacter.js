@@ -22,6 +22,8 @@ const COLORS = {
 
 const HIP_HEIGHT = 0.92;
 const HEAD_RADIUS = 0.5;
+/** Base of the neck, from the hips: the middle of the collar. The head turns around it. */
+const NECK = { y: 0.825, z: -0.03 };
 const SHOULDER = { x: 0.35, y: 0.63 };
 const ARM_BONE = 0.345;
 const LEG_BONE = 0.31;
@@ -170,8 +172,8 @@ function createHead() {
     receiveShadow: false,
   });
   ball.position.y = HEAD_RADIUS - 0.02;
-  const group = new THREE.Group(); // Pivots at the neck.
-  group.position.y = 0.88;
+  const group = new THREE.Group();
+  group.position.set(0, NECK.y, NECK.z);
   group.add(ball);
   return { group, face };
 }
@@ -230,13 +232,15 @@ function createTorso(materials) {
     const angle = (i / 14) * Math.PI * 2; // 0 is the front.
     const front = (1 + Math.cos(angle)) / 2;
     ring.push(vec(
-      Math.sin(angle) * 0.34,
-      0.9 - 0.14 * front - 0.06 * front ** 6,
-      Math.cos(angle) * 0.31 - 0.03,
+      Math.sin(angle) * 0.35,
+      // High enough to hide the bottom of the head, but touching it only on the inside:
+      // that keeps the ink line between them, and the mouth in view.
+      0.87 - 0.1 * front,
+      Math.cos(angle) * 0.32 + NECK.z,
     ));
   }
   add(
-    tubeGeometry(ring, (t) => 0.1 - 0.035 * Math.cos(t * Math.PI * 2), {
+    tubeGeometry(ring, (t) => 0.105 - 0.025 * Math.cos(t * Math.PI * 2), {
       closed: true,
       samples: 64,
       sides: 18,
@@ -261,7 +265,7 @@ function createTorso(materials) {
   for (const side of [-1, 1]) {
     const x = side * 0.11;
     const string = [
-      vec(x, 0.72, 0.345),
+      vec(x, 0.73, 0.35),
       vec(x * 1.06, 0.64, chestZ(x, 0.64) + 0.045),
       vec(x * 1.12, 0.54, chestZ(x, 0.54) + 0.03),
       vec(x * 1.16, 0.41, chestZ(x, 0.41) + 0.028),

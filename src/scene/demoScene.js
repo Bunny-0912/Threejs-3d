@@ -136,9 +136,9 @@ const REST_RIGHT = hands('right', 0.56, 0.02, 0.1);
 
 /** GSAP keyframes. Every track ends on its starting value, so the video loops. */
 function createStory() {
-  // He starts mid-wave, so the first frame already says hello.
   const waving = hands('right', 0.66, 1.12, 0.16, 0.02, 1);
-  const pose = { ...REST_POSE, ...waving, x: HOME, turn: 0.12, headTilt: -0.1, wave: 0 };
+  // Both arms hang at his sides unless a keyframe below moves them.
+  const pose = { ...REST_POSE, x: HOME, turn: 0.12, headTilt: -0.06, wave: 0 };
   const prop = { y: 8, size: 1, squash: 1, shake: 0 };
   const view = { x: -0.95, y: 1.5, zoom: 1, orbit: 0 };
   const start = { ...pose };
@@ -149,10 +149,11 @@ function createStory() {
   const move = (at, duration, values, ease = 'none') => timeline.to(prop, { ...values, duration, ease }, at);
 
   // Hello!
-  act(0, 0.25, { wave: 1 }, 'sine.inOut');
-  act(0.25, 0.25, { wave: -1 }, 'sine.inOut');
-  act(0.5, 0.25, { wave: 1 }, 'sine.inOut');
-  act(0.75, 0.25, { wave: 0 }, 'sine.inOut');
+  act(0.05, 0.3, { ...waving, headTilt: -0.1 });
+  act(0.3, 0.2, { wave: 1 }, 'sine.inOut');
+  act(0.5, 0.2, { wave: -1 }, 'sine.inOut');
+  act(0.7, 0.2, { wave: 1 }, 'sine.inOut');
+  act(0.9, 0.15, { wave: 0 }, 'sine.inOut');
 
   // Strolls across. Two cycles of 0.7 units, matched by `stride`, so no foot slides.
   act(1, 0.35, { ...REST_RIGHT, turn: 1.05, headTilt: 0, headTurn: -0.45 });
@@ -174,10 +175,10 @@ function createStory() {
   act(3.32, 0.25, { crouch: 0.02 });
   show(2.95, 0.4, { zoom: 0.9, x: 0.55, y: 1.42 }, 'power2.out');
 
-  // Oh, just a box. Hand on hip, thumb at himself.
+  // Oh, just a box. Arms relaxed at his sides.
   act(4.1, 0.4, {
     lean: -0.05, crouch: 0, turn: 0.25, sway: 0.06, headTilt: 0.2, headTurn: 0.1,
-    ...hands('left', 0.46, 0.06, 0.16, 0.9), ...hands('right', 0.24, 0.5, 0.5, 0.85, 0.4),
+    ...REST_LEFT, ...REST_RIGHT,
   });
   show(4.1, 0.6, { zoom: 0.72, x: 0.42, y: 1.7, orbit: -0.08 });
 
@@ -217,13 +218,13 @@ function createStory() {
   act(8, 0.27, { headTilt: -0.12 });
   show(BURST, 0.5, { zoom: 1, x: 0.4, y: 1.5, orbit: 0 }, 'power2.out');
 
-  // Strolls home and waves again.
+  // Strolls home, ready to wave again.
   timeline.set(pose, { heading: -1, step: 0 }, 8.4);
   act(8.45, 0.3, { turn: -1.05, headTilt: 0, headTurn: 0.45, stance: REST_POSE.stance, ...REST_LEFT, ...REST_RIGHT });
   act(8.55, 0.2, { walk: 1 }, 'sine.inOut');
   act(8.55, 1.05, { x: HOME, step: 2 }, 'sine.inOut');
   act(9.45, 0.2, { walk: 0 }, 'sine.inOut');
-  act(9.55, 0.4, { ...waving, turn: start.turn, headTurn: 0, headTilt: start.headTilt, headNod: 0 });
+  act(9.55, 0.4, { turn: start.turn, headTurn: 0, headTilt: start.headTilt, headNod: 0 });
   show(8.5, 1.3, { x: -0.95 });
   timeline.set(pose, { heading: 1, step: 0 }, 9.99);
   timeline.set(prop, { y: 8, size: 1, squash: 1 }, 9.99);

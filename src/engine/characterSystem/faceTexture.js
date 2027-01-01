@@ -135,7 +135,7 @@ function drawFace(ctx, face) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = SKIN;
   ctx.fillRect(0, 0, SIZE, SIZE);
-  ctx.translate(SIZE / 2, SIZE / 2);
+  ctx.translate(SIZE / 2, SIZE / 2 - 34); // Keeps open mouths clear of the collar.
   ctx.scale(1.14, 1.14);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
