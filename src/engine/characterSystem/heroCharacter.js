@@ -189,7 +189,7 @@ function createHead() {
 const torsoProfile = new THREE.CatmullRomCurve3(
   [
     [0.02, -0.03], [0.36, -0.02], [0.43, 0.05], [0.47, 0.17], [0.465, 0.36],
-    [0.425, 0.56], [0.345, 0.73], [0.2, 0.84], [0.02, 0.87],
+    [0.425, 0.56], [0.325, 0.71], [0.17, 0.8], [0.02, 0.83],
   ].map(([radius, y]) => vec(radius, y, 0)),
 ).getPoints(60);
 
@@ -238,14 +238,14 @@ function createTorso(materials) {
     const angle = (i / 14) * Math.PI * 2; // 0 is the front.
     const front = (1 + Math.cos(angle)) / 2;
     ring.push(vec(
-      Math.sin(angle) * 0.31,
+      Math.sin(angle) * 0.248,
       // The front edge ends level with the bottom of the head, clear of the chin.
-      0.83 - 0.09 * front,
-      Math.cos(angle) * 0.3 + NECK.z,
+      0.835 - 0.08 * front,
+      Math.cos(angle) * 0.24 + NECK.z,
     ));
   }
   add(
-    tubeGeometry(ring, (t) => 0.095 - 0.02 * Math.cos(t * Math.PI * 2), {
+    tubeGeometry(ring, (t) => 0.076 - 0.016 * Math.cos(t * Math.PI * 2), {
       closed: true,
       samples: 64,
       sides: 18,
@@ -254,15 +254,15 @@ function createTorso(materials) {
     materials.hoodie,
   );
   const sack = add(
-    blobGeometry(0.28, 0.27, 0.17, {
+    blobGeometry(0.25, 0.25, 0.16, {
       deform: (p) => {
         // Narrow towards a soft point at the bottom.
-        if (p.y < 0) p.x *= 1 - 0.5 * (p.y / 0.27) ** 2;
+        if (p.y < 0) p.x *= 1 - 0.5 * (p.y / 0.25) ** 2;
       },
     }),
     materials.hoodie,
   );
-  sack.position.set(0, 0.66, -0.37);
+  sack.position.set(0, 0.64, -0.34);
   sack.rotation.x = 0.16;
 
   group.add(createPocket(materials));
@@ -270,7 +270,7 @@ function createTorso(materials) {
   for (const side of [-1, 1]) {
     const x = side * 0.11;
     const string = [
-      vec(x, 0.7, 0.335),
+      vec(x, 0.71, chestZ(x, 0.71) + 0.03),
       vec(x * 1.06, 0.64, chestZ(x, 0.64) + 0.045),
       vec(x * 1.12, 0.54, chestZ(x, 0.54) + 0.03),
       vec(x * 1.16, 0.41, chestZ(x, 0.41) + 0.028),
