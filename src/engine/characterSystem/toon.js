@@ -44,7 +44,7 @@ export function toonMaterial(color, options = {}) {
 }
 
 /** Material for an inverted hull: back faces only, pushed outwards by `width`. */
-function outlineMaterial(width) {
+export function outlineMaterial(width) {
   const material = new THREE.MeshBasicMaterial({
     color: OUTLINE_COLOR,
     side: THREE.BackSide,

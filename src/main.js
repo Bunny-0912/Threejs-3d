@@ -40,6 +40,10 @@ const ui = {
   expression: $('expression'),
   actionField: $('action-field'),
   action: $('action'),
+  vehicleField: $('vehicle-field'),
+  vehicle: $('vehicle'),
+  vehicleColorField: $('vehicle-color-field'),
+  vehicleColor: $('vehicle-color'),
   life: $('life'),
   export: $('export'),
   progress: $('progress'),
@@ -351,7 +355,15 @@ if (expressions) {
   });
 }
 
-const { actions } = stage.content;
+/** Chooses a vehicle, or none with ''. It starts out in its own color. */
+function chooseVehicle(name) {
+  ui.vehicle.value = name;
+  stage.content.setVehicle(name || null);
+  ui.vehicleColor.disabled = !name;
+  if (name) ui.vehicleColor.value = stage.content.vehicleColor;
+}
+
+const { actions, vehicles } = stage.content;
 if (actions) {
   for (const [title, names] of Object.entries(actions)) {
     const section = document.createElement('optgroup');
@@ -364,9 +376,30 @@ if (actions) {
   }
   ui.actionField.hidden = false;
   ui.action.addEventListener('change', () => {
+    if (vehicles) chooseVehicle(''); // He gets out first.
     stage.content.setAction(ui.action.value || null);
     // Start at its beginning: some actions only happen once.
     animation.seek(0);
+  });
+}
+
+if (vehicles) {
+  for (const [title, models] of Object.entries(vehicles)) {
+    const section = document.createElement('optgroup');
+    section.label = title;
+    for (const { name, label } of models) section.append(new Option(label, name));
+    ui.vehicle.add(section);
+  }
+  ui.vehicle.selectedIndex = 0;
+  ui.vehicleField.hidden = false;
+  ui.vehicleColorField.hidden = false;
+  ui.vehicle.addEventListener('change', () => {
+    chooseVehicle(ui.vehicle.value);
+    showFrame(animation.frame);
+  });
+  ui.vehicleColor.addEventListener('input', () => {
+    stage.content.setVehicleColor(ui.vehicleColor.value);
+    showFrame(animation.frame);
   });
 }
 
