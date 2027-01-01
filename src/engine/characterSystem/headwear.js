@@ -17,6 +17,16 @@ const Z = vec(0, 0, 1);
 
 const GOLD = '#FFC93C';
 
+/** The only colors hair comes in. They have nothing to do with the outfit. */
+export const HAIR_COLORS = {
+  'Jet Black': '#1A1A1D',
+  'Light Brown': '#7A5234',
+  'Faded Elderly White': '#D6DAE2', // For elderly characters.
+};
+
+/** Every hat, with the color it has unless a preset says otherwise. */
+export const HATS = { police_cap: '#22315C', delivery_cap: '#F28C1E' };
+
 /**
  * Where hair grows. `top` and `side` are the hairline's angles away from the front, in
  * degrees. `burn` and `nape` are its lowest heights beside and behind the face, and
@@ -95,28 +105,126 @@ function ball(center, radius) {
 /** Thick in the middle with rounded ends. */
 const plump = (radius) => (t) => radius * Math.sqrt(Math.max(0.01, Math.sin(Math.PI * t)));
 
+/** Full at the root, ending in a point. */
+const pointed = (radius) => (t) => radius * Math.min(1, 0.5 + t * 2) * (1 - t) ** 0.55;
+
+/** Even all the way down, with rounded ends. */
+const falling = (radius) => (t) => radius * Math.sqrt(clamp(Math.min(t / 0.12, (1 - t) / 0.3), 0.01, 1));
+
+/** Where a tail is tied, as a part of its length. */
+const KNOT = 0.12;
+/** Narrow up to the knot, full below it, ending in a soft point. */
+const tail = (radius) => (t) => lerp(0.055, radius, smoothstep(t, KNOT, 0.4)) * Math.sqrt(clamp((1 - t) / 0.45, 0.01, 1));
+
 /** A strand lying on the skull through a list of over() arguments. */
-function lock(R, path, radius, lift = 0.035) {
+function lock(R, path, radius, { lift = 0.035, shape = plump } = {}) {
   const points = path.map(([x, angle]) => over(x, angle).multiplyScalar(R + lift));
-  return tubeGeometry(points, plump(radius), { samples: 30, sides: 14, reference: Z });
+  return tubeGeometry(points, shape(radius), { samples: 30, sides: 14, reference: Z });
 }
 
-function spikes(R) {
-  const rows = [
-    { angle: 74, length: 0.2, radius: 0.12, xs: [-0.45, -0.15, 0.15, 0.45] },
-    { angle: 99, length: 0.23, radius: 0.13, xs: [-0.6, -0.3, 0, 0.3, 0.6] },
-    { angle: 126, length: 0.18, radius: 0.13, xs: [-0.5, -0.17, 0.17, 0.5] },
-    { angle: 152, length: 0.12, radius: 0.12, xs: [-0.35, 0, 0.35] },
-  ];
-  return rows.flatMap(({ angle, length, radius, xs }) => xs.map((x) => {
+/** Points measured on the cast's head, which has a radius of 0.55. */
+const onHead = (R, points) => points.map(([x, y, z]) => vec(x, y, z).multiplyScalar(R / 0.55));
+
+const curveThrough = (points) => new THREE.CatmullRomCurve3(points, false, 'centripetal');
+
+/** Pointed tufts in rows over the head. `sweep(x, i)` is the way each one leans. */
+function spikes(R, rows, sweep) {
+  return rows.flatMap(({ angle, length, radius, xs }) => xs.map((x, i) => {
     const root = over(x, angle);
-    // Swept up and a little back.
-    const tip = root.clone().add(vec(0, 0.3, -0.12)).normalize().multiplyScalar(R + length);
+    const tip = root.clone().add(sweep(x, i)).normalize().multiplyScalar(R + length);
     const middle = root.clone().multiplyScalar(R + length * 0.45);
     return tubeGeometry([root.clone().multiplyScalar(R - 0.04), middle, tip], (t) => radius * (1 - t) ** 0.75 + 0.004, {
       samples: 16, sides: 14, reference: Z.clone().cross(root).lengthSq() > 0.3 ? Z : vec(1, 0, 0),
     });
   }));
+}
+
+const SPIKY_ROWS = [
+  { angle: 74, length: 0.2, radius: 0.12, xs: [-0.45, -0.15, 0.15, 0.45] },
+  { angle: 99, length: 0.23, radius: 0.13, xs: [-0.6, -0.3, 0, 0.3, 0.6] },
+  { angle: 126, length: 0.18, radius: 0.13, xs: [-0.5, -0.17, 0.17, 0.5] },
+  { angle: 152, length: 0.12, radius: 0.12, xs: [-0.35, 0, 0.35] },
+];
+const MESSY_ROWS = [
+  { angle: 98, length: 0.11, radius: 0.13, xs: [-0.55, -0.2, 0.15, 0.5] },
+  { angle: 124, length: 0.12, radius: 0.13, xs: [-0.5, -0.15, 0.2, 0.55] },
+  { angle: 152, length: 0.1, radius: 0.12, xs: [-0.35, 0, 0.35] },
+];
+/** Each strand of the fringe, from the crown to its tip above the brows. */
+const FRINGE = [
+  [[-0.5, 100], [-0.64, 86], [-0.74, 75]],
+  [[-0.36, 100], [-0.44, 82], [-0.57, 67]],
+  [[-0.18, 100], [-0.22, 81], [-0.35, 63]],
+  [[0, 100], [0, 82], [-0.11, 65]],
+  [[0.16, 100], [0.21, 81], [0.15, 62.5]],
+  [[0.34, 100], [0.43, 82], [0.4, 66]],
+  [[0.5, 100], [0.63, 86], [0.71, 74]],
+];
+
+/** Parted in the middle and combed to both sides. */
+const centerParting = (R) => [-1, 1].map(
+  (side) => lock(R, [[side * 0.02, 72], [side * 0.34, 69], [side * 0.72, 82]], 0.06),
+);
+
+/** Combed from a parting on his left. */
+const sideParting = (R) => [
+  lock(R, [[0.24, 70], [-0.1, 69], [-0.45, 67], [-0.78, 78]], 0.07),
+  lock(R, [[0.28, 70], [0.52, 70], [0.78, 80]], 0.055),
+];
+
+/**
+ * Loose hair: strands side by side from the back of the head down to the height `bottom`,
+ * reaching `spread` degrees around each side.
+ */
+function curtain(R, { spread, count, bottom }) {
+  return Array.from({ length: count }, (_, i) => {
+    const around = degToRad(lerp(-spread, spread, i / (count - 1)));
+    const end = bottom + 0.04 * (i % 2);
+    const points = [[0.54, 0.05], [0.53, -0.25], [0.53, -0.5], [0.52, (end - 0.5) / 2], [0.47, end]]
+      .map(([out, y]) => [out * Math.sin(around), y, -out * Math.cos(around)]);
+    return tubeGeometry(onHead(R, points), falling(0.09), { samples: 30, sides: 14 });
+  });
+}
+
+/** The bob's ends, curled under from cheek to cheek. */
+function curledEnds(R) {
+  const points = Array.from({ length: 13 }, (_, i) => {
+    const around = degToRad(lerp(-105, 105, i / 12));
+    return [0.415 * Math.sin(around), -0.43, -0.415 * Math.cos(around)];
+  });
+  return tubeGeometry(onHead(R, points), falling(0.09), { samples: 48, sides: 16, reference: vec(0, 1, 0) });
+}
+
+const ponytail = (R) => onHead(R, [
+  [0, 0.366, -0.333], [0, 0.56, -0.52], [0, 0.56, -0.74], [0, 0.32, -0.9], [0, 0, -0.9], [0, -0.3, -0.8],
+]);
+
+/** Behind the ears, out of the way of raised hands. */
+const pigtail = (R, side) => onHead(R, [
+  [side * 0.4, 0.22, -0.26], [side * 0.6, 0.34, -0.32], [side * 0.78, 0.2, -0.36], [side * 0.82, -0.08, -0.34],
+  [side * 0.76, -0.3, -0.3],
+]);
+
+/** From behind the ear, over the front of the shoulder and down the chest. */
+const braid = (R, side) => curveThrough(onHead(R, [
+  [side * 0.45, -0.13, -0.12], [side * 0.52, -0.36, 0.03], [side * 0.42, -0.56, 0.2], [side * 0.29, -0.7, 0.31],
+  [side * 0.23, -0.82, 0.35], [side * 0.22, -1.04, 0.38],
+]));
+
+const BRAID_TIE = 0.88;
+
+/** Plump lobes, left and right in turn, and a loose tuft below the tie. */
+function braidGeometries(R, side) {
+  const curve = braid(R, side);
+  const LOBES = 14;
+  const lobes = Array.from({ length: LOBES }, (_, i) => {
+    const t = (i / (LOBES - 1)) * (BRAID_TIE - 0.04);
+    const center = curve.getPointAt(t);
+    const across = curve.getTangentAt(t).cross(vec(center.x, 0, center.z)).normalize();
+    return ball(center.addScaledVector(across, i % 2 ? 0.028 : -0.028), lerp(0.072, 0.056, t));
+  });
+  const tuft = [BRAID_TIE - 0.03, 0.94, 1].map((t) => curve.getPointAt(t));
+  return [...lobes, tubeGeometry(tuft, plump(0.055), { samples: 16, sides: 14 })];
 }
 
 function curls(R, region) {
@@ -134,22 +242,57 @@ function curls(R, region) {
   return geometries;
 }
 
-/** A hair tie around a tail that starts at `position` and runs along `direction`. */
-function tie(position, direction, radius) {
-  const mesh = toonMesh(new THREE.TorusGeometry(radius, 0.024, 12, 28), toonMaterial('#FF5C8A'), {
+const BAND = '#FF5C8A';
+const RIBBON = '#E0263C';
+
+/** A hair tie around `curve` at `t`, from 0 to 1 along it. */
+function tie(curve, t, radius, color = BAND) {
+  const mesh = toonMesh(new THREE.TorusGeometry(radius, 0.024, 12, 28), toonMaterial(color), {
     outline: 0.009, receiveShadow: false,
   });
-  mesh.position.copy(position);
-  mesh.quaternion.setFromUnitVectors(Z, direction.clone().normalize());
+  mesh.position.copy(curve.getPointAt(t));
+  mesh.quaternion.setFromUnitVectors(Z, curve.getTangentAt(t));
   return mesh;
 }
 
+/** A tie with a bow: two loops beside it and two ends hanging down behind the head. */
+function bow(curve, t) {
+  const knot = tie(curve, t, 0.065, RIBBON);
+  const add = (geometry, [x, y], roll) => {
+    const mesh = toonMesh(geometry, toonMaterial(RIBBON), { outline: 0.011, receiveShadow: false });
+    mesh.position.set(x, y, 0);
+    mesh.rotation.z = roll;
+    knot.add(mesh);
+  };
+  // The ring lies across the tail, and its +y points down the back of the head.
+  for (const side of [-1, 1]) {
+    add(blobGeometry(0.14, 0.1, 0.045, {
+      deform: (p) => { p.y *= lerp(0.3, 1, (side * p.x / 0.14 + 1) / 2); }, // Pinched at the knot.
+    }), [side * 0.18, -0.02], side * -0.2);
+    add(blobGeometry(0.036, 0.11, 0.02, { squareness: 0.3 }), [side * 0.085, 0.14], side * -0.35);
+  }
+  return knot;
+}
+
+const TOP_BUN = vec(0, 0.9, -0.43).normalize();
+
 /**
  * Each style gives its cap's `region`, the `parts` joined to it in the same color, and
- * `extras`: meshes of their own.
+ * `extras`: meshes of their own. `clearance` is how far it stands out beside the ears,
+ * if that is more than the cap's thickness.
  */
 export const HAIR_STYLES = {
-  spiky: { region: SHORT, parts: (R) => spikes(R) },
+  spiky: {
+    region: SHORT,
+    parts: (R) => spikes(R, SPIKY_ROWS, () => vec(0, 0.3, -0.12)), // Swept up and a little back.
+  },
+  messy_fringe: {
+    region: { ...SHORT, top: 66 },
+    parts: (R) => [
+      ...FRINGE.map((path) => lock(R, path, 0.085, { lift: 0.03, shape: pointed })),
+      ...spikes(R, MESSY_ROWS, (x, i) => vec(i % 2 ? 0.32 : -0.28, 0.1, -0.15)),
+    ],
+  },
   side_part: {
     region: SHORT,
     parts: (R) => [
@@ -159,50 +302,9 @@ export const HAIR_STYLES = {
       lock(R, [[0.28, 70], [0.5, 71], [0.74, 82]], 0.055),
     ],
   },
-  curly: { region: SHORT, parts: (R, region) => curls(R, region) },
-  ponytail: {
-    region: { ...SHORT, burn: 0 },
-    parts: (R) => [
-      lock(R, [[0.3, 70], [-0.05, 69], [-0.42, 68], [-0.74, 80]], 0.06),
-      tubeGeometry(
-        [vec(0, 0.25, -R + 0.05), vec(0, 0.29, -R - 0.14), vec(0, 0.1, -R - 0.27), vec(0, -0.16, -R - 0.25), vec(0, -0.36, -R - 0.17)],
-        (t) => 0.02 + 0.1 * Math.sin(Math.PI * clamp(0.16 + t * 0.84, 0, 1)) ** 0.7,
-        { samples: 36, sides: 16 },
-      ),
-    ],
-    extras: (R) => [tie(vec(0, 0.275, -R - 0.065), vec(0, 0.15, -1), 0.068)],
-  },
-  pigtails: {
-    region: { ...SHORT, burn: 0 },
-    parts: (R) => [
-      lock(R, [[0.02, 72], [0.34, 69], [0.72, 82]], 0.06),
-      lock(R, [[-0.02, 72], [-0.34, 69], [-0.72, 82]], 0.06),
-      ...[-1, 1].map((side) => tubeGeometry(
-        // Behind his ears, out of the way of raised hands.
-        [vec(side * 0.44, 0.16, -0.3), vec(side * 0.63, 0.2, -0.36), vec(side * 0.76, 0.06, -0.37), vec(side * 0.78, -0.2, -0.33)]
-          .map((point) => point.multiplyScalar(R / 0.55)),
-        (t) => 0.02 + 0.08 * Math.sin(Math.PI * clamp(0.18 + t * 0.82, 0, 1)) ** 0.7,
-        { samples: 30, sides: 14, reference: Z },
-      )),
-    ],
-    extras: () => [-1, 1].map((side) => tie(vec(side * 0.575, 0.19, -0.345), vec(side, 0.18, -0.3), 0.062)),
-  },
-  long_bob: {
-    // Frames the face down to the collar, fuller towards the tips.
-    region: { ...SHORT, side: 68, burn: -0.74, nape: -0.76, flare: 0.05 },
-    parts: (R) => [
-      lock(R, [[0.24, 70], [-0.1, 69], [-0.45, 67], [-0.78, 78]], 0.07),
-      lock(R, [[0.28, 70], [0.52, 70], [0.78, 80]], 0.055),
-    ],
-  },
-  bun: {
-    region: { ...SHORT, burn: -0.02 },
-    parts: (R) => [
-      lock(R, [[0.02, 71], [0.36, 69], [0.74, 82]], 0.055),
-      lock(R, [[-0.02, 71], [-0.36, 69], [-0.74, 82]], 0.055),
-      ball(vec(0, 0.68, -0.74).normalize().multiplyScalar(R + 0.13), 0.17),
-    ],
-  },
+  curly: { region: SHORT, parts: (R, region) => curls(R, region), clearance: 0.13 },
+  /** Cut short enough to fit under a hat. */
+  short_crop: { region: { ...SHORT, top: 64, thickness: 0.028 }, parts: () => [] },
   elder_sides: {
     region: { ...SHORT, side: 80, crown: 0.34, pole: 0, burn: -0.3, thickness: 0.06 },
     parts: (R) => [-1, 1].flatMap((side) => [
@@ -210,14 +312,68 @@ export const HAIR_STYLES = {
       ball(vec(side * 0.94, -0.08, -0.3).normalize().multiplyScalar(R), 0.11),
       ball(vec(side * 0.86, 0.14, -0.48).normalize().multiplyScalar(R), 0.11),
     ]),
+    clearance: 0.11,
   },
-  /** Cut short enough to fit under a hat. */
-  crop: { region: { ...SHORT, top: 64, thickness: 0.028 }, parts: () => [] },
+
+  ponytail: {
+    region: { ...SHORT, burn: 0 },
+    parts: (R) => [...sideParting(R), tubeGeometry(ponytail(R), tail(0.125), { samples: 40, sides: 16 })],
+    extras: (R) => [tie(curveThrough(ponytail(R)), KNOT, 0.065)],
+  },
+  ribbon_ponytail: {
+    region: { ...SHORT, burn: 0 },
+    parts: (R) => [...centerParting(R), tubeGeometry(ponytail(R), tail(0.125), { samples: 40, sides: 16 })],
+    extras: (R) => [bow(curveThrough(ponytail(R)), KNOT)],
+  },
+  pigtails: {
+    region: { ...SHORT, burn: 0 },
+    parts: (R) => [
+      ...centerParting(R),
+      ...[-1, 1].map((side) => tubeGeometry(pigtail(R, side), tail(0.1), { samples: 34, sides: 14, reference: Z })),
+    ],
+    extras: (R) => [-1, 1].map((side) => tie(curveThrough(pigtail(R, side)), KNOT, 0.062)),
+  },
+  half_up_bun: {
+    region: { ...SHORT, side: 70, burn: -0.55, nape: -0.7 },
+    parts: (R) => [
+      ...curtain(R, { spread: 85, count: 11, bottom: -0.7 }),
+      // Drawn up from the temples to the bun.
+      ...[-1, 1].flatMap((side) => [
+        lock(R, [[side * 0.05, 70], [side * 0.1, 88], [side * 0.05, 108]], 0.065),
+        lock(R, [[side * 0.4, 70], [side * 0.34, 90], [side * 0.12, 110]], 0.065),
+        lock(R, [[side * 0.76, 80], [side * 0.56, 97], [side * 0.16, 114]], 0.065),
+      ]),
+      ball(TOP_BUN.clone().multiplyScalar(R + 0.15), 0.16),
+    ],
+    extras: (R) => [tie(new THREE.LineCurve3(vec(0, 0, 0), TOP_BUN.clone().multiplyScalar(R + 0.07)), 1, 0.13)],
+    clearance: 0.1,
+  },
+  braids: {
+    region: { ...SHORT, burn: -0.35 },
+    parts: (R) => [...centerParting(R), ...braidGeometries(R, -1), ...braidGeometries(R, 1)],
+    extras: (R) => [-1, 1].map((side) => tie(braid(R, side), BRAID_TIE, 0.045)),
+  },
+  long_straight: {
+    region: { ...SHORT, side: 70, burn: -0.55, nape: -0.7 },
+    parts: (R) => [...sideParting(R), ...curtain(R, { spread: 60, count: 9, bottom: -1.08 })],
+  },
+  bob: {
+    // Frames the face down to the collar, fuller towards the tips.
+    region: { ...SHORT, side: 68, burn: -0.74, nape: -0.76, flare: 0.05 },
+    parts: (R) => [...sideParting(R), curledEnds(R)],
+  },
+  bun: {
+    region: { ...SHORT, burn: -0.02 },
+    parts: (R) => [...centerParting(R), ball(vec(0, 0.68, -0.74).normalize().multiplyScalar(R + 0.13), 0.17)],
+  },
 };
 
 function createHair(R, style, color) {
   if (!Object.hasOwn(HAIR_STYLES, style)) {
     throw new Error(`Unknown hair "${style}". Use one of: none, ${Object.keys(HAIR_STYLES).join(', ')}.`);
+  }
+  if (!Object.values(HAIR_COLORS).includes(color)) {
+    throw new Error(`Unknown hair color "${color}". Use one of: ${Object.values(HAIR_COLORS).join(', ')}.`);
   }
   const { region, parts, extras } = HAIR_STYLES[style];
   const geometry = mergeGeometries([capGeometry(R, region), ...parts(R, region)]);
@@ -235,7 +391,7 @@ const HAT_TILT = degToRad(22);
 
 const lathe = (points) => new THREE.LatheGeometry(points.map(([x, y]) => new THREE.Vector2(x, y)), 64);
 
-function createHat(R, style, color) {
+function createHat(R, style, color = HATS[style]) {
   const hat = new THREE.Group();
   hat.rotation.x = -HAT_TILT;
   const height = R * Math.cos(HAT_SIZE);
@@ -271,7 +427,7 @@ function createHat(R, style, color) {
     add(blobGeometry(0.035, 0.02, 0.035), toonMaterial('#2F3B52'), [0, 0.365, 0], 0, 0.01);
     add(blobGeometry(0.1, 0.065, 0.02, { squareness: 0.4 }), toonMaterial('#FFFFFF'), [0, 0.18, 0.462], -0.55, 0.009);
   } else {
-    throw new Error(`Unknown hat "${style}". Use police_cap or delivery_cap.`);
+    throw new Error(`Unknown hat "${style}". Use one of: ${Object.keys(HATS).join(', ')}.`);
   }
   return hat;
 }
@@ -320,7 +476,7 @@ export function createHeadwear(R, { hair = 'none', hairColor, hat, hatColor, gla
   let clearance = 0;
   if (hair !== 'none') {
     group.add(createHair(R, hair, hairColor));
-    clearance = { curly: 0.13, elder_sides: 0.11 }[hair] ?? HAIR_STYLES[hair].region.thickness;
+    clearance = HAIR_STYLES[hair].clearance ?? HAIR_STYLES[hair].region.thickness;
   }
   if (hat) group.add(createHat(R, hat, hatColor));
   if (glasses) group.add(createGlasses(R));

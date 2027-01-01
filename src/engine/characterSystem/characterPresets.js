@@ -1,10 +1,12 @@
+import { HAIR_COLORS, HATS } from './headwear.js';
+
 /*
  * The cast. Every preset shares the hero's body, so all actions, grips and expressions
  * work for all of them. A preset is data only:
  *
  * ageStage   body size, head size, stoop and wrinkles. See AGE_STAGES.
  * height     replaces the age stage's height, and `width` widens the body further
- * hair       a style from HAIR_STYLES in headwear.js, or 'none'; hairColor
+ * hair       a style from HAIR_STYLES in headwear.js, or 'none'; hairColor is one of HAIR_COLORS
  * hat        'police_cap' or 'delivery_cap', with hatColor
  * glasses, mustache, ring (on the left hand)
  *
@@ -29,7 +31,9 @@ export const AGE_STAGES = {
   elderly: { height: 0.95, headScale: 1, hunch: 0.15, wrinkles: true },
 };
 
-const SILVER = '#E5E7EB';
+const {
+  'Jet Black': JET_BLACK, 'Light Brown': LIGHT_BROWN, 'Faded Elderly White': ELDERLY_WHITE,
+} = HAIR_COLORS;
 const GOLD = '#FFC93C';
 const WHITE = '#FFFFFF';
 const BLACK = '#2B2B33';
@@ -54,26 +58,26 @@ export const CHARACTER_PRESETS = {
     outfit: hoodie('#2E8B57', '#7A7E85', { trim: '#26734D' }),
   },
 
-  friend_blue: friend('Friend Blue', 'spiky', '#3B2A26', hoodie('#2F5FE0', BLACK)),
-  friend_red: friend('Friend Red', 'side_part', '#8A4B2A', {
+  friend_blue: friend('Friend Blue', 'spiky', JET_BLACK, hoodie('#2F5FE0', BLACK)),
+  friend_red: friend('Friend Red', 'side_part', LIGHT_BROWN, {
     top: '#D9263E', collar: 'fold', zip: '#E3E6EC', ribbed: true, ...jeans,
   }),
-  friend_yellow: friend('Friend Yellow', 'curly', '#F2C75C', hoodie('#FFD02E', '#4B4F58')),
-  friend_orange: friend('Friend Orange', 'side_part', '#4A2F23', {
+  friend_yellow: friend('Friend Yellow', 'curly', JET_BLACK, hoodie('#FFD02E', '#4B4F58')),
+  friend_orange: friend('Friend Orange', 'messy_fringe', LIGHT_BROWN, {
     top: '#FF8A1F', collar: 'fold', zip: '#E3E6EC', pants: '#27365F',
   }),
-  friend_purple: friend('Friend Purple', 'ponytail', '#A5432A', hoodie('#8547D6', '#C3C7CF')),
-  friend_cyan: friend('Friend Cyan', 'spiky', '#26242E', {
+  friend_purple: friend('Friend Purple', 'ponytail', JET_BLACK, hoodie('#8547D6', '#C3C7CF')),
+  friend_cyan: friend('Friend Cyan', 'braids', LIGHT_BROWN, {
     top: '#17B3BF', collar: 'crew', pants: BLACK, ribbed: true,
   }),
-  friend_pink: friend('Friend Pink', 'long_bob', '#F4CF6B', hoodie('#FF7DB0', DARK_JEANS, { ribbed: false })),
-  friend_monochrome: friend('Friend Black & White', 'curly', '#33262A', varsity('#2A2A32', '#F4F4F6', { pants: '#8B8F98' })),
+  friend_pink: friend('Friend Pink', 'ribbon_ponytail', JET_BLACK, hoodie('#FF7DB0', DARK_JEANS, { ribbed: false })),
+  friend_monochrome: friend('Friend Black & White', 'bob', LIGHT_BROWN, varsity('#2A2A32', '#F4F4F6', { pants: '#8B8F98' })),
 
   dad: {
     label: 'Dad',
     ageStage: 'adult',
-    hair: 'side_part',
-    hairColor: '#6B4329',
+    hair: 'short_crop',
+    hairColor: LIGHT_BROWN,
     mustache: true,
     outfit: {
       top: '#3B78C9', collar: 'fold', buttons: WHITE, shortSleeves: true,
@@ -83,8 +87,8 @@ export const CHARACTER_PRESETS = {
   mom: {
     label: 'Mom',
     ageStage: 'adult',
-    hair: 'long_bob',
-    hairColor: '#9C4526',
+    hair: 'bun',
+    hairColor: LIGHT_BROWN,
     ring: true,
     outfit: {
       top: '#E58A7B', open: { color: '#FFF6EA', bottom: 0.05, low: 0.07, high: 0.12 }, collar: 'crew', ...jeans,
@@ -94,16 +98,16 @@ export const CHARACTER_PRESETS = {
     label: 'Elder Brother',
     ageStage: 'adult',
     height: 1.06,
-    hair: 'spiky',
-    hairColor: '#3A2920',
+    hair: 'messy_fringe',
+    hairColor: JET_BLACK,
     outfit: varsity('#B3263A', '#F5EBD7', jeans),
   },
   elder_sister: {
     label: 'Elder Sister',
     ageStage: 'adult',
     height: 1.06,
-    hair: 'ponytail',
-    hairColor: '#87472A',
+    hair: 'long_straight',
+    hairColor: JET_BLACK,
     outfit: {
       top: '#5B86C9', collar: 'fold', open: { color: WHITE, bottom: 0.05, low: 0.06, high: 0.11 },
       pants: DARK_JEANS, cuffs: JEANS_ROLL,
@@ -113,14 +117,14 @@ export const CHARACTER_PRESETS = {
     label: 'Younger Brother',
     ageStage: 'kid',
     hair: 'spiky',
-    hairColor: '#8B5630',
+    hairColor: LIGHT_BROWN,
     outfit: { top: '#EF3E3E', collar: 'crew', shortSleeves: true, shorts: true, pants: '#3D6FC4', cuffs: WHITE, ribbed: true },
   },
   younger_sister: {
     label: 'Younger Sister',
     ageStage: 'kid',
     hair: 'pigtails',
-    hairColor: '#FFD769',
+    hairColor: LIGHT_BROWN,
     outfit: {
       top: '#FF8FC0', collar: 'crew', skirt: { color: '#4F7BC4', length: 0.48 }, pants: WHITE, cuffs: '#FF8FC0', ribbed: true,
     },
@@ -129,7 +133,7 @@ export const CHARACTER_PRESETS = {
     label: 'Grandpa',
     ageStage: 'elderly',
     hair: 'elder_sides',
-    hairColor: SILVER,
+    hairColor: ELDERLY_WHITE,
     glasses: true,
     outfit: {
       top: '#8C6A4A', sleeves: '#DCE8F5', collar: 'fold', collarColor: '#DCE8F5',
@@ -141,7 +145,7 @@ export const CHARACTER_PRESETS = {
     label: 'Grandma',
     ageStage: 'elderly',
     hair: 'bun',
-    hairColor: SILVER,
+    hairColor: ELDERLY_WHITE,
     glasses: true,
     outfit: {
       top: '#B784C9', collar: 'crew', open: { color: '#FFF3F7', bottom: 0.05, low: 0.05, high: 0.1 },
@@ -153,7 +157,7 @@ export const CHARACTER_PRESETS = {
     label: 'Teacher',
     ageStage: 'adult',
     hair: 'bun',
-    hairColor: '#5A3524',
+    hairColor: JET_BLACK,
     glasses: true,
     outfit: {
       top: '#47557A', open: { color: WHITE, bottom: 0.05, low: 0.04, high: 0.12 }, lapels: '#364263', tie: '#C2384D',
@@ -163,8 +167,8 @@ export const CHARACTER_PRESETS = {
   police: {
     label: 'Police Officer',
     ageStage: 'adult',
-    hair: 'crop',
-    hairColor: '#3A2920',
+    hair: 'short_crop',
+    hairColor: JET_BLACK,
     hat: 'police_cap',
     hatColor: '#22315C',
     outfit: {
@@ -177,7 +181,7 @@ export const CHARACTER_PRESETS = {
     ageStage: 'adult',
     width: 1.16 / 1.1, // 1.16 in all, next to a height of 1.1.
     hair: 'spiky',
-    hairColor: '#1F1C26',
+    hairColor: JET_BLACK,
     outfit: {
       top: '#33313C', collar: 'fold', open: { color: '#8E1F33', bottom: 0.05, low: 0.03, high: 0.11 }, lapels: '#1F1D26',
       belt: '#17161C', pants: '#2A3450', shoes: '#26242C', sole: '#131217', lace: '#55525E',
@@ -186,8 +190,8 @@ export const CHARACTER_PRESETS = {
   delivery_boy: {
     label: 'Delivery Boy',
     ageStage: 'adult',
-    hair: 'crop',
-    hairColor: '#4A2F23',
+    hair: 'short_crop',
+    hairColor: LIGHT_BROWN,
     hat: 'delivery_cap',
     hatColor: '#F28C1E',
     outfit: {
@@ -210,11 +214,26 @@ export const CHARACTER_SECTIONS = {
   'School & city': ['teacher', 'police', 'villain', 'delivery_boy'],
 };
 
-/** A preset with its age stage filled in. */
+let hairPreview = {};
+
+/**
+ * Tries out another hairstyle or hair color on everyone created from now on. `style` is
+ * one of HAIR_STYLES, 'none', or one of HATS, which is worn over short hair. Without a
+ * style or a color, characters keep their own.
+ */
+export function setHairPreview({ style, color } = {}) {
+  hairPreview = {};
+  // Other hairstyles don't fit under a hat, so choosing one takes it off.
+  if (Object.hasOwn(HATS, style ?? '')) hairPreview = { hair: 'short_crop', hat: style, hatColor: HATS[style] };
+  else if (style) hairPreview = { hair: style, hat: undefined };
+  if (color) hairPreview.hairColor = color;
+}
+
+/** A preset with its age stage and any hair preview filled in. */
 export function characterPreset(name) {
   if (!Object.hasOwn(CHARACTER_PRESETS, name)) {
     throw new Error(`Unknown character "${name}". Use one of: ${Object.keys(CHARACTER_PRESETS).join(', ')}.`);
   }
   const preset = CHARACTER_PRESETS[name];
-  return { width: 1, ...AGE_STAGES[preset.ageStage], ...preset };
+  return { width: 1, hairColor: JET_BLACK, ...AGE_STAGES[preset.ageStage], ...preset, ...hairPreview };
 }

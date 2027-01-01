@@ -45,6 +45,8 @@ body {
 #panel {
   display: grid;
   gap: 12px;
+  max-height: 62dvh; /* Leaves room for the preview on phones. */
+  overflow-y: auto;
   padding: 12px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom))
     max(16px, env(safe-area-inset-left));
   background: var(--surface);
@@ -183,6 +185,8 @@ input:is([type='range'], [type='checkbox']):focus-visible,
 }
 
 #character-field,
+#hair-style-field,
+#hair-color-field,
 #expression-field,
 #action-field,
 #life {
@@ -197,6 +201,22 @@ input:is([type='range'], [type='checkbox']):focus-visible,
   background: var(--ink);
   color: var(--text);
   font-size: 16px; /* Smaller text makes iOS zoom in on focus. */
+}
+
+.swatches {
+  display: flex;
+  gap: 6px;
+}
+
+.swatches button {
+  width: 44px;
+  border: 2px solid var(--line);
+  background: var(--swatch);
+}
+
+.swatches button[aria-pressed='true'] {
+  border-color: var(--surface);
+  box-shadow: 0 0 0 2px var(--accent);
 }
 
 /* Lifelike motion */
@@ -337,6 +357,8 @@ input:is([type='range'], [type='checkbox']):focus-visible,
     grid-column: auto;
   }
 
+  #hair-style-field,
+  #hair-color-field,
   #expression-field,
   #action-field {
     grid-column: span 2;
@@ -355,6 +377,7 @@ input:is([type='range'], [type='checkbox']):focus-visible,
   }
 
   #panel {
+    max-height: none;
     align-content: start;
     overflow-y: auto;
   }
