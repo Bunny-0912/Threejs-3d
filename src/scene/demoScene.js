@@ -1,11 +1,18 @@
 import gsap from 'gsap';
 import * as THREE from 'three';
-import { BODY_PRESETS, createCharacter } from '../engine/characterSystem/characterBase.js';
+import { BODY_PRESETS, createCharacter, EXPRESSIONS } from '../engine/characterSystem/characterBase.js';
 
 const BACKDROP = '#b7a6ea';
 const FOV = 30;
 // One turn on the spot, one pose per quarter.
 const POSES = ['front', 'three_quarter', 'side_profile', 'three_quarter'];
+// The hero acts instead: [angle, expression] per quarter.
+const HERO_POSES = [
+  ['front', 'happy'],
+  ['three_quarter', 'smug'],
+  ['front', 'shocked'],
+  ['three_quarter', 'neutral'],
+];
 
 /**
  * Where everyone stands. `presets` follows the order of BODY_PRESETS, `steps` are
@@ -64,7 +71,12 @@ export function createDemoScene() {
     return step;
   });
 
-  const hero = createCharacter({ character: 'hero_green_hoodie', resolution: 3 });
+  const hero = createCharacter({
+    character: 'hero_green_hoodie',
+    expression: 'happy',
+    expressions: EXPRESSIONS,
+    resolution: 3,
+  });
   const presets = Object.keys(BODY_PRESETS).map((preset) => createCharacter({ preset }));
   const cast = [hero, ...presets];
   scene.add(floor, ...steps, ...cast.map(({ mesh }) => mesh));
@@ -125,7 +137,13 @@ export function createDemoScene() {
         const breath = Math.sin(progress * turns * 2 * Math.PI * 2 - index * 0.8) * 0.01;
 
         // Scale evenly: squashing would turn the round heads into ovals.
-        character.setAngle(POSES[pose]);
+        if (character === hero) {
+          const [angle, expression] = HERO_POSES[pose];
+          hero.setAngle(angle);
+          hero.setExpression(expression);
+        } else {
+          character.setAngle(POSES[pose]);
+        }
         character.mesh.position.set(x, y + change * 0.14, z);
         character.mesh.scale.setScalar(1 + breath);
         character.faceCamera(camera);

@@ -43,17 +43,24 @@ Replace `src/scene/demoScene.js`. Everything drawn must depend only on the `time
 `src/engine/characterSystem/characterBase.js` draws 2.5D characters as SVG and stands them in the 3D scene on planes that face the camera and cast real shadows.
 
 ```js
-const hero = createCharacter({ character: 'hero_green_hoodie', preset: 'teen', angle: 'front' });
+const hero = createCharacter({
+  character: 'hero_green_hoodie',
+  preset: 'teen',
+  expression: 'happy',
+  expressions: ['happy', 'smug', 'shocked'], // Everything setExpression() will use.
+});
 scene.add(hero.mesh);
 await hero.ready;
 
 // In update(time), after moving the camera:
 hero.setAngle('three_quarter');
+hero.setExpression('smug');
 hero.faceCamera(camera);
 ```
 
 - **Presets**: `baby`, `kid`, `teen` (default), `elder`, `bulky`, `slim`
 - **Angles**: `front`, `three_quarter`, `side_profile`
+- **Expressions**: `neutral` (default), `happy`, `smug`, `shocked`
 
 `createCharacterSVG()` takes the same options and returns the SVG text alone. Keep the main light roughly on the camera's side: a flat character lit edge-on casts only a thin shadow.
 
