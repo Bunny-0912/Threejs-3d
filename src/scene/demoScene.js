@@ -9,6 +9,7 @@ import { createHeroCharacter, HERO_ACTIONS, REST_POSE, TRAIL } from '../engine/c
 import {
   createVehicle, driveVehicle, frameBox, leaveVehicle, VEHICLE_SECTIONS, VEHICLES, vehicleAngle,
 } from '../props/vehicles.js';
+import { createEnvironment, ENVIRONMENT_SECTIONS, OPEN_FIELD, TIMES_OF_DAY } from '../scenes/environments.js';
 import { blobGeometry, createToonLights, toonMaterial, toonMesh } from '../engine/characterSystem/toon.js';
 
 const BACKDROP = '#b9dcf2';
@@ -134,7 +135,9 @@ function walkTurnAway(time) {
  * setAction(name), which fill the Action menu: { 'Section title': [names] }, and
  * `characters` with setCharacter(name), which fill the Character menu:
  * { 'Section title': [{ name, label }] }. `vehicles`, in the same form, fills the Vehicle
- * menu and needs setVehicle(name), setVehicleColor(color) and vehicleColor.
+ * menu and needs setVehicle(name), setVehicleColor(color) and vehicleColor. `environments`,
+ * also in that form, fills the Environment menu and needs `timesOfDay`, { name: label },
+ * `environment`, { location, seed, timeOfDay }, and setEnvironment(options).
  *
  * Rule for clean exports: everything drawn must be a function of time. No
  * Math.random(), no clocks and no "+= delta" inside update().
@@ -179,7 +182,11 @@ export function createDemoScene() {
   const box = createMysteryBox();
   const confetti = createConfetti();
   const clouds = createClouds();
-  scene.add(ambient, sun, floor, clouds, box, confetti.group);
+  const env = createEnvironment();
+  let vehicle = null;
+  /** Whether the set is in use. Vehicles that do not fit in a room drive on the open field. */
+  const onSet = () => env.active && (!vehicle || env.fitsVehicles);
+  scene.add(ambient, sun, floor, clouds, box, confetti.group, env.object);
   resetStage();
 
   const { timeline, pose, prop, view } = createStory();
@@ -187,18 +194,28 @@ export function createDemoScene() {
   let frame = { width: 1, height: 1 };
   let chosenExpression = null;
   let chosenAction = null;
-  let vehicle = null;
 
-  /** The stage at the size that suits the characters. */
+  /** The stage at the size that suits the characters, in the colors of the location. */
   function resetStage() {
+    const set = onSet();
+    const look = set ? env.look : env.fieldLook;
+    env.unframe();
+    env.object.visible = set;
+    clouds.visible = !set;
+    scene.background.set(look.backdrop);
+    scene.fog.color.set(look.backdrop);
+    floor.material.color.set(look.ground);
+    ambient.color.copy(look.ambient);
+    sun.color.copy(look.sun);
+
     Object.assign(camera, { near: STAGE.near, far: STAGE.far });
     camera.updateProjectionMatrix();
-    [scene.fog.near, scene.fog.far] = STAGE.fog;
+    [scene.fog.near, scene.fog.far] = look.fog ?? STAGE.fog;
     floor.scale.setScalar(1);
     clouds.scale.setScalar(1);
     clouds.position.set(0, 0, 0);
-    sun.position.set(...STAGE.sun);
-    lightArea(STAGE.shadow, STAGE.bias);
+    sun.position.set(...(set ? look.sunAt : STAGE.sun));
+    lightArea(look.shadow ?? STAGE.shadow, STAGE.bias);
   }
 
   /** The hero at the wheel, with the camera as far away as the vehicle and the format need. */
@@ -221,8 +238,12 @@ export function createDemoScene() {
     camera.near = distance * 0.02;
     camera.far = distance * 12;
     camera.updateProjectionMatrix();
-    scene.fog.near = distance + reach * 1.5;
-    scene.fog.far = scene.fog.near + distance * 2.5;
+    const set = onSet();
+    if (set) env.frameVehicle({ reach, distance, size, tanX: Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * camera.aspect });
+    if (!set || !env.look.indoor) {
+      scene.fog.near = distance + reach * 1.5;
+      scene.fog.far = scene.fog.near + distance * 2.5;
+    }
     floor.scale.setScalar(Math.max(1, size));
     clouds.scale.setScalar(size);
     // Into the line of sight of a camera that looks down.
@@ -246,7 +267,9 @@ export function createDemoScene() {
     const walk = DIRECTIONAL_WALKS[chosenAction];
     const time = videoTime % (walk?.length ?? ACTION_LENGTH);
     let tracked = 0; // How far the camera follows him along z.
-    if (walk) tracked = poseDirectionalWalk(hero, chosenAction, time) * walk.track;
+    let door = null; // The location's own, if he opens that.
+    if (chosenAction === 'open_door' && env.hasDoor) door = env.useDoor(hero, time);
+    else if (walk) tracked = poseDirectionalWalk(hero, chosenAction, time) * walk.track;
     else {
       const turn = HERO_ACTIONS[chosenAction].turn ?? ACTION_TURN;
       hero.setAction(chosenAction, time, { turn, showProps: true });
@@ -261,8 +284,13 @@ export function createDemoScene() {
     const y = (view.y ?? FRAME_CENTER) * fit;
     const height = frame.height * zoom * fit;
     const distance = height / 2 / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-    camera.position.set(x, y + above, distance + tracked);
-    camera.lookAt(x, y, tracked);
+    const center = door?.position ?? { x: 0, y: 0, z: tracked };
+    const orbit = door?.orbit ?? 0;
+    const target = new THREE.Vector3(
+      center.x + x * Math.cos(orbit), center.y + y, center.z - x * Math.sin(orbit),
+    );
+    camera.position.set(Math.sin(orbit) * distance, above, Math.cos(orbit) * distance).add(target);
+    camera.lookAt(target);
   }
 
   return {
@@ -307,6 +335,7 @@ export function createDemoScene() {
       removeVehicle();
       vehicle = next;
       if (vehicle) scene.add(vehicle.object);
+      resetStage();
     },
 
     /** Repaints the vehicle, or gives it back its own color with null. */
@@ -317,6 +346,26 @@ export function createDemoScene() {
     /** The color the chosen vehicle came in. */
     get vehicleColor() {
       return vehicle?.color ?? null;
+    },
+
+    environments: {
+      '': [{ name: OPEN_FIELD, label: 'Open Field / Default' }],
+      ...ENVIRONMENT_SECTIONS,
+    },
+    timesOfDay: TIMES_OF_DAY,
+
+    /** The builder itself. To change the set use setEnvironment(), which also lights it. */
+    get environment() {
+      return env;
+    },
+
+    /**
+     * Changes the set: { location, seed, wallColor, timeOfDay, props }. What is left out
+     * stays locked: see createEnvironment().
+     */
+    setEnvironment(options) {
+      env.build(options);
+      resetStage();
     },
 
     setAspect(aspect) {
@@ -332,6 +381,7 @@ export function createDemoScene() {
     },
 
     update(time) {
+      env.closeDoor();
       if (vehicle) {
         showVehicle(time);
         return;
