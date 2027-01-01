@@ -26,13 +26,13 @@ const HIP_HEIGHT = 0.92;
 const HEAD_RADIUS = 0.55;
 /** Base of the neck, from the hips: the middle of the collar. The head turns around it. */
 const NECK = { y: 0.825, z: -0.03 };
-const SHOULDER = { x: 0.3, y: 0.63 };
+const SHOULDER = { x: 0.255, y: 0.63 };
 const ARM_BONE = 0.345;
 const LEG_BONE = 0.31;
 const ANKLE_HEIGHT = 0.3;
 // The torso's width and its depth, front to back, compared with its profile's radius.
-const TORSO_WIDTH = 0.85;
-const TORSO_DEPTH = 0.82;
+const TORSO_WIDTH = 0.7225;
+const TORSO_DEPTH = 0.697;
 
 const vec = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -48,7 +48,7 @@ export const REST_POSE = {
   headTilt: 0,
   headTurn: 0,
   headNod: 0,
-  stance: 0.19, // Each foot's distance from the middle.
+  stance: 0.17, // Each foot's distance from the middle.
   // Walking: `walk` fades the cycle in, `step` counts full cycles, `heading` is the
   // direction of travel along x.
   walk: 0,
@@ -57,8 +57,8 @@ export const REST_POSE = {
   stride: 0.35,
   // Each hand: position, finger curl from 0 to 1, and palm from 0 (facing the body)
   // to 1 (facing forwards when raised).
-  leftX: 0.5, leftY: 0.02, leftZ: 0.1, leftCurl: 0.35, leftPalm: 0,
-  rightX: -0.5, rightY: 0.02, rightZ: 0.1, rightCurl: 0.35, rightPalm: 0,
+  leftX: 0.43, leftY: 0.02, leftZ: 0.1, leftCurl: 0.35, leftPalm: 0,
+  rightX: -0.43, rightY: 0.02, rightZ: 0.1, rightCurl: 0.35, rightPalm: 0,
 };
 
 export function createHeroCharacter() {
@@ -76,7 +76,7 @@ export function createHeroCharacter() {
   const root = new THREE.Group();
   root.scale.setScalar(SCALE);
   const hips = new THREE.Group();
-  const pelvis = toonMesh(blobGeometry(0.32, 0.2, 0.3, { squareness: 0.15 }), materials.joggers);
+  const pelvis = toonMesh(blobGeometry(0.272, 0.2, 0.255, { squareness: 0.15 }), materials.joggers);
   pelvis.position.y = -0.03;
   const head = createHead();
   hips.add(pelvis, createTorso(materials), head.group);
@@ -189,7 +189,7 @@ function createHead() {
 const torsoProfile = new THREE.CatmullRomCurve3(
   [
     [0.02, -0.03], [0.36, -0.02], [0.43, 0.05], [0.47, 0.17], [0.465, 0.36],
-    [0.425, 0.56], [0.325, 0.71], [0.17, 0.8], [0.02, 0.83],
+    [0.425, 0.56], [0.36, 0.71], [0.2, 0.81], [0.02, 0.84],
   ].map(([radius, y]) => vec(radius, y, 0)),
 ).getPoints(60);
 
@@ -254,7 +254,7 @@ function createTorso(materials) {
     materials.hoodie,
   );
   const sack = add(
-    blobGeometry(0.25, 0.25, 0.16, {
+    blobGeometry(0.23, 0.25, 0.15, {
       deform: (p) => {
         // Narrow towards a soft point at the bottom.
         if (p.y < 0) p.x *= 1 - 0.5 * (p.y / 0.25) ** 2;
@@ -262,13 +262,13 @@ function createTorso(materials) {
     }),
     materials.hoodie,
   );
-  sack.position.set(0, 0.64, -0.34);
+  sack.position.set(0, 0.64, -0.31);
   sack.rotation.x = 0.16;
 
   group.add(createPocket(materials));
 
   for (const side of [-1, 1]) {
-    const x = side * 0.11;
+    const x = side * 0.095;
     const string = [
       vec(x, 0.71, chestZ(x, 0.71) + 0.03),
       vec(x * 1.06, 0.64, chestZ(x, 0.64) + 0.045),
@@ -285,7 +285,7 @@ function createTorso(materials) {
 function createPocket(materials) {
   const bottom = 0.075;
   const top = 0.36;
-  const halfWidth = (v) => THREE.MathUtils.lerp(0.255, 0.145, THREE.MathUtils.smoothstep(v, 0.2, 1));
+  const halfWidth = (v) => THREE.MathUtils.lerp(0.217, 0.123, THREE.MathUtils.smoothstep(v, 0.2, 1));
   const surface = (u, v, lift) => {
     const x = (u * 2 - 1) * halfWidth(v);
     const y = THREE.MathUtils.lerp(bottom, top, v);
@@ -380,11 +380,11 @@ const stops = (list) => (t) => {
 function createArm(side, materials) {
   const sleeve = createLimb(
     materials.hoodie,
-    stops([[0, 0.02], [0.06, 0.15], [0.3, 0.158], [0.75, 0.145], [0.92, 0.135], [1, 0.02]]),
+    stops([[0, 0.02], [0.06, 0.128], [0.3, 0.134], [0.75, 0.123], [0.92, 0.115], [1, 0.02]]),
   );
   const hand = createHand(side, materials);
   const cuff = toonMesh(
-    bandGeometry(0.1, 0.1),
+    bandGeometry(0.088, 0.1),
     toonMaterial(COLORS.hoodieTrim, { map: ribTexture(14) }),
   );
   cuff.position.y = -0.04;
@@ -473,12 +473,12 @@ function createHand(side, materials) {
 function createLeg(side, materials) {
   const trouser = createLimb(
     materials.joggers,
-    stops([[0, 0.05], [0.1, 0.19], [0.4, 0.178], [0.8, 0.17], [0.93, 0.15], [1, 0.03]]),
+    stops([[0, 0.05], [0.1, 0.162], [0.4, 0.151], [0.8, 0.145], [0.93, 0.128], [1, 0.03]]),
   );
   const foot = new THREE.Group();
   foot.add(...createSneaker(materials));
   const cuff = toonMesh(
-    bandGeometry(0.118, 0.1),
+    bandGeometry(0.102, 0.1),
     toonMaterial(COLORS.joggers, { map: ribTexture(16) }),
   );
   cuff.position.y = ANKLE_HEIGHT - 0.095;
@@ -497,7 +497,7 @@ function createLeg(side, materials) {
       foot.position.set(x, y, z);
       foot.rotation.x = roll;
       foot.updateMatrix();
-      hip.set(side * 0.17, -0.03, 0).applyMatrix4(hips.matrix);
+      hip.set(side * 0.145, -0.03, 0).applyMatrix4(hips.matrix);
       ankle.set(0, ANKLE_HEIGHT - 0.01, 0).applyMatrix4(foot.matrix);
       trouser.update(hip, solveJoint(hip, ankle, LEG_BONE, pole, knee), ankle);
     },
