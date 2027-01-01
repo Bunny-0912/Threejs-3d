@@ -121,6 +121,8 @@ async function startExport() {
   const startedAt = performance.now();
 
   try {
+    await stage.ready; // Never export frames with missing artwork.
+    exportAbort.signal.throwIfAborted();
     stage.setOutputSize(size);
     const video = await exportVideo({
       canvas: ui.canvas,
@@ -204,6 +206,15 @@ document.addEventListener('keydown', (event) => {
 /* Start */
 
 applyTiming();
+stage.ready.then(
+  () => {
+    if (!exportAbort) showFrame(animation.frame);
+  },
+  (error) => {
+    console.error(error);
+    setStatus(`The scene failed to load: ${error.message}`, true);
+  },
+);
 new ResizeObserver(layout).observe(ui.stage);
 layout();
 setPlaying(!window.matchMedia('(prefers-reduced-motion: reduce)').matches);

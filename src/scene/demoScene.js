@@ -1,97 +1,91 @@
 import gsap from 'gsap';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { BODY_PRESETS, createCharacter } from '../engine/characterSystem/characterBase.js';
 
-const TAU = Math.PI * 2;
-const BACKDROP = '#ead9c3';
-const PILLAR_RADIUS = 0.42;
-const HERO_Y = 2.7;
+const BACKDROP = '#b7a6ea';
+const FOV = 30;
+// One turn on the spot, one pose per quarter.
+const POSES = ['front', 'three_quarter', 'side_profile', 'three_quarter'];
+
+/**
+ * Where everyone stands. `presets` follows the order of BODY_PRESETS, `steps` are
+ * [width, height, front edge z] blocks, and `frame` is the area the camera must show.
+ */
+const LAYOUTS = {
+  wide: {
+    hero: [0, 0, 1],
+    presets: [[-5, 0, 0.3], [-3.45, 0, 0], [-1.85, 0, -0.3], [1.85, 0, -0.3], [3.6, 0, 0], [5.2, 0, 0.3]],
+    steps: [],
+    frame: { width: 12.6, height: 4, centerY: 1.5 },
+  },
+  tall: {
+    hero: [0, 0, 1.7],
+    presets: [[-1.6, 2.3, -0.6], [0, 2.3, -0.6], [1.6, 2.3, -0.6], [-1.75, 4.7, -2.3], [0, 4.7, -2.3], [1.65, 4.7, -2.3]],
+    steps: [[40, 2.3, 0.1], [40, 4.7, -1.6]],
+    frame: { width: 5.9, height: 8.8, centerY: 3.5 },
+  },
+};
 
 /**
  * The demo scene. To make your own video, replace this file with one returning the
- * same interface: { scene, camera, setAspect, setDuration, update }.
+ * same interface: { scene, camera, ready, setAspect, setDuration, update }. `ready`
+ * is optional: a promise for anything that loads before the first frame.
  *
  * Rule for clean exports: everything drawn must be a function of time. No
  * Math.random(), no clocks and no "+= delta" inside update().
  */
-export function createDemoScene(renderer) {
+export function createDemoScene() {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(BACKDROP);
-  scene.fog = new THREE.Fog(BACKDROP, 13, 27);
+  scene.fog = new THREE.Fog(BACKDROP, 24, 48);
 
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.45;
-  pmrem.dispose();
+  const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 80);
 
-  const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 60);
-
-  // Lighting
-  const sun = new THREE.DirectionalLight('#fff0dc', 2.6);
+  // Lighting. The sun stays on the camera's side: seen edge-on, a flat character
+  // would cast only a thin line.
+  const sun = new THREE.DirectionalLight('#fff3e0', 3);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 1, far: 30 });
-  sun.shadow.normalBias = 0.04;
-  const glow = new THREE.PointLight('#ff7a45', 14, 9);
-  glow.position.y = 1.1;
-  scene.add(sun, glow);
+  sun.shadow.radius = 3;
+  sun.shadow.normalBias = 0.03;
+  Object.assign(sun.shadow.camera, { left: -8, right: 8, top: 8, bottom: -8, near: 1, far: 34 });
+  scene.add(sun, sun.target, new THREE.HemisphereLight('#ffffff', '#b9a4f0', 2));
 
-  // Geometry
-  const floor = new THREE.Mesh(
-    new THREE.CircleGeometry(40, 64),
-    new THREE.MeshStandardMaterial({ color: '#dfc6a8', roughness: 1 }),
-  );
+  const ground = new THREE.MeshStandardMaterial({ color: '#c3b1f5', roughness: 1 });
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(60, 64), ground);
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
 
-  const pillars = createPillars();
-
-  const hero = new THREE.Mesh(
-    new THREE.TorusKnotGeometry(0.72, 0.25, 240, 32, 2, 3),
-    new THREE.MeshPhysicalMaterial({
-      color: '#0f5a5e',
-      roughness: 0.22,
-      metalness: 0.15,
-      clearcoat: 1,
-      clearcoatRoughness: 0.1,
-    }),
-  );
-  hero.castShadow = true;
-  hero.receiveShadow = true;
-
-  const brass = new THREE.MeshStandardMaterial({
-    color: '#d99a3d',
-    roughness: 0.25,
-    metalness: 0.9,
-  });
-  const rings = [1.5, 1.75, 2].map((radius) => {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.045, 20, 160), brass);
-    ring.position.y = HERO_Y;
-    ring.castShadow = true;
-    return ring;
+  const steps = LAYOUTS.tall.steps.map(([width, height, front]) => {
+    const step = new THREE.Mesh(new THREE.BoxGeometry(width, height, 3), ground);
+    step.position.set(0, height / 2, front - 1.5);
+    step.castShadow = true;
+    step.receiveShadow = true;
+    return step;
   });
 
-  const beadGeometry = new THREE.SphereGeometry(0.15, 32, 24);
-  const beadMaterial = new THREE.MeshStandardMaterial({ color: '#d9482b', roughness: 0.35 });
-  const beads = Array.from({ length: 6 }, () => {
-    const bead = new THREE.Mesh(beadGeometry, beadMaterial);
-    bead.castShadow = true;
-    return bead;
-  });
+  const hero = createCharacter({ character: 'hero_green_hoodie', resolution: 3 });
+  const presets = Object.keys(BODY_PRESETS).map((preset) => createCharacter({ preset }));
+  const cast = [hero, ...presets];
+  scene.add(floor, ...steps, ...cast.map(({ mesh }) => mesh));
 
-  scene.add(floor, pillars.mesh, hero, ...rings, ...beads);
-
+  let layout = LAYOUTS.wide;
+  let cameraDistance = 15;
   let animation = createTimeline(10);
 
   return {
     scene,
     camera,
+    ready: Promise.all(cast.map(({ ready }) => ready)),
 
     setAspect(aspect) {
-      // Keep a minimum horizontal view so portrait frames still show the whole subject.
-      const minHorizontal = THREE.MathUtils.degToRad(38);
-      const vertical = 2 * Math.atan(Math.tan(minHorizontal / 2) / aspect);
-      camera.fov = Math.max(36, THREE.MathUtils.radToDeg(vertical));
+      layout = aspect > 1.2 ? LAYOUTS.wide : LAYOUTS.tall;
+      const { frame } = layout;
+      const visibleHeight = Math.max(frame.height, frame.width / aspect);
+      cameraDistance = visibleHeight / 2 / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+      steps.forEach((step) => {
+        step.visible = layout === LAYOUTS.tall;
+      });
       camera.aspect = aspect;
       camera.updateProjectionMatrix();
     },
@@ -102,134 +96,55 @@ export function createDemoScene(renderer) {
     },
 
     update(time) {
-      const { timeline, view, pose, duration, beats } = animation;
+      const { timeline, view, duration, turns } = animation;
       timeline.time(time);
       const progress = time / duration;
-      // Whole turns per video, so the last frame flows back into the first.
-      const phase = progress * TAU * beats;
 
+      const { centerY } = layout.frame;
       camera.position.set(
-        Math.sin(view.azimuth) * view.radius,
-        view.height,
-        Math.cos(view.azimuth) * view.radius,
+        Math.sin(view.azimuth) * cameraDistance,
+        centerY + view.lift,
+        Math.cos(view.azimuth) * cameraDistance,
       );
-      camera.lookAt(0, view.targetY, 0);
+      camera.lookAt(0, centerY, 0);
 
-      sun.position.set(Math.sin(pose.sunAngle) * 7, 9, Math.cos(pose.sunAngle) * 7);
-      glow.intensity = pose.glow;
+      sun.target.position.set(0, centerY, 0);
+      sun.position.set(Math.sin(view.sunAngle) * 9, centerY + 10, Math.cos(view.sunAngle) * 9);
 
-      hero.position.y = HERO_Y + Math.sin(phase) * 0.12;
-      hero.rotation.set(Math.sin(phase) * 0.25, phase, 0);
-      hero.scale.setScalar(pose.heroScale);
-
-      rings.forEach((ring, index) => {
-        ring.rotation.set(
-          pose.ringTurn * (index % 2 ? -1 : 1) + index * 0.9,
-          phase * (index + 1),
-          0,
+      cast.forEach((character, index) => {
+        const [x, y, z] = index === 0 ? layout.hero : layout.presets[index - 1];
+        // The turn ripples through the cast. It starts mid-pose, so the video loops.
+        const beat = THREE.MathUtils.euclideanModulo(
+          progress * turns * POSES.length + 0.5 - index * 0.06,
+          POSES.length,
         );
-      });
+        const pose = Math.floor(beat);
+        const withinPose = beat - pose;
+        // 1 at the instant the drawing changes, 0 through the rest of the pose.
+        const change = 1 - THREE.MathUtils.smoothstep(Math.min(withinPose, 1 - withinPose), 0, 0.14);
+        const breath = Math.sin(progress * turns * 2 * Math.PI * 2 - index * 0.8) * 0.01;
 
-      beads.forEach((bead, index) => {
-        const angle = phase + (index / beads.length) * TAU;
-        bead.position.set(
-          Math.cos(angle) * 2.5,
-          HERO_Y + Math.sin(angle * 2) * 0.45,
-          Math.sin(angle) * 2.5,
-        );
+        character.setAngle(POSES[pose]);
+        character.mesh.position.set(x, y + change * 0.14, z);
+        character.mesh.scale.set(1 - change * 0.16 - breath, 1 + change * 0.04 + breath, 1);
+        character.faceCamera(camera);
       });
-
-      pillars.update(phase, pose.wave);
     },
   };
 }
 
 /** GSAP keyframes. Every track ends on its starting value, so the video loops. */
 function createTimeline(duration) {
-  const view = { azimuth: -0.5, radius: 9, height: 2.6, targetY: 2.1 };
-  const pose = { sunAngle: 0.7, glow: 14, heroScale: 1, ringTurn: 0, wave: 0.55 };
-  const beats = Math.max(1, Math.round(duration / 5));
-  const beat = duration / beats;
-
-  const timeline = gsap.timeline({ paused: true });
-
-  // Camera: one full orbit, with crane and dolly moves layered on top.
-  timeline
-    .to(view, { azimuth: view.azimuth + TAU, duration, ease: 'none' }, 0)
-    .to(
-      view,
-      {
-        keyframes: [
-          { radius: 10.5, height: 6.2, targetY: 1.6, duration: duration * 0.35 },
-          { radius: 7.2, height: 3.6, targetY: 2.4, duration: duration * 0.35 },
-          { radius: 9, height: 2.6, targetY: 2.1, duration: duration * 0.3 },
-        ].map((keyframe) => ({ ...keyframe, ease: 'sine.inOut' })),
-      },
-      0,
-    )
-    .to(
-      pose,
-      { sunAngle: 1.5, duration: duration / 2, ease: 'sine.inOut', yoyo: true, repeat: 1 },
-      0,
-    );
-
-  // Objects: one accent per beat.
-  for (let i = 0; i < beats; i += 1) {
-    const at = i * beat;
-    timeline
-      .to(pose, { ringTurn: (i + 1) * Math.PI, duration: beat * 0.7, ease: 'power2.inOut' }, at)
-      .to(pose, { heroScale: 1.18, glow: 50, duration: beat * 0.3, ease: 'power2.inOut' }, at)
-      .to(pose, { heroScale: 1, glow: 14, duration: beat * 0.5, ease: 'sine.inOut' }, at + beat * 0.35)
-      .to(pose, { wave: 1, duration: beat * 0.4, ease: 'sine.inOut' }, at)
-      .to(pose, { wave: 0.55, duration: beat * 0.55, ease: 'sine.inOut' }, at + beat * 0.42);
-  }
+  const view = { azimuth: -0.2, lift: 1.8, sunAngle: -0.75 };
+  const half = { duration: duration / 2, ease: 'sine.inOut', yoyo: true, repeat: 1 };
+  const timeline = gsap
+    .timeline({ paused: true })
+    .to(view, { azimuth: 0.2, lift: 2.8, ...half }, 0)
+    .to(view, { sunAngle: -0.35, ...half }, 0);
 
   // Play through once so every tween records its start value in order. After this,
   // seeking to any time gives the same result whichever way you get there.
   timeline.time(duration).time(0);
 
-  return { timeline, view, pose, duration, beats };
-}
-
-function createPillars() {
-  const cells = [];
-  for (let q = -9; q <= 9; q += 1) {
-    for (let r = -9; r <= 9; r += 1) {
-      const x = PILLAR_RADIUS * 1.78 * (q + r / 2);
-      const z = PILLAR_RADIUS * 1.54 * r;
-      const distance = Math.hypot(x, z);
-      if (distance < 5.6) cells.push({ x, z, distance });
-    }
-  }
-
-  const geometry = new THREE.CylinderGeometry(PILLAR_RADIUS, PILLAR_RADIUS, 1, 6);
-  geometry.translate(0, 0.5, 0); // Scale upwards from the floor.
-  const mesh = new THREE.InstancedMesh(
-    geometry,
-    new THREE.MeshStandardMaterial({ roughness: 0.6 }),
-    cells.length,
-  );
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  mesh.frustumCulled = false; // Heights change every frame.
-
-  const matrix = new THREE.Matrix4();
-  const color = new THREE.Color();
-  const low = new THREE.Color('#ecd6ba');
-  const high = new THREE.Color('#cf4a1c');
-
-  return {
-    mesh,
-    update(phase, amplitude) {
-      cells.forEach(({ x, z, distance }, index) => {
-        const ripple = 0.5 + 0.5 * Math.sin(distance * 1.5 - phase * 2);
-        const lift = ripple * amplitude;
-        matrix.makeScale(1, 0.25 + lift * 1.1, 1).setPosition(x, 0, z);
-        mesh.setMatrixAt(index, matrix);
-        mesh.setColorAt(index, color.lerpColors(low, high, lift));
-      });
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.instanceColor.needsUpdate = true;
-    },
-  };
+  return { timeline, view, duration, turns: Math.max(1, Math.round(duration / 5)) };
 }
