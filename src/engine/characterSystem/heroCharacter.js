@@ -3,10 +3,11 @@ import { createFaceTexture, DEFAULT_EXPRESSION, projectFaceUVs } from './faceTex
 import { blobGeometry, OUTLINE_COLOR, ribTexture, softRamp, Sweep, toonMaterial, toonMesh, tubeGeometry } from './toon.js';
 
 /*
- * The 3D toon hero. He stands on his origin, looks towards +z and is 2.8 units tall,
- * with a head of 1 unit. His left is +x, so `side` is +1 for left and -1 for right.
+ * The 3D toon hero. He stands on his origin, looks towards +z and is about 3.25 units
+ * tall. His left is +x, so `side` is +1 for left and -1 for right.
  *
- * Body parts above the legs are measured from the hips.
+ * Sizes below are before SCALE, which enlarges all of him. Body parts above the legs
+ * are measured from the hips.
  */
 
 const COLORS = {
@@ -20,8 +21,9 @@ const COLORS = {
   lace: '#B4B9C1',
 };
 
+const SCALE = 1.15;
 const HIP_HEIGHT = 0.92;
-const HEAD_RADIUS = 0.5;
+const HEAD_RADIUS = 0.55;
 /** Base of the neck, from the hips: the middle of the collar. The head turns around it. */
 const NECK = { y: 0.825, z: -0.03 };
 const SHOULDER = { x: 0.3, y: 0.63 };
@@ -72,6 +74,7 @@ export function createHeroCharacter() {
   };
 
   const root = new THREE.Group();
+  root.scale.setScalar(SCALE);
   const hips = new THREE.Group();
   const pelvis = toonMesh(blobGeometry(0.32, 0.2, 0.3, { squareness: 0.15 }), materials.joggers);
   pelvis.position.y = -0.03;
@@ -132,7 +135,8 @@ export function createHeroCharacter() {
         const planted = cycle < 0.5;
         const half = planted ? cycle * 2 : cycle * 2 - 1;
         const reach = planted ? 1 - 2 * half : -Math.cos(half * Math.PI);
-        const travel = walk * (pose.stride / 2) * reach;
+        // The stage isn't scaled, so neither is the distance a planted foot slides back.
+        const travel = walk * (pose.stride / 2 / SCALE) * reach;
         const lift = planted ? 0 : walk * Math.sin(half * Math.PI) * 0.15;
         const roll = planted ? 0 : walk * Math.sin(half * Math.PI * 2) * 0.45;
         leg.update(
