@@ -61,6 +61,20 @@
             <option value="">Follow story</option>
           </select>
         </label>
+        <details id="life" hidden>
+          <summary>Lifelike motion</summary>
+          <div class="life-controls">
+            <label class="check"><input type="checkbox" data-life="autoBlink" />Auto-blink</label>
+            <label class="check"><input type="checkbox" data-life="lookAround" />Look around</label>
+            <label class="check"><input type="checkbox" data-life="headTurning" />Head turns</label>
+            <label class="check"><input type="checkbox" data-life="isTalking" />Talking</label>
+            <label class="field">Eyes left/right<input type="range" data-life="lookX" min="-1" max="1" step="0.05" /></label>
+            <label class="field">Eyes down/up<input type="range" data-life="lookY" min="-1" max="1" step="0.05" /></label>
+            <label class="field">Head left/right<input type="range" data-life="headYaw" min="-0.8" max="0.8" step="0.05" /></label>
+            <label class="field">Head down/up<input type="range" data-life="headPitch" min="-0.3" max="0.4" step="0.05" /></label>
+            <label class="field">Breathing &amp; sway<input type="range" data-life="breathing" min="0" max="2" step="0.05" /></label>
+          </div>
+        </details>
       </fieldset>
 
       <div class="export">

@@ -12,6 +12,7 @@ import { blobGeometry, OUTLINE_COLOR, ribTexture, softRamp, Sweep, toonMaterial,
  *
  * Props: add any Object3D to `rightHandGrip`, `leftHandGrip` or `bothHandsGrip`.
  * Actions: setAction('carry_box_both', time). HERO_ACTIONS lists them all.
+ * Small lifelike movements: set `life.time` before each frame. See LIFE_DEFAULTS.
  */
 
 const COLORS = {
@@ -84,6 +85,65 @@ export const REST_POSE = {
   rightSwing: 1, rightElbow: 1, rightUpright: 0, rightPoint: 0,
 };
 
+/**
+ * Small movements that keep him alive, added to any pose, action or expression. All are
+ * functions of `time`, so set it to the video's time before posing him. Everything but
+ * the blinks repeats after 5 seconds, so videos of 5, 10, 15... seconds loop cleanly.
+ */
+export const LIFE_DEFAULTS = {
+  time: 0, // Seconds into the video.
+  autoBlink: true, // A blink every 3 seconds, instead of any the scene asks for.
+  lookAround: true, // The eyes glance left, right, up and at the camera.
+  lookX: 0, lookY: 0, // Added to the glances, -1 to 1: positive is screen right and up.
+  isTalking: false,
+  breathing: 1, // Strength of the breathing and weight shifting. 0 is off.
+  headTurning: true, // The head follows the glances.
+  headYaw: 0, headPitch: 0, // Added to the head, in radians: positive is screen right and up.
+};
+
+const BLINK_EVERY = 3;
+const BLINK_LENGTH = 0.18;
+
+/** 0 open to 1 closed. The first blink comes after one full interval. */
+function blinkAt(time) {
+  const since = time % BLINK_EVERY;
+  return time < BLINK_EVERY || since > BLINK_LENGTH ? 0 : Math.sin((since / BLINK_LENGTH) * Math.PI) ** 2;
+}
+
+const GLANCES_LENGTH = 5;
+const GLANCES = [
+  { at: 0, x: 0, y: 0 },
+  { at: 1, x: -0.8, y: 0.1 },
+  { at: 2, x: 0.8, y: 0 },
+  { at: 3, x: 0.25, y: 0.8 },
+  { at: 3.8, camera: true },
+];
+
+/**
+ * Where he looks. `travel` is how long it takes to get there, and `facing` the angle
+ * away from the camera, which a glance at the camera makes up for.
+ */
+function glanceAt(time, travel, facing) {
+  const t = euclideanModulo(time, GLANCES_LENGTH);
+  const index = GLANCES.findLastIndex(({ at }) => at <= t);
+  const target = (glance) => (glance.camera ? { x: clamp(-facing / 0.9, -1, 1), y: 0 } : glance);
+  const from = target(GLANCES.at(index - 1));
+  const to = target(GLANCES[index]);
+  const mix = THREE.MathUtils.smoothstep(t - GLANCES[index].at, 0, travel);
+  return { x: lerp(from.x, to.x, mix), y: lerp(from.y, to.y, mix) };
+}
+
+/** The mouth while talking: about 4 uneven syllables a second, with a pause for air. */
+function speechAt(time) {
+  const t = euclideanModulo(time, 2.5);
+  const speaking = clamp(Math.min(t / 0.12, (2.2 - t) / 0.12), 0, 1);
+  const loudness = 0.68 + 0.32 * Math.sin(time * Math.PI * 2 * 1.4);
+  return {
+    open: speaking * loudness * Math.sin(time * Math.PI * 4.4) ** 2,
+    round: speaking * (0.5 + 0.5 * Math.sin(time * Math.PI * 2 * 1.8 + 1)),
+  };
+}
+
 export function createHeroCharacter() {
   const materials = {
     hoodie: toonMaterial(COLORS.hoodie),
@@ -102,7 +162,8 @@ export function createHeroCharacter() {
   const pelvis = toonMesh(blobGeometry(0.272, 0.2, 0.255, { squareness: 0.15 }), materials.joggers);
   pelvis.position.y = -0.03;
   const head = createHead();
-  hips.add(pelvis, createTorso(materials), head.group);
+  const torso = createTorso(materials);
+  hips.add(pelvis, torso, head.group);
   root.add(hips);
 
   const arms = [-1, 1].map((side) => createArm(side, materials));
@@ -111,6 +172,12 @@ export function createHeroCharacter() {
 
   const face = head.face;
   face.setExpression(DEFAULT_EXPRESSION);
+
+  const life = { ...LIFE_DEFAULTS };
+  // Lets an interface find these settings through the scene.
+  root.name = 'hero';
+  root.userData.life = life;
+  let facing = 0; // Which way the head points, before it follows a glance.
 
   const shoulder = vec();
   const hand = vec();
@@ -124,6 +191,23 @@ export function createHeroCharacter() {
 
   function applyPose(settings) {
     const pose = { ...REST_POSE, ...settings };
+
+    const breath = wave(life.time, 2.5) * life.breathing;
+    // His weight moves from foot to foot only while he stands on both: not when walking,
+    // sitting, crouching or lying down.
+    const standing = (1 - pose.walk)
+      * (1 - THREE.MathUtils.smoothstep(pose.crouch, 0.05, 0.25))
+      * (1 - Math.abs(Math.sin(pose.pitch)));
+    const shift = wave(life.time, GLANCES_LENGTH) * life.breathing * standing;
+    pose.sway += shift * 0.014;
+    torso.scale.set(1 + breath * 0.01, 1 + breath * 0.014, 1 + breath * 0.03);
+
+    facing = pose.turn + pose.twist + pose.headTurn;
+    const glance = life.headTurning ? glanceAt(life.time, 0.6, facing) : { x: 0, y: 0 };
+    facing += life.headYaw;
+    pose.headTurn = clamp(pose.headTurn + life.headYaw + glance.x * 0.16, -1.2, 1.2);
+    pose.headNod -= life.headPitch + glance.y * 0.09;
+
     const phase = pose.step * Math.PI * 2;
     const { walk, run } = pose;
     // The part of each cycle a foot spends on the floor. Below half, he takes off.
@@ -143,12 +227,13 @@ export function createHeroCharacter() {
       Math.cos(pose.turn) * pose.slide,
     );
     root.rotation.set(pose.pitch, pose.turn, 0, 'YXZ');
-    hips.position.set(0, HIP_HEIGHT - 0.035 * walk - pose.crouch + bounce, -pose.hipsBack);
+    hips.position.set(shift * 0.02, HIP_HEIGHT - 0.035 * walk - pose.crouch + bounce, -pose.hipsBack);
     hips.rotation.set(
       pose.lean + walk * 0.05,
       pose.twist + walk * 0.12 * Math.cos(phase),
       pose.sway + walk * 0.04 * Math.sin(phase),
     );
+    head.group.position.y = NECK.y * torso.scale.y;
     head.group.rotation.set(
       pose.headNod - pose.lean * 0.5,
       pose.headTurn - walk * 0.1 * Math.cos(phase),
@@ -189,7 +274,7 @@ export function createHeroCharacter() {
         pose[`${name}Y`] + Math.abs(swing) * 0.3,
         pose[`${name}Z`] + swing,
       );
-      shoulder.set(arm.side * SHOULDER.x, SHOULDER.y, 0).applyMatrix4(hips.matrix);
+      shoulder.set(arm.side * SHOULDER.x, SHOULDER.y + breath * 0.016, 0).applyMatrix4(hips.matrix);
       hand.applyMatrix4(hips.matrix);
       // Elbows point out and back.
       pole.set(arm.side * 0.7 * pose[`${name}Elbow`], -0.35, -0.7).transformDirection(hips.matrix);
@@ -225,8 +310,22 @@ export function createHeroCharacter() {
     /**
      * Switches the face, at once or part of the way there:
      * setExpression('shocked'), or setExpression('shocked', { from: 'happy', mix: 0.5 }).
+     * Pose him first: his eyes find the camera from there.
      */
-    setExpression: face.setExpression,
+    setExpression(expression, options = {}) {
+      const glance = life.lookAround ? glanceAt(life.time, 0.22, facing) : { x: 0, y: 0 };
+      face.setExpression(expression, {
+        ...options,
+        blink: life.autoBlink ? blinkAt(life.time) : options.blink,
+        lookX: (options.lookX ?? 0) + glance.x + life.lookX,
+        lookY: (options.lookY ?? 0) + glance.y + life.lookY,
+        talk: life.isTalking ? speechAt(life.time) : options.talk,
+        time: life.time,
+      });
+    },
+
+    /** Blinking, glancing, talking, breathing and head turns. See LIFE_DEFAULTS. */
+    life,
 
     /** Poses the whole body. Settings left out take their value from REST_POSE. */
     setPose(settings) {
