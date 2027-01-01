@@ -11,9 +11,12 @@ export class Stage {
     });
     this.renderer.setPixelRatio(1); // Buffer sizes below are exact pixels.
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // Recent three.js versions log a warning and use PCFShadowMap, which is now the soft one.
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.content = createScene(this.renderer);
+    /** Resolves once the scene has loaded everything it draws. */
+    this.ready = Promise.resolve(this.content.ready);
   }
 
   setDuration(duration) {

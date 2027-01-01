@@ -14,6 +14,8 @@ const ui = {
   settings: $('settings'),
   duration: $('duration'),
   fps: $('fps'),
+  expressionField: $('expression-field'),
+  expression: $('expression'),
   export: $('export'),
   progress: $('progress'),
   status: $('status'),
@@ -121,6 +123,8 @@ async function startExport() {
   const startedAt = performance.now();
 
   try {
+    await stage.ready; // Never export frames with missing artwork.
+    exportAbort.signal.throwIfAborted();
     stage.setOutputSize(size);
     const video = await exportVideo({
       canvas: ui.canvas,
@@ -181,6 +185,19 @@ ui.scrubber.addEventListener('input', () => {
 ui.duration.addEventListener('change', applyTiming);
 ui.fps.addEventListener('change', applyTiming);
 
+// Scenes without a character simply have no Expression menu.
+const { expressions } = stage.content;
+if (expressions) {
+  for (const name of expressions) {
+    ui.expression.add(new Option(name[0].toUpperCase() + name.slice(1), name));
+  }
+  ui.expressionField.hidden = false;
+  ui.expression.addEventListener('change', () => {
+    stage.content.setExpression(ui.expression.value || null);
+    showFrame(animation.frame);
+  });
+}
+
 document.querySelectorAll('input[name="format"]').forEach((input) => {
   input.checked = input.value === format;
   input.addEventListener('change', () => {
@@ -204,6 +221,15 @@ document.addEventListener('keydown', (event) => {
 /* Start */
 
 applyTiming();
+stage.ready.then(
+  () => {
+    if (!exportAbort) showFrame(animation.frame);
+  },
+  (error) => {
+    console.error(error);
+    setStatus(`The scene failed to load: ${error.message}`, true);
+  },
+);
 new ResizeObserver(layout).observe(ui.stage);
 layout();
 setPlaying(!window.matchMedia('(prefers-reduced-motion: reduce)').matches);

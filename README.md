@@ -36,13 +36,67 @@ Videos are 5 to 60 seconds long, at 30 or 60 fps, and have no sound.
 
 ## Make your own video
 
-Replace `src/scene/demoScene.js`. Everything drawn must depend only on the `time` passed to `update(time)`: no `Math.random()`, clocks or accumulated deltas. That is what keeps the preview and the export identical.
+Replace `src/scene/demoScene.js`. Everything drawn must depend only on the `time` passed to `update(time)`: no `Math.random()`, clocks or accumulated deltas. That is what keeps the preview and the export identical. If the scene loads anything first, return a `ready` promise and exports wait for it.
+
+## The hero
+
+`src/engine/characterSystem/heroCharacter.js` builds the 3D toon hero, and `src/scene/demoScene.js` tells his story.
+
+```js
+const hero = createHeroCharacter();
+scene.add(hero.object);
+
+// In update(time):
+hero.setPose({ x: 1, turn: 0.4, headTilt: 0.1, rightY: 1.1 }); // See REST_POSE for every setting.
+hero.setExpression('shocked');
+```
+
+**Expressions**: `happy` (default), `smug`, `excited`, `shocked`, `determined`, `angry`. To change them during the video, edit `EXPRESSION_KEYFRAMES` in the demo scene:
+
+```js
+const EXPRESSION_KEYFRAMES = [
+  { at: 0, expression: 'happy' },
+  { at: 2.9, expression: 'shocked' }, // Seconds into the 10 s story.
+];
+```
+
+The Expression menu overrides the story with one face for the whole video, in the preview and the export. Choose "Follow story" to go back.
+
+### 2.5D characters
+
+`src/engine/characterSystem/characterBase.js` draws 2.5D characters as SVG and stands them in the 3D scene on planes that face the camera and cast real shadows.
+
+```js
+const hero = createCharacter({
+  character: 'hero_green_hoodie',
+  preset: 'teen',
+  expression: 'happy',
+  expressions: ['happy', 'smug', 'shocked'], // Everything setExpression() will use.
+});
+scene.add(hero.mesh);
+await hero.ready;
+
+// In update(time), after moving the camera:
+hero.setAngle('three_quarter');
+hero.setExpression('smug');
+hero.faceCamera(camera);
+```
+
+- **Presets**: `baby`, `kid`, `teen` (default), `elder`, `bulky`, `slim`
+- **Angles**: `front`, `three_quarter`, `side_profile`
+- **Expressions**: `neutral` (default), `happy`, `smug`, `shocked`
+
+`createCharacterSVG()` takes the same options and returns the SVG text alone. Keep the main light roughly on the camera's side: a flat character lit edge-on casts only a thin shadow.
 
 ## Project structure
 
 - `src/main.js`: interface, preview and export flow
 - `src/animation.js`: deterministic frame clock
 - `src/stage.js`: renderer and output buffer size
+- `src/engine/characterSystem/heroCharacter.js`: 3D hero, body and poses
+- `src/engine/characterSystem/faceTexture.js`: facial expressions
+- `src/engine/characterSystem/toon.js`: cel shading, outlines and soft shapes
+- `src/engine/characterSystem/characterBase.js`: SVG characters, body presets and 3D planes
 - `src/scene/demoScene.js`: demo scene and GSAP keyframes
 - `src/export/`: WebCodecs exporter and MediaRecorder fallback
 - `src/config.js`: format presets and bitrate
