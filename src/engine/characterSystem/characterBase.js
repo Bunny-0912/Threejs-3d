@@ -14,19 +14,20 @@ export const OUTLINE_WIDTH = 5;
 export const PIXELS_PER_UNIT = 160;
 
 const SKIN = '#FFFFFF';
-const SKIN_SHADE = '#D8D1EA';
+const SKIN_SHADE = '#CBC3E2';
 const EYE_COLOR = '#43257D';
 const MOUTH_COLOR = '#7A2048';
 const TONGUE_COLOR = '#FF8FA8';
 
 export const CHARACTERS = {
   hero_green_hoodie: {
-    hoodie: '#3DDC5B',
-    hoodieShade: '#22B04A',
-    hoodieInside: '#14803A',
+    hoodie: '#2E8B57',
+    hoodieShade: '#216842',
+    hoodieCuff: '#277A4D', // Ribbed cuffs and hem.
+    hoodieInside: '#184D31',
     drawstring: '#FFFFFF',
-    pants: '#8F8D9E',
-    pantsShade: '#73718A',
+    pants: '#8E8E93',
+    pantsShade: '#6E6E73',
     sneaker: '#FFFFFF',
     sneakerShade: '#D8D1EA',
   },
@@ -335,7 +336,7 @@ function drawTorso({ angle, body, colors, shoulder, waist, hip, neckY, hipY, id 
       colors.hoodieShade,
       4,
     ),
-    `<rect x="${-waist - 20}" y="${hipY - hem}" width="${waist * 2 + 40}" height="${hem + 10}" fill="${colors.hoodieShade}" ${INK}/>`,
+    `<rect x="${-waist - 20}" y="${hipY - hem}" width="${waist * 2 + 40}" height="${hem + 10}" fill="${colors.hoodieCuff}" ${INK}/>`,
     ribs(-hip, hip, hipY - hem + 5, hipY - 5, colors.hoodieInside),
     '</g>',
     path(shape, 'none'),
@@ -372,7 +373,7 @@ function drawArms({ angle, body, colors, shoulder, waist, neckY, hipY }) {
         3.5,
       ),
       drawHand(handX, y, width * 0.4 + 4, thumb),
-      limb(`M${handX - cuff} ${wristY}H${handX + cuff}`, colors.hoodieShade, 9),
+      limb(`M${handX - cuff} ${wristY}H${handX + cuff}`, colors.hoodieCuff, 9),
       ribs(handX - cuff - 3, handX + cuff + 3, wristY - 2, wristY + 2, colors.hoodieInside),
     ].join('');
   };
@@ -420,7 +421,7 @@ function drawHead({ angle, body, face, expression, headX: x, headY: y, id }) {
     `<clipPath id="${id}-head"><circle cx="${x}" cy="${y}" r="${r}"/></clipPath>`,
     `<g clip-path="url(#${id}-head)">`,
     `<circle cx="${x}" cy="${y}" r="${r}" fill="${SKIN_SHADE}"/>`,
-    `<circle cx="${x + r * lit}" cy="${y - r * 0.14}" r="${r * 1.01}" fill="${SKIN}"/>`,
+    `<circle cx="${x + r * lit}" cy="${y - r * 0.18}" r="${r * 1.01}" fill="${SKIN}"/>`,
     drawFace({ angle, body, face, expression, x, y, r }),
     '</g>',
     `<circle cx="${x}" cy="${y}" r="${r}" fill="none" ${INK}/>`,
