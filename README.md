@@ -62,6 +62,20 @@ const EXPRESSION_KEYFRAMES = [
 
 The Expression menu overrides the story with one face for the whole video, in the preview and the export. Choose "Follow story" to go back.
 
+### The cast
+
+The Character menu swaps the hero for anyone in `src/engine/characterSystem/characterPresets.js`. In code:
+
+```js
+const grandma = createHeroCharacter('grandma');
+```
+
+- **Hero & friends**: `hero`, `friend_blue`, `friend_red`, `friend_yellow`, `friend_orange`, `friend_purple`, `friend_cyan`, `friend_pink`, `friend_monochrome`
+- **Family**: `dad`, `mom`, `elder_brother`, `elder_sister`, `younger_brother`, `younger_sister`, `grandpa`, `grandma`
+- **School & city**: `teacher`, `police`, `villain`, `delivery_boy`
+
+Everyone shares the hero's body, so every action, prop and expression works for all of them. To add someone, add a preset with an `ageStage` (`kid`, `teen`, `adult`, `elderly`), a hairstyle and an outfit.
+
 ### 2.5D characters
 
 `src/engine/characterSystem/characterBase.js` draws 2.5D characters as SVG and stands them in the 3D scene on planes that face the camera and cast real shadows.
@@ -94,6 +108,8 @@ hero.faceCamera(camera);
 - `src/animation.js`: deterministic frame clock
 - `src/stage.js`: renderer and output buffer size
 - `src/engine/characterSystem/heroCharacter.js`: 3D hero, body and poses
+- `src/engine/characterSystem/characterPresets.js`: the cast, their ages and outfits
+- `src/engine/characterSystem/headwear.js`: hair, hats and glasses
 - `src/engine/characterSystem/faceTexture.js`: facial expressions
 - `src/engine/characterSystem/toon.js`: cel shading, outlines and soft shapes
 - `src/engine/characterSystem/characterBase.js`: SVG characters, body presets and 3D planes

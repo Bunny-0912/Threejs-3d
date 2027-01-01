@@ -1,6 +1,9 @@
 import gsap from 'gsap';
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {
+  CHARACTER_PRESETS, CHARACTER_SECTIONS, characterPreset, DEFAULT_CHARACTER,
+} from '../engine/characterSystem/characterPresets.js';
 import { EXPRESSIONS, expressionAt } from '../engine/characterSystem/faceTexture.js';
 import { createHeroCharacter, HERO_ACTIONS, REST_POSE, TRAIL } from '../engine/characterSystem/heroCharacter.js';
 import { blobGeometry, createToonLights, toonMaterial, toonMesh } from '../engine/characterSystem/toon.js';
@@ -122,7 +125,9 @@ function walkTurnAway(time) {
  * same interface: { scene, camera, setAspect, setDuration, update }. Optional extras:
  * `ready`, a promise for anything that loads before the first frame, `expressions` with
  * setExpression(name), which fill the Expression menu, and `actions` with
- * setAction(name), which fill the Action menu: { 'Section title': [names] }.
+ * setAction(name), which fill the Action menu: { 'Section title': [names] }, and
+ * `characters` with setCharacter(name), which fill the Character menu:
+ * { 'Section title': [{ name, label }] }.
  *
  * Rule for clean exports: everything drawn must be a function of time. No
  * Math.random(), no clocks and no "+= delta" inside update().
@@ -148,10 +153,23 @@ export function createDemoScene() {
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
 
-  const hero = createHeroCharacter();
+  let hero;
+  let fit; // How much larger than the hero the picture has to be.
+  let boxX; // Keeps the box within reach of his fist.
+  function cast(name) {
+    const previous = hero;
+    hero = createHeroCharacter(name, { life: previous?.life });
+    const { hair } = characterPreset(name);
+    fit = Math.max(1, hero.height + (hair === 'none' ? 0 : 0.08));
+    boxX = (BOX_X - HOME - 1.4) * (hero.height - 1);
+    scene.add(hero.object);
+    previous?.object.removeFromParent();
+    previous?.dispose();
+  }
+  cast(DEFAULT_CHARACTER);
   const box = createMysteryBox();
   const confetti = createConfetti();
-  scene.add(ambient, sun, floor, createClouds(), hero.object, box, confetti.group);
+  scene.add(ambient, sun, floor, createClouds(), box, confetti.group);
 
   const { timeline, pose, prop, view } = createStory();
   let duration = STORY_LENGTH;
@@ -173,8 +191,11 @@ export function createDemoScene() {
     hero.setExpression(chosenExpression ?? HERO_ACTIONS[chosenAction]?.expression ?? 'happy', { blink });
     box.visible = false;
     confetti.group.visible = false;
-    const { x = 0, y = FRAME_CENTER, zoom = walk ? WALK_ZOOM : 1, above = 0.35 } = ACTION_VIEWS[chosenAction] ?? {};
-    const height = frame.height * zoom;
+    const view = ACTION_VIEWS[chosenAction] ?? {};
+    const { zoom = walk ? WALK_ZOOM : 1, above = 0.35 } = view;
+    const x = (view.x ?? 0) * hero.height;
+    const y = (view.y ?? FRAME_CENTER) * fit;
+    const height = frame.height * zoom * fit;
     const distance = height / 2 / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
     camera.position.set(x, y + above, distance + tracked);
     camera.lookAt(x, y, tracked);
@@ -189,6 +210,13 @@ export function createDemoScene() {
     setExpression(name) {
       chosenExpression = name;
     },
+
+    characters: Object.fromEntries(Object.entries(CHARACTER_SECTIONS).map(([title, names]) => [
+      title, names.map((name) => ({ name, label: CHARACTER_PRESETS[name].label })),
+    ])),
+
+    /** Recasts the video. The expression, action and lifelike motion stay as they are. */
+    setCharacter: cast,
 
     actions: {
       Basics: Object.keys(HERO_ACTIONS).filter((name) => !Object.values(ACTION_SECTIONS).flat().includes(name)),
@@ -243,15 +271,16 @@ export function createDemoScene() {
       hero.setExpression(expression, { from, mix, blink });
 
       box.visible = prop.size > 0.001 && prop.y < 6;
-      box.position.set(BOX_X + prop.shake * Math.sin(storyTime * 55) * 0.03, prop.y, 0.05);
+      box.position.set(BOX_X + boxX + prop.shake * Math.sin(storyTime * 55) * 0.03, prop.y, 0.05);
       box.rotation.y = -0.35;
       box.scale.set(prop.size * (2 - prop.squash), prop.size * prop.squash, prop.size * (2 - prop.squash));
+      confetti.group.position.x = boxX;
       confetti.update(storyTime - BURST);
 
       // Close-ups may not crop the action in narrow formats.
       const zoom = Math.max(view.zoom, Math.min(1, 2.5 / frame.width));
-      const distance = (frame.height * zoom) / 2 / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-      const centerY = THREE.MathUtils.lerp(FRAME_CENTER, view.y, (1 - zoom) / (1 - view.zoom || 1));
+      const distance = (frame.height * zoom * fit) / 2 / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+      const centerY = THREE.MathUtils.lerp(FRAME_CENTER, view.y, (1 - zoom) / (1 - view.zoom || 1)) * fit;
       camera.position.set(view.x + view.orbit * distance, centerY + 0.35, distance);
       camera.lookAt(view.x, centerY, 0);
     },
