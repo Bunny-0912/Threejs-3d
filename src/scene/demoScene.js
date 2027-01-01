@@ -6,6 +6,9 @@ import {
 } from '../engine/characterSystem/characterPresets.js';
 import { EXPRESSIONS, expressionAt } from '../engine/characterSystem/faceTexture.js';
 import { createHeroCharacter, HERO_ACTIONS, REST_POSE, TRAIL } from '../engine/characterSystem/heroCharacter.js';
+import {
+  createVehicle, driveVehicle, frameBox, leaveVehicle, VEHICLE_SECTIONS, VEHICLES, vehicleAngle,
+} from '../props/vehicles.js';
 import { blobGeometry, createToonLights, toonMaterial, toonMesh } from '../engine/characterSystem/toon.js';
 
 const BACKDROP = '#b9dcf2';
@@ -20,6 +23,9 @@ const BURST = 7.12; // When the box pops.
 const ACTION_LENGTH = 5; // Seconds. Every hero action loops or finishes within this.
 const ACTION_TURN = 0.75;
 const WALK_CADENCE = 1.3; // Step cycles (two steps) per second in the directional walks.
+/** How everything but the vehicle is set up. Vehicles need more room: see showVehicle(). */
+const STAGE = { distance: 8.4, near: 0.1, far: 80, fog: [14, 34], sun: [-3.2, 6.5, 5.5], shadow: [-4.5, 4.5, 5, -4, 1, 18], bias: 0.03 };
+const VEHICLE_SUN = new THREE.Vector3(-1.2, 6.5, 6).normalize(); // Lights the front and the driver's side.
 const WALK_ZOOM = 1.15; // Keeps his feet in the picture when he comes close.
 
 /**
@@ -127,7 +133,8 @@ function walkTurnAway(time) {
  * setExpression(name), which fill the Expression menu, and `actions` with
  * setAction(name), which fill the Action menu: { 'Section title': [names] }, and
  * `characters` with setCharacter(name), which fill the Character menu:
- * { 'Section title': [{ name, label }] }.
+ * { 'Section title': [{ name, label }] }. `vehicles`, in the same form, fills the Vehicle
+ * menu and needs setVehicle(name), setVehicleColor(color) and vehicleColor.
  *
  * Rule for clean exports: everything drawn must be a function of time. No
  * Math.random(), no clocks and no "+= delta" inside update().
@@ -135,16 +142,18 @@ function walkTurnAway(time) {
 export function createDemoScene() {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(BACKDROP);
-  scene.fog = new THREE.Fog(BACKDROP, 14, 34);
-  const camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 80);
+  scene.fog = new THREE.Fog(BACKDROP, ...STAGE.fog);
+  const camera = new THREE.PerspectiveCamera(FOV, 1, STAGE.near, STAGE.far);
 
   const { ambient, sun } = createToonLights();
-  sun.position.set(-3.2, 6.5, 5.5);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.radius = 2;
-  sun.shadow.normalBias = 0.03;
-  Object.assign(sun.shadow.camera, { left: -4.5, right: 4.5, top: 5, bottom: -4, near: 1, far: 18 });
+  function lightArea([left, right, top, bottom, near, far], bias) {
+    Object.assign(sun.shadow.camera, { left, right, top, bottom, near, far });
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.normalBias = bias;
+  }
 
   const floor = new THREE.Mesh(
     new THREE.CircleGeometry(60, 64),
@@ -169,13 +178,68 @@ export function createDemoScene() {
   cast(DEFAULT_CHARACTER);
   const box = createMysteryBox();
   const confetti = createConfetti();
-  scene.add(ambient, sun, floor, createClouds(), box, confetti.group);
+  const clouds = createClouds();
+  scene.add(ambient, sun, floor, clouds, box, confetti.group);
+  resetStage();
 
   const { timeline, pose, prop, view } = createStory();
   let duration = STORY_LENGTH;
   let frame = { width: 1, height: 1 };
   let chosenExpression = null;
   let chosenAction = null;
+  let vehicle = null;
+
+  /** The stage at the size that suits the characters. */
+  function resetStage() {
+    Object.assign(camera, { near: STAGE.near, far: STAGE.far });
+    camera.updateProjectionMatrix();
+    [scene.fog.near, scene.fog.far] = STAGE.fog;
+    floor.scale.setScalar(1);
+    clouds.scale.setScalar(1);
+    clouds.position.set(0, 0, 0);
+    sun.position.set(...STAGE.sun);
+    lightArea(STAGE.shadow, STAGE.bias);
+  }
+
+  /** The hero at the wheel, with the camera as far away as the vehicle and the format need. */
+  function showVehicle(time) {
+    const { yaw, elevation } = vehicleAngle(vehicle, camera.aspect);
+    const bounds = driveVehicle(vehicle, hero, time, yaw);
+    const blink = Math.max(0, 1 - Math.abs((time % ACTION_LENGTH) - 2.2) / 0.09);
+    hero.setExpression(chosenExpression ?? 'happy', { blink });
+    box.visible = false;
+    confetti.group.visible = false;
+
+    const { position, target, distance } = frameBox(bounds, { yaw, elevation, aspect: camera.aspect, fov: FOV });
+    camera.position.copy(position);
+    camera.lookAt(target);
+
+    // The world grows along with the distance, so the background looks the same behind
+    // a bicycle and a bus.
+    const size = distance / STAGE.distance;
+    const reach = Math.max(bounds.min.length(), bounds.max.length());
+    camera.near = distance * 0.02;
+    camera.far = distance * 12;
+    camera.updateProjectionMatrix();
+    scene.fog.near = distance + reach * 1.5;
+    scene.fog.far = scene.fog.near + distance * 2.5;
+    floor.scale.setScalar(Math.max(1, size));
+    clouds.scale.setScalar(size);
+    // Into the line of sight of a camera that looks down.
+    clouds.position.set(target.x, target.y - (FRAME_CENTER + 11 * Math.tan(elevation)) * size, 0);
+
+    // Shadows have to cover all of it too.
+    sun.position.copy(VEHICLE_SUN).multiplyScalar(reach * 2.5);
+    lightArea([-reach, reach, reach, -reach, reach, reach * 5], STAGE.bias * Math.max(1, reach / 4.5));
+  }
+
+  function removeVehicle() {
+    if (!vehicle) return;
+    vehicle.dispose();
+    vehicle = null;
+    leaveVehicle(hero);
+    resetStage();
+  }
 
   /** The hero alone, in the middle of the picture. */
   function showAction(videoTime) {
@@ -227,6 +291,32 @@ export function createDemoScene() {
     /** Shows one action for the whole video, or follows the story again with null. */
     setAction(name) {
       chosenAction = name;
+      removeVehicle();
+    },
+
+    vehicles: Object.fromEntries(Object.entries(VEHICLE_SECTIONS).map(([title, names]) => [
+      title, names.map((name) => ({ name, label: VEHICLES[name].label })),
+    ])),
+
+    /**
+     * Puts the character at the wheel of a vehicle, in its own color, instead of the story
+     * or action. They come back with null.
+     */
+    setVehicle(name) {
+      const next = name ? createVehicle(name) : null;
+      removeVehicle();
+      vehicle = next;
+      if (vehicle) scene.add(vehicle.object);
+    },
+
+    /** Repaints the vehicle, or gives it back its own color with null. */
+    setVehicleColor(color) {
+      vehicle?.setColor(color);
+    },
+
+    /** The color the chosen vehicle came in. */
+    get vehicleColor() {
+      return vehicle?.color ?? null;
     },
 
     setAspect(aspect) {
@@ -242,6 +332,10 @@ export function createDemoScene() {
     },
 
     update(time) {
+      if (vehicle) {
+        showVehicle(time);
+        return;
+      }
       if (chosenAction) {
         showAction(time);
         return;

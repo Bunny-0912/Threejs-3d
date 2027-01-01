@@ -76,6 +76,26 @@ const grandma = createHeroCharacter('grandma');
 
 Everyone shares the hero's body, so every action, prop and expression works for all of them. To add someone, add a preset with an `ageStage` (`kid`, `teen`, `adult`, `elderly`), a hairstyle and an outfit.
 
+### Vehicles
+
+The Vehicle menu puts the character at the wheel of one of 16 American vehicles from `src/props/vehicles.js`, and Vehicle Color repaints it. The camera, shadows and background adapt to the vehicle and the format. Choosing an action gets the character out again.
+
+- **Everyday cars**: `sedan`, `suv`, `pickup_truck`, `sports_car`, `limousine`
+- **Emergency**: `usa_police_car`, `ambulance`, `fire_truck`
+- **School, transit & delivery**: `yellow_school_bus`, `city_bus`, `taxi`, `delivery_van`, `semi_truck`
+- **Two-wheelers**: `bicycle`, `motorcycle`, `delivery_scooter`
+
+```js
+const taxi = createVehicle('taxi');
+scene.add(taxi.object);
+
+// In update(time), instead of hero.setPose():
+const bounds = driveVehicle(taxi, hero, time, yaw);
+const { position, target } = frameBox(bounds, { yaw, elevation: 0.15, aspect: camera.aspect, fov: camera.fov });
+```
+
+Vehicles are measured against a teen 1.65 units tall and enlarged to the size of the characters on stage. Call `leaveVehicle(hero)` when the ride is over.
+
 ### 2.5D characters
 
 `src/engine/characterSystem/characterBase.js` draws 2.5D characters as SVG and stands them in the 3D scene on planes that face the camera and cast real shadows.
@@ -113,6 +133,7 @@ hero.faceCamera(camera);
 - `src/engine/characterSystem/faceTexture.js`: facial expressions
 - `src/engine/characterSystem/toon.js`: cel shading, outlines and soft shapes
 - `src/engine/characterSystem/characterBase.js`: SVG characters, body presets and 3D planes
+- `src/props/vehicles.js`: vehicles, driving and camera framing
 - `src/scene/demoScene.js`: demo scene and GSAP keyframes
 - `src/export/`: WebCodecs exporter and MediaRecorder fallback
 - `src/config.js`: format presets and bitrate

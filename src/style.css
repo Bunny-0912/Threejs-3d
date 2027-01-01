@@ -192,6 +192,8 @@ input:is([type='range'], [type='checkbox'], [type='color']):focus-visible,
 #outfit-colors-field,
 #expression-field,
 #action-field,
+#vehicle-field,
+#vehicle-color-field,
 #life {
   grid-column: 1 / -1;
 }
@@ -235,6 +237,11 @@ input:is([type='range'], [type='checkbox'], [type='color']):focus-visible,
   border-radius: 8px;
   background: var(--ink);
   cursor: pointer;
+}
+
+.field input[type='color']:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .color {
@@ -394,7 +401,9 @@ input:is([type='range'], [type='checkbox'], [type='color']):focus-visible,
   #skin-color-field,
   #outfit-style-field,
   #expression-field,
-  #action-field {
+  #action-field,
+  #vehicle-field,
+  #vehicle-color-field {
     grid-column: span 2;
   }
 }

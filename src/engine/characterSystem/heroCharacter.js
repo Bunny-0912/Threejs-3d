@@ -35,6 +35,9 @@ const ANKLE_HEIGHT = 0.3;
 const TORSO_WIDTH = 0.7225;
 const TORSO_DEPTH = 0.697;
 
+/** His size for things built around him, like vehicles. `height` is the teen's, in world units. */
+export const RIG = { scale: SCALE, hipHeight: HIP_HEIGHT, height: SCALE * (HIP_HEIGHT + NECK.y + HEAD_CENTER + HEAD_RADIUS) };
+
 /** From the middle of the hand to its grip. The palm's surface is at 0.056. */
 const GRIP_DEPTH = 0.072;
 const RUN_DUTY = 0.35;
@@ -246,6 +249,7 @@ export function createHeroCharacter(character = DEFAULT_CHARACTER, { life = { ..
   root.scale.set(bodyScale * body.width, bodyScale, bodyScale);
   const hips = new THREE.Group();
   const head = createHead(body);
+  const headTop = new THREE.Box3().setFromObject(head.group).max.y;
   hips.add(head.group);
   root.add(hips);
   const arms = [-1, 1].map((side) => createArm(side, skin, body.ring && side > 0));
@@ -472,6 +476,12 @@ export function createHeroCharacter(character = DEFAULT_CHARACTER, { life = { ..
     /** Size compared with the hero, who is 1. */
     height: body.height,
 
+    /** How much wider than his height suggests he is. */
+    width: body.width,
+
+    /** From his hips to the top of his hair or hat, before RIG.scale and `height`. */
+    headTop,
+
     /** Frees everything he is made of. Remove him from the scene first. */
     dispose() {
       discard(root);
@@ -581,7 +591,7 @@ const { lerp, clamp, euclideanModulo } = THREE.MathUtils;
 const wave = (time, period) => Math.sin((time / period) * Math.PI * 2);
 
 /** Settings for one hand. `x` counts outwards from the middle of the body. */
-function hand(name, x, y, z, {
+export function hand(name, x, y, z, {
   curl, palm, swing, elbow, upright, point, thumb, drop, bar, back, atGrip,
 } = {}) {
   const settings = {
@@ -763,7 +773,7 @@ const DOOR_LEVER_TURN = -0.6; // Its angle when pressed all the way down.
 const doorHandle = (time) => easeInOut(clamp((time - 1) / 0.35, 0, 1)) * (1 - easeInOut(clamp((time - 2.4) / 0.25, 0, 1)));
 
 /** A point on the stage floor's axes, for a hand of a pose that keeps his root in place. */
-function fromHips({ lean = 0, twist = 0, sway = 0, crouch = 0, hipsBack = 0, hipsX = 0 }, x, y, z) {
+export function fromHips({ lean = 0, twist = 0, sway = 0, crouch = 0, hipsBack = 0, hipsX = 0 }, x, y, z) {
   const turned = new THREE.Quaternion().setFromEuler(new THREE.Euler(lean, twist, sway)).invert();
   return vec(x - hipsX, y - (HIP_HEIGHT - crouch), z + hipsBack).applyQuaternion(turned);
 }
