@@ -29,7 +29,7 @@ const ACTION_VIEWS = {
   aerial_clash: { y: 2.35, zoom: 1.25 },
   slam_fall: { y: 2.4, zoom: 1.3 },
   open_door: { x: 0.5, zoom: 1.05 },
-  sleep: { y: 1.1, above: 1.5 },
+  sleep: { x: -0.15, y: 1.1, zoom: 1.1, above: 1.5 },
 };
 
 /** The Action menu's sections. Hero actions not listed here come first, as "Basics". */

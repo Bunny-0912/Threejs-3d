@@ -606,7 +606,7 @@ const STEERING_WHEEL = { radius: 0.22, tilt: 0.35 };
 const steering = (time) => 0.55 * wave(time, 2.5);
 
 /** The door in front of him. Its hinge is on his left and it opens away from him. */
-const DOOR = { x: 0.72, z: 0.82, handleY: 1.2, handleX: 0.94, handleZ: 0.1 };
+const DOOR = { x: 0.72, z: 0.9, handleY: 1.2, handleX: 0.94, handleZ: 0.1 };
 const DOOR_PUSHED = 0.45; // How far his arm takes it. It swings on by itself.
 const doorPushed = (time) => DOOR_PUSHED * easeInOut(clamp((time - 1.5) / 1.2, 0, 1));
 const doorAngle = (time) => doorPushed(time) + 0.8 * easeInOut(clamp((time - 2.6) / 1, 0, 1));
@@ -873,15 +873,15 @@ export const HERO_ACTIONS = {
         ...FIGHT, ...over, lean: -0.12, twist: 0.1, headTurn: -0.1, ...legAt('right', 1.1, 0.3, { ...over, x: -0.14 }), ...balance,
       };
       const high = {
-        ...FIGHT, ...over, lean: -0.42, twist: 0.35, headTurn: -0.35, headNod: 0.1,
-        ...legAt('right', 1.95, 0.58, { ...over, x: 0.24 }), ...balance,
+        ...FIGHT, ...over, lean: -0.5, twist: 0.35, headTurn: -0.35, headNod: 0.1,
+        ...legAt('right', 2.35, 0.58, { ...over, x: 0.24 }), ...balance,
       };
       return sequence(euclideanModulo(time, 2.5), [
         [0.1, FIGHT],
         [0.4, { ...FIGHT, ...over, crouch: 0.13 }],
         [0.65, chamber],
         [0.8, high, easeOut],
-        [0.98, { ...high, ...legAt('right', 1.9, 0.58, { ...over, x: 0.28 }) }],
+        [0.98, { ...high, ...legAt('right', 2.3, 0.58, { ...over, x: 0.28 }) }],
         [1.25, chamber],
         [1.6, FIGHT],
         [2.5, FIGHT],
@@ -1088,15 +1088,15 @@ export const HERO_ACTIONS = {
   open_door: {
     once: true,
     expression: 'happy',
-    turn: 1.1,
+    turn: 1.35,
     props: ['door'],
     pose: (time) => {
-      const reach = { crouch: 0.02, lean: 0.06 };
+      const reach = { crouch: 0.02, lean: 0.14 };
       const body = sequence(time, [
         [0.2, STANDING],
         [0.9, reach],
         [1.5, reach],
-        [2.7, { crouch: 0.06, lean: 0.2, hipsBack: -0.25, headNod: -0.05 }],
+        [2.7, { crouch: 0.08, lean: 0.24, hipsBack: -0.29, headNod: -0.05 }],
         [3.5, { crouch: 0.02, lean: 0.02, hipsBack: -0.17 }],
       ]);
       const holding = easeInOut(clamp((time - 0.2) / 0.7, 0, 1)) * (1 - easeInOut(clamp((time - 2.6) / 0.7, 0, 1)));
@@ -1125,7 +1125,7 @@ export const HERO_ACTIONS = {
       const tap = Math.max(0, wave(t, 0.5)) ** 3 * (t < 1.5 ? 1 : 0);
       const scroll = t < 1.5 ? 0 : Math.sin(((t - 1.5) / 1) * Math.PI * 2) * 0.03;
       return breathe({
-        ...STANDING, headNod: 0.2, headTurn: -0.05,
+        ...STANDING, headNod: 0.34, headTurn: -0.05,
         ...hand('right', 0.16, 0.42, 0.4, { curl: 0.6, swing: 0, elbow: 0.8, upright: 1 }),
         ...hand('left', 0.2, 0.45 + scroll, 0.3 + 0.03 * tap, { curl: 1, point: 1, swing: 0, elbow: 1.5 }),
       }, time, 0.5);
@@ -1173,20 +1173,20 @@ export const HERO_ACTIONS = {
       const push = Math.max(0, wave(time, 2.5)) ** 2;
       return breathe({
         ...STANDING, lean: 0.03 * push, headTilt: -0.07, headNod: 0.05 * push,
-        ...hand('right', 0.36, 0.56 + 0.03 * push, 0.46 + 0.08 * push, { curl: 1, thumb: 1, swing: 0, elbow: 0.8, upright: 1 }),
+        ...hand('right', 0.42, 0.52 + 0.03 * push, 0.57 + 0.06 * push, { curl: 1, thumb: 1, swing: 0, elbow: 0.6, drop: 0.3, upright: 1 }),
       }, time);
     },
   },
   sleep: {
-    expression: 'bored', // With his eyes shut, it looks peaceful.
+    expression: 'proud', // Eyes shut and a small smile.
     turn: 1.2,
     props: ['bed'],
     pose: (time) => {
       const breath = wave(time, 5);
       return {
         ...STANDING, ...SLEEP, altitude: BED_TOP * SCALE, asleep: 1,
-        headNod: 0.16 + 0.015 * breath, headTurn: -0.6, lean: 0.015 * breath,
-        ...bothHands(0.1, 0.3, 0.42 + 0.015 * breath, { curl: 0.25, swing: 0, elbow: 1 }),
+        headNod: 0.16 + 0.015 * breath, headTurn: -1.05, lean: 0.015 * breath,
+        ...bothHands(0.45, 0.1, 0.12 + 0.01 * breath, { curl: 0.3, swing: 0 }),
       };
     },
   },
