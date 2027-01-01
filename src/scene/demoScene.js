@@ -28,7 +28,8 @@ const ACTION_VIEWS = {
   superman_fly: { y: 2.1, zoom: 1.1 },
   aerial_clash: { y: 2.35, zoom: 1.25 },
   slam_fall: { y: 2.4, zoom: 1.3 },
-  open_door: { x: 0.5, zoom: 1.05 },
+  drive_car: { zoom: 1.06 },
+  open_door: { x: 0.75, zoom: 1.15 },
   sleep: { x: -0.15, y: 1.1, zoom: 1.1, above: 1.5 },
 };
 
@@ -55,7 +56,8 @@ const BLINKS = [0.9, 2.2, 4.75, 9.3];
 /**
  * Walks towards and away from the camera, for the Action menu and for stories. `length`
  * is in seconds, and `track` is how much of his movement the camera follows. `move`
- * gives his position `z`, his `speed` and his `turn` (0 faces the camera).
+ * gives his position `z` (and `x`), his `speed` and his `turn` (0 faces the camera). The
+ * speed never changes along the way, so neither does the rhythm of his legs.
  */
 export const DIRECTIONAL_WALKS = {
   walk_toward_camera: { length: 5, track: 0, move: (time) => walkStraight(time, -4, 1.5, 5) },
@@ -71,48 +73,47 @@ export const DIRECTIONAL_WALKS = {
 export function poseDirectionalWalk(hero, name, time, settings = {}) {
   const { length, move } = DIRECTIONAL_WALKS[name];
   const t = THREE.MathUtils.clamp(time, 0, length);
-  const { z, speed, turn, headTurn = 0 } = move(t);
+  const { x = 0, z, speed, turn, headTurn = 0 } = move(t);
   // Each cycle covers two strides, so this stride keeps the planted foot in place.
   const stride = speed / (2 * WALK_CADENCE);
   const swing = 0.5 + 0.5 * Math.min(1, speed);
   hero.setPose({
     walk: 1, forward: 1, step: t * WALK_CADENCE, stride, turn, headTurn,
-    crouch: 0.03, leftSwing: swing, rightSwing: swing, ...settings,
+    crouch: 0.03, leftSwing: swing, rightSwing: swing, ...settings, x: x + (settings.x ?? 0),
   });
   hero.object.position.z = z; // The pose only places him along x.
   return z;
 }
 
 function walkStraight(time, from, to, length) {
+  const velocity = (to - from) / length;
   return {
-    z: THREE.MathUtils.lerp(from, to, time / length),
-    speed: Math.abs(to - from) / length,
+    z: from + velocity * time,
+    speed: Math.abs(velocity),
     turn: to > from ? 0 : Math.PI,
   };
 }
 
-/** Walks up to the camera, turns around stepping on the spot, and walks off. */
+/** Walks up to the camera, around a tight half circle and off again, without slowing down. */
 function walkTurnAway(time) {
   const [start, near, far] = [-3, 1, -4];
   const length = 10;
-  const pivot = 1.2; // Seconds spent turning.
-  const ramp = 0.6; // Seconds to slow down before the turn, and to speed up after it.
-  // Each ramp covers half the distance of a full-speed walk.
-  const speed = (near - start + near - far) / (length - pivot - ramp);
-  const stop = (near - start) / speed + ramp / 2;
-  const go = stop + pivot;
+  const radius = 0.4; // Of the half circle.
+  const speed = (near - start + Math.PI * radius + near - far) / length;
+  const turnAt = (near - start) / speed;
+  const turnLength = (Math.PI * radius) / speed;
 
-  // Time left until he stops, or passed since he set off again.
-  const walking = time < stop ? stop - time : Math.max(0, time - go);
-  const u = Math.min(1, walking / ramp);
-  // The integral of the eased speed below.
-  const distance = speed * (ramp * (u ** 3 - u ** 4 / 2) + Math.max(0, walking - ramp));
-  const turned = THREE.MathUtils.clamp((time - stop) / pivot, 0, 1);
+  const turned = THREE.MathUtils.clamp((time - turnAt) / turnLength, 0, 1);
+  const turn = Math.PI * turned;
+  const straight = time < turnAt
+    ? start + speed * time
+    : near - speed * Math.max(0, time - turnAt - turnLength);
   return {
-    z: near - distance,
-    speed: speed * THREE.MathUtils.smoothstep(u, 0, 1),
-    turn: Math.PI * THREE.MathUtils.smoothstep(turned, 0, 1),
-    headTurn: 0.35 * Math.sin(turned * Math.PI) ** 2, // The head leads the turn.
+    x: -radius * Math.cos(turn),
+    z: straight + radius * Math.sin(turn),
+    speed,
+    turn,
+    headTurn: 0.35 * Math.sin(turn) ** 2, // The head leads the turn.
   };
 }
 

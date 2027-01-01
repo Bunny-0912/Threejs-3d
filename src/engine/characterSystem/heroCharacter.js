@@ -93,6 +93,10 @@ export const REST_POSE = {
   // palm facing down with the thumb inwards, as on handlebars.
   leftSwing: 1, leftElbow: 1, leftUpright: 0, leftPoint: 0, leftThumb: 0, leftDrop: 0, leftBar: 0,
   rightSwing: 1, rightElbow: 1, rightUpright: 0, rightPoint: 0, rightThumb: 0, rightDrop: 0, rightBar: 0,
+  // Also for each arm: 1 turns the thumb of a raised hand back towards the chest, with the
+  // palm inwards, as in a boxer's guard. AtGrip 1 makes the hand's position that of its
+  // grip instead of its wrist, to put it exactly on a handle.
+  leftBack: 0, leftAtGrip: 0, rightBack: 0, rightAtGrip: 0,
 };
 
 /**
@@ -241,10 +245,12 @@ export function createHeroCharacter() {
   root.userData.life = life;
   let facing = 0; // Which way the head points, before it follows a glance.
   let asleep = 0;
+  let gaze = null; // Where an action keeps his eyes, instead of glancing around.
 
   const shoulder = vec();
   const hand = vec();
   const pole = vec();
+  const backwards = vec();
   const hanging = vec();
   const posture = new THREE.Quaternion();
 
@@ -272,7 +278,7 @@ export function createHeroCharacter() {
     torso.scale.set(1 + breath * 0.01, 1 + breath * 0.014, 1 + breath * 0.03);
 
     facing = pose.turn + pose.twist + pose.headTurn;
-    const glance = life.headTurning && !asleep ? glanceAt(life.time, 0.6, facing) : { x: 0, y: 0 };
+    const glance = life.headTurning && !asleep && !gaze ? glanceAt(life.time, 0.6, facing) : { x: 0, y: 0 };
     facing += life.headYaw;
     pose.headTurn = clamp(pose.headTurn + life.headYaw + glance.x * 0.16, -1.2, 1.2);
     pose.headNod -= life.headPitch + glance.y * 0.09;
@@ -331,7 +337,14 @@ export function createHeroCharacter() {
       // Second part: swinging forwards through the air.
       const planted = cycle < duty;
       const half = planted ? cycle / duty : (cycle - duty) / (1 - duty);
-      const reach = planted ? 1 - 2 * half : -Math.cos(half * Math.PI);
+      // A walking foot takes off and lands at the speed of the floor, so the leg never
+      // stops between steps.
+      const swingReach = lerp(
+        -1 - 2 * half + 12 * half ** 2 - 8 * half ** 3,
+        -Math.cos(half * Math.PI),
+        run,
+      );
+      const reach = planted ? 1 - 2 * half : swingReach;
       // The stage isn't scaled, so neither is the distance a planted foot slides back.
       const travel = walk * (pose.stride / 2 / SCALE) * reach;
       const lift = planted ? 0 : walk * Math.sin(half * Math.PI) * (0.15 + 0.23 * run);
@@ -347,6 +360,8 @@ export function createHeroCharacter() {
       );
     });
 
+    // A little upwards, so a hand held straight out still has its thumb on top.
+    backwards.set(0, 0.35, -1).transformDirection(hips.matrix);
     arms.forEach((arm) => {
       const name = arm.side > 0 ? 'left' : 'right';
       const swing = walk * 0.24 * Math.cos(phase) * -arm.side * pose[`${name}Swing`];
@@ -371,6 +386,9 @@ export function createHeroCharacter() {
         point: pose[`${name}Point`],
         thumbOut: pose[`${name}Thumb`],
         bar: pose[`${name}Bar`],
+        back: pose[`${name}Back`],
+        backwards,
+        atGrip: pose[`${name}AtGrip`],
       });
     });
     placeBetween(bothHandsGrip, rightHandGrip, leftHandGrip);
@@ -401,7 +419,7 @@ export function createHeroCharacter() {
      * Pose him first: his eyes find the camera from there.
      */
     setExpression(expression, options = {}) {
-      const glance = life.lookAround && !asleep ? glanceAt(life.time, 0.22, facing) : { x: 0, y: 0 };
+      const glance = gaze ?? (life.lookAround && !asleep ? glanceAt(life.time, 0.22, facing) : { x: 0, y: 0 });
       face.setExpression(expression, {
         ...options,
         blink: Math.max(asleep, (life.autoBlink ? blinkAt(life.time) : options.blink) ?? 0),
@@ -420,6 +438,7 @@ export function createHeroCharacter() {
      * may hold his poses at the times in TRAIL before this one, for the drawstrings.
      */
     setPose(settings, trail) {
+      gaze = null;
       applyPose(settings, trail);
       props?.show(null);
     },
@@ -444,6 +463,7 @@ export function createHeroCharacter() {
         });
         life.breathing = breathing;
       }
+      gaze = HERO_ACTIONS[name]?.gaze ?? null;
       applyPose(poseAt(time), TRAIL.map((ago) => poseAt(time - ago)));
       props?.show(showProps ? name : null, time);
     },
@@ -456,11 +476,13 @@ const { lerp, clamp, euclideanModulo } = THREE.MathUtils;
 const wave = (time, period) => Math.sin((time / period) * Math.PI * 2);
 
 /** Settings for one hand. `x` counts outwards from the middle of the body. */
-function hand(name, x, y, z, { curl, palm, swing, elbow, upright, point, thumb, drop, bar } = {}) {
+function hand(name, x, y, z, {
+  curl, palm, swing, elbow, upright, point, thumb, drop, bar, back, atGrip,
+} = {}) {
   const settings = {
     X: name === 'left' ? x : -x, Y: y, Z: z,
     Curl: curl, Palm: palm, Swing: swing, Elbow: elbow, Upright: upright, Point: point,
-    Thumb: thumb, Drop: drop, Bar: bar,
+    Thumb: thumb, Drop: drop, Bar: bar, Back: back, AtGrip: atGrip,
   };
   return Object.fromEntries(
     Object.entries(settings).filter(([, value]) => value !== undefined).map(([key, value]) => [name + key, value]),
@@ -523,16 +545,34 @@ const GRAB = 1.1;
 
 /* Fighting: feet planted, left foot and fist leading, right side turned away. */
 
-const FIST = { curl: 1, swing: 0, elbow: 1, drop: 1 };
+const FIST = { curl: 1, swing: 0, elbow: 1, drop: 1, back: 1 };
 const PUNCH = { curl: 1, swing: 0, elbow: 0.5, bar: 1 };
 const FIGHT = {
   stance: 0.2, leftFootZ: 0.2, rightFootZ: -0.2,
   crouch: 0.1, lean: 0.12, twist: -0.35, headTurn: 0.35, headNod: 0.05,
-  ...hand('left', 0.2, 0.74, 0.44, FIST), ...hand('right', 0.22, 0.72, 0.36, FIST),
+  ...hand('left', 0.2, 0.74, 0.44, FIST), ...hand('right', 0.22, 0.67, 0.38, FIST),
 };
-// A punch turns the shoulder behind it forwards, while his eyes stay on the target.
-const JAB = { twist: -0.55, headTurn: 0.55, lean: 0.2, hipsBack: -0.03, ...hand('left', 0.46, 0.7, 0.63, PUNCH) };
-const CROSS = { twist: 0.4, headTurn: -0.4, lean: 0.24, hipsBack: -0.06, ...hand('right', 0.32, 0.68, 0.67, PUNCH) };
+/**
+ * A punch turns the shoulder behind it forwards by `twist`, while his eyes stay on the
+ * target. The arm goes straight out in front of him, as far as it reaches.
+ */
+function punchWith(name, twist, settings) {
+  const side = name === 'left' ? 1 : -1;
+  // From the shoulder, turned back into the twisted body's directions.
+  const [across, ahead] = [-side * 0.1, 0.7];
+  return {
+    twist, headTurn: -twist, ...settings,
+    ...hand(
+      name,
+      SHOULDER.x + side * (across * Math.cos(twist) - ahead * Math.sin(twist)),
+      0.76,
+      across * Math.sin(twist) + ahead * Math.cos(twist),
+      PUNCH,
+    ),
+  };
+}
+const JAB = punchWith('left', -0.75, { lean: 0.2, hipsBack: -0.05 });
+const CROSS = punchWith('right', 0.7, { lean: 0.22, hipsBack: -0.1 });
 
 /**
  * Settings for a leg in the air, straight from hip to sole. `angle` is 0 hanging down,
@@ -548,6 +588,9 @@ function legAt(name, angle, length, { x = 0, crouch = 0, hipsBack = 0 } = {}) {
     [`${name}FootRoll`]: -angle,
   };
 }
+
+/** How high the kick goes: 85 degrees, just short of level. */
+const KICK_ANGLE = THREE.MathUtils.degToRad(85);
 
 /** Steps a foot across the floor, [from, to, x, z]: it lifts, moves and is set down again. */
 function stepping(pose, name, time, steps) {
@@ -602,26 +645,22 @@ const PEDALS = { y: 0.25, z: 0.1, radius: 0.1, x: 0.19, perSecond: 1.2 };
 const BIKE_HIPS = -0.28;
 const MOTORCYCLE_HIPS = -0.3;
 const CAR_HIPS = -0.31;
-const STEERING_WHEEL = { radius: 0.22, tilt: 0.35 };
+const STEERING_WHEEL = { y: 0.99, z: 0.31, radius: 0.22, tilt: 0.35 };
 const steering = (time) => 0.55 * wave(time, 2.5);
 
 /** The door in front of him. Its hinge is on his left and it opens away from him. */
-const DOOR = { x: 0.72, z: 0.9, handleY: 1.2, handleX: 0.94, handleZ: 0.1 };
-const DOOR_PUSHED = 0.45; // How far his arm takes it. It swings on by itself.
+const DOOR = { x: 0.72, z: 1.35, handleY: 1.2, handleX: 0.94, handleZ: 0.19, holdAt: 0.1 };
+const DOOR_PUSHED = 0.25; // How far his arm takes it. It swings on by itself.
 const doorPushed = (time) => DOOR_PUSHED * easeInOut(clamp((time - 1.5) / 1.2, 0, 1));
 const doorAngle = (time) => doorPushed(time) + 0.8 * easeInOut(clamp((time - 2.6) / 1, 0, 1));
+const DOOR_LEVER_TURN = -0.6; // Its angle when pressed all the way down.
 /** 0 to 1: how far the handle is pressed down. */
 const doorHandle = (time) => easeInOut(clamp((time - 1) / 0.35, 0, 1)) * (1 - easeInOut(clamp((time - 2.4) / 0.25, 0, 1)));
 
-/** A point on the stage floor's axes, for a hand of a pose that only leans and squats. */
-function fromHips({ lean, crouch, hipsBack, hipsX }, x, y, z) {
-  const up = y - (HIP_HEIGHT - crouch);
-  const forwards = z + hipsBack;
-  return {
-    X: x - hipsX,
-    Y: up * Math.cos(lean) + forwards * Math.sin(lean),
-    Z: -up * Math.sin(lean) + forwards * Math.cos(lean),
-  };
+/** A point on the stage floor's axes, for a hand of a pose that keeps his root in place. */
+function fromHips({ lean = 0, twist = 0, sway = 0, crouch = 0, hipsBack = 0, hipsX = 0 }, x, y, z) {
+  const turned = new THREE.Quaternion().setFromEuler(new THREE.Euler(lean, twist, sway)).invert();
+  return vec(x - hipsX, y - (HIP_HEIGHT - crouch), z + hipsBack).applyQuaternion(turned);
 }
 
 const SLEEP = { pitch: -1.4, slide: 1.45 };
@@ -643,7 +682,8 @@ const carryBag = (side) => (time) => {
  * Every action: `pose` gives the settings at a time in seconds, and `expression` suits
  * it. Looping ones repeat after a length that fits evenly into 5 seconds; the others
  * (`once`) finish within 5 and hold. `speed` is the distance walked per second, and `turn`
- * the way to face that shows it best.
+ * the way to face that shows it best. `gaze` keeps the eyes still, { x, y } like lookX and
+ * lookY, added to where the expression looks by itself.
  */
 export const HERO_ACTIONS = {
   idle: {
@@ -856,7 +896,7 @@ export const HERO_ACTIONS = {
       [0.12, { ...FIGHT, twist: -0.25, headTurn: 0.25, ...hand('left', 0.24, 0.68, 0.36, FIST) }],
       [0.23, { ...FIGHT, ...JAB }, easeOut],
       [0.3, { ...FIGHT, ...JAB }],
-      [0.48, { ...FIGHT, twist: -0.5, headTurn: 0.5, ...hand('right', 0.26, 0.66, 0.26, FIST) }],
+      [0.48, { ...FIGHT, twist: -0.5, headTurn: 0.5, ...hand('right', 0.26, 0.62, 0.26, FIST) }],
       [0.61, { ...FIGHT, ...CROSS }, easeOut],
       [0.72, { ...FIGHT, ...CROSS }],
       [1.02, FIGHT],
@@ -868,30 +908,31 @@ export const HERO_ACTIONS = {
     pose: (time) => {
       // His weight goes over the left foot first.
       const over = { crouch: 0.06, hipsBack: -0.12, hipsX: 0.08 };
-      const balance = { ...hand('left', 0.3, 0.72, 0.4, FIST), ...hand('right', 0.48, 0.34, -0.06, { ...FIST, drop: 0 }) };
+      const guard = { ...hand('left', 0.24, 0.66, 0.44, FIST), ...hand('right', 0.3, 0.59, 0.32, FIST) };
       const chamber = {
-        ...FIGHT, ...over, lean: -0.12, twist: 0.1, headTurn: -0.1, ...legAt('right', 1.1, 0.3, { ...over, x: -0.14 }), ...balance,
+        ...FIGHT, ...over, lean: -0.1, twist: 0.05, headTurn: -0.05, ...legAt('right', 1.15, 0.3, { ...over, x: 0.04 }), ...guard,
       };
       const high = {
-        ...FIGHT, ...over, lean: -0.5, twist: 0.35, headTurn: -0.35, headNod: 0.1,
-        ...legAt('right', 2.35, 0.58, { ...over, x: 0.24 }), ...balance,
+        ...FIGHT, ...over, lean: -0.34, twist: 0.35, headTurn: -0.35, headNod: 0.1,
+        ...legAt('right', KICK_ANGLE, 0.6, { ...over, x: 0.16 }), ...guard,
       };
-      return sequence(euclideanModulo(time, 2.5), [
-        [0.1, FIGHT],
-        [0.4, { ...FIGHT, ...over, crouch: 0.13 }],
-        [0.65, chamber],
-        [0.8, high, easeOut],
-        [0.98, { ...high, ...legAt('right', 2.3, 0.58, { ...over, x: 0.28 }) }],
-        [1.25, chamber],
-        [1.6, FIGHT],
-        [2.5, FIGHT],
+      return sequence(euclideanModulo(time, 1.25), [
+        [0.08, FIGHT],
+        [0.2, { ...FIGHT, ...over, crouch: 0.12 }, easeOut],
+        [0.32, chamber, easeOut],
+        // Out in a tenth of a second, and back almost as fast.
+        [0.42, high, easeOut],
+        [0.5, high],
+        [0.62, chamber, easeOut],
+        [0.82, FIGHT],
+        [1.25, FIGHT],
       ]);
     },
   },
   block: {
     expression: 'determined',
     pose: (time) => {
-      const forearms = (z) => bothHands(0.17, 0.88, z, FIST);
+      const forearms = (z) => bothHands(0.17, 0.85, z, FIST);
       const up = { ...FIGHT, twist: -0.1, headTurn: 0.1, crouch: 0.16, lean: 0.1, headNod: 0.12, ...forearms(0.5) };
       const hit = { ...up, crouch: 0.19, lean: 0.02, hipsBack: 0.05, shrug: 0.4, ...forearms(0.47) };
       return sequence(euclideanModulo(time, 2.5), [
@@ -1067,20 +1108,29 @@ export const HERO_ACTIONS = {
     props: ['car'],
     pose: (time) => {
       const angle = steering(time);
-      const rim = (name, sign) => hand(
-        name,
-        STEERING_WHEEL.radius * Math.cos(angle),
-        0.36 + sign * STEERING_WHEEL.radius * Math.sin(angle) * Math.cos(STEERING_WHEEL.tilt),
-        0.42 + sign * STEERING_WHEEL.radius * Math.sin(angle) * Math.sin(STEERING_WHEEL.tilt),
-        { curl: 0.95, swing: 0, elbow: 1, upright: 1 },
-      );
-      return {
+      const body = {
         ...STANDING,
         crouch: 0.29 + 0.005 * wave(time, 0.3125), hipsBack: -CAR_HIPS, lean: -0.05, kneesUp: 0.5,
         sway: 0.06 * angle, headTurn: -0.25 * angle, headTilt: 0.05 * angle,
         leftFootY: 0.18, leftFootZ: 0.18, rightFootY: 0.18, rightFootZ: 0.18,
-        ...rim('left', 1), ...rim('right', -1),
       };
+      // Hands at 9 and 3 o'clock, closed around the rim and turning with it.
+      const { radius, tilt } = STEERING_WHEEL;
+      const rim = (name, side) => {
+        const up = side * radius * Math.sin(angle);
+        const { x, y, z } = fromHips(
+          body,
+          side * radius * Math.cos(angle),
+          STEERING_WHEEL.y + up * Math.cos(tilt),
+          STEERING_WHEEL.z + up * Math.sin(tilt),
+        );
+        // Rolls the thumb along the rim.
+        const roll = side * Math.tan(angle);
+        return hand(name, side * x, y, z, {
+          curl: 0.95, swing: 0, elbow: 1, drop: 0.5, upright: 1, bar: roll / (1 + roll), atGrip: 1,
+        });
+      };
+      return { ...body, ...rim('left', 1), ...rim('right', -1) };
     },
   },
 
@@ -1091,29 +1141,33 @@ export const HERO_ACTIONS = {
     turn: 1.35,
     props: ['door'],
     pose: (time) => {
-      const reach = { crouch: 0.02, lean: 0.14 };
+      // He stays well back, and leans in with his right shoulder to reach the handle.
+      const reach = { crouch: 0.05, lean: 0.26, twist: 0.4, headTurn: -0.35, headNod: -0.05, hipsBack: -0.2 };
       const body = sequence(time, [
         [0.2, STANDING],
         [0.9, reach],
         [1.5, reach],
-        [2.7, { crouch: 0.08, lean: 0.24, hipsBack: -0.29, headNod: -0.05 }],
-        [3.5, { crouch: 0.02, lean: 0.02, hipsBack: -0.17 }],
+        [2.7, { ...reach, hipsBack: -0.44 }],
+        [3.5, { crouch: 0.02, lean: 0.02, hipsBack: -0.36 }],
       ]);
-      const holding = easeInOut(clamp((time - 0.2) / 0.7, 0, 1)) * (1 - easeInOut(clamp((time - 2.6) / 0.7, 0, 1)));
+      const reaching = clamp((time - 0.2) / 0.7, 0, 1);
+      const holding = easeInOut(reaching) * (1 - easeInOut(clamp((time - 2.6) / 0.7, 0, 1)));
       const angle = doorPushed(time);
-      const pressed = doorHandle(time);
-      // Just short of the handle: the fingers reach the rest of the way.
-      const { X, Y, Z } = fromHips(
+      // The middle of the lever, as far as it is pressed down and the door is open.
+      const press = DOOR_LEVER_TURN * doorHandle(time);
+      const along = DOOR.holdAt * Math.cos(press) - DOOR.handleX;
+      const { x, y, z } = fromHips(
         body,
-        DOOR.x - DOOR.handleX * Math.cos(angle) - DOOR.handleZ * Math.sin(angle) + 0.08,
-        DOOR.handleY + 0.06 - 0.05 * pressed,
-        DOOR.z + DOOR.handleX * Math.sin(angle) - DOOR.handleZ * Math.cos(angle) - 0.18,
+        DOOR.x + along * Math.cos(angle) - DOOR.handleZ * Math.sin(angle),
+        // Comes down onto it from above.
+        DOOR.handleY + DOOR.holdAt * Math.sin(press) + 0.16 * Math.sin(reaching * Math.PI),
+        DOOR.z - along * Math.sin(angle) - DOOR.handleZ * Math.cos(angle),
       );
-      const grip = hand('right', -X, Y, Z, { curl: 0.9, swing: 0, elbow: 0.8, bar: 1 - 0.35 * pressed });
+      const grip = hand('right', -x, y, z, { curl: 0.9, swing: 0, elbow: 0.8, bar: 1, atGrip: 1 });
       const pose = { ...body };
       for (const [key, value] of Object.entries(grip)) pose[key] = lerp(body[key], value, holding);
-      pose.rightCurl = lerp(body.rightCurl, 0.15 + 0.75 * clamp((time - 0.75) / 0.2, 0, 1), holding);
-      return stepping(pose, 'left', time, [[1.7, 2.15, 0, 0.34]]);
+      pose.rightCurl = lerp(body.rightCurl, 0.15 + 0.75 * clamp((time - 0.6) / 0.25, 0, 1), holding);
+      return stepping(stepping(pose, 'left', time, [[0.25, 0.7, 0, 0.3]]), 'right', time, [[1.6, 2.1, 0, 0.42]]);
     },
   },
   use_phone: {
@@ -1136,9 +1190,13 @@ export const HERO_ACTIONS = {
     props: ['phone'],
     pose: (time) => {
       const chat = Math.max(0, wave(time, 5));
+      const headTilt = 0.08 + 0.03 * wave(time, 2.5);
       return breathe({
-        ...STANDING, headTilt: 0.08 + 0.03 * wave(time, 2.5), headNod: 0.03 * wave(time, 1.25), sway: 0.02 * wave(time, 5),
-        ...hand('right', 0.52, 0.95, 0.08, { curl: 0.65, swing: 0, elbow: 1 }),
+        ...STANDING, headTilt, headNod: 0.03 * wave(time, 1.25), sway: 0.02 * wave(time, 5),
+        // The phone is at his ear, and stays there as the head tilts.
+        ...hand('right', 0.645 + HEAD_RADIUS * Math.sin(headTilt), 1.27, 0.02, {
+          curl: 0.2, swing: 0, elbow: 1, drop: 0.5, back: 1, atGrip: 1,
+        }),
         // The other hand talks along.
         ...hand('left', 0.43, lerp(0.02, 0.36 + 0.04 * wave(time, 0.625), chat), lerp(0.1, 0.36, chat), {
           curl: lerp(0.35, 0.15, chat), palm: -0.8 * chat, swing: 0,
@@ -1148,11 +1206,12 @@ export const HERO_ACTIONS = {
   },
   think_pose: {
     expression: 'suspicious',
+    gaze: { x: 0.1, y: 0.45 }, // Up and to the side, away from the hand at his chin.
     pose: (time) => {
       const tap = Math.max(0, wave(time, 0.625)) * (euclideanModulo(time, 5) < 2.5 ? 1 : 0);
       return breathe({
         ...STANDING, headTilt: 0.1 + 0.03 * wave(time, 5), headTurn: 0.1 * wave(time, 5), headNod: -0.04, sway: -0.03,
-        ...hand('right', 0.14, 0.64, 0.28, { curl: 0.85, point: 0.5 + 0.3 * tap, swing: 0, elbow: 0.8 }),
+        ...hand('right', 0.14, 0.615, 0.3, { curl: 0.85, point: 0.5 + 0.3 * tap, swing: 0, elbow: 0.8, drop: 0.5, back: 1 }),
         ...hand('left', 0.05, 0.3, 0.44, { curl: 0.5, swing: 0, elbow: 1 }),
       }, time, 0.6);
     },
@@ -1240,6 +1299,7 @@ function placeBetween(target, rightGrip, leftGrip) {
 
 const SEAT_HEIGHT = 0.42;
 const DESK_HEIGHT = 0.83;
+const PHONE_TILT = 0.3; // Its top towards the back of his head, in radians.
 const PEN_NIB = 0.16;
 const PEN_AXIS = vec(-0.3, 0.8, -0.4).normalize();
 
@@ -1437,26 +1497,26 @@ function createActionProps({ root, rightHandGrip, leftHandGrip, bothHandsGrip, p
   const headlight = motorcycleMiddle.clone().add(vec(0, -0.08, 0.17)).toArray();
   blob(motorcycle, [0.1, 0.1, 0.09], headlight, toonMaterial('#FFF1B8'), 0);
 
-  poseFor('drive_car');
   const car = group(root);
   const carPaint = toonMaterial('#4D96FF');
-  const carWheels = [-0.9, 0.84].flatMap((z) => [-1, 1].map((side) => wheel(car, 0.21, 0.07, side * 0.6, z)));
-  block(car, [1, 0.05, 1.5], [0, 0.145, -0.1], dark);
-  block(car, [1.08, 0.36, 0.62], [0, 0.37, 0.88], carPaint);
-  block(car, [1.08, 0.38, 0.34], [0, 0.38, -0.96], carPaint);
+  const carWheels = [-0.9, 0.84].flatMap((z) => [-1, 1].map((side) => wheel(car, 0.21, 0.07, side * 0.69, z)));
+  block(car, [1.18, 0.05, 1.5], [0, 0.145, -0.1], dark);
+  block(car, [1.26, 0.36, 0.62], [0, 0.37, 0.88], carPaint);
+  block(car, [1.26, 0.38, 0.34], [0, 0.38, -0.96], carPaint);
   for (const side of [-1, 1]) {
-    block(car, [0.08, 0.38, 1.5], [side * 0.5, 0.36, -0.12], carPaint);
-    blob(car, [0.09, 0.09, 0.05], [side * 0.36, 0.42, 1.18], toonMaterial('#FFF1B8'), 0);
+    block(car, [0.08, 0.38, 1.5], [side * 0.59, 0.36, -0.12], carPaint);
+    blob(car, [0.09, 0.09, 0.05], [side * 0.44, 0.42, 1.18], toonMaterial('#FFF1B8'), 0);
   }
-  block(car, [1, 0.1, 0.14], [0, 0.59, 0.54], dark);
-  block(car, [1.1, 0.08, 0.08], [0, 0.22, 1.2], metal);
+  block(car, [1.18, 0.1, 0.14], [0, 0.59, 0.54], dark);
+  block(car, [1.28, 0.08, 0.08], [0, 0.22, 1.2], metal);
   block(car, [0.6, 0.16, 0.5], [0, 0.3, CAR_HIPS + 0.02], wood);
   block(car, [0.6, 0.6, 0.1], [0, 0.66, CAR_HIPS - 0.38], wood);
-  // The rim runs through both hands, and turns with them.
+  // His hands hold the rim on both sides and turn with it.
   const steeringColumn = new THREE.Group();
+  steeringColumn.position.set(0, STEERING_WHEEL.y, STEERING_WHEEL.z);
   steeringColumn.rotation.x = STEERING_WHEEL.tilt;
   const steeringRim = new THREE.Group();
-  const rimRadius = inRoot(rightHandGrip).distanceTo(inRoot(leftHandGrip)) / 2;
+  const rimRadius = STEERING_WHEEL.radius;
   steeringRim.add(toonMesh(new THREE.TorusGeometry(rimRadius, 0.022, 12, 44), dark, { outline: 0.009 }));
   rod(steeringRim, vec(-rimRadius, 0, 0), vec(rimRadius, 0, 0), 0.018, dark);
   rod(steeringRim, vec(0, 0, 0), vec(0, -rimRadius, 0), 0.018, dark);
@@ -1483,6 +1543,12 @@ function createActionProps({ root, rightHandGrip, leftHandGrip, bothHandsGrip, p
   block(phone, [0.17, 0.33, 0.035], [0, 0, 0], dark);
   block(phone, [0.14, 0.27, 0.012], [0, 0, -0.027], toonMaterial('#8FD3F7'));
   blob(phone, [0.022, 0.022, 0.012], [0.045, 0.12, 0.02], metal, 0);
+
+  const phoneAtEar = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(
+    vec(0, -Math.sin(PHONE_TILT), -Math.cos(PHONE_TILT)),
+    vec(0, -Math.cos(PHONE_TILT), Math.sin(PHONE_TILT)),
+    vec(-1, 0, 0),
+  ));
 
   // Stands level on the floor while he lies on it.
   const bed = group(root);
@@ -1538,21 +1604,21 @@ function createActionProps({ root, rightHandGrip, leftHandGrip, bothHandsGrip, p
       }
       if (motorcycle.visible) for (const { rotation } of motorcycleWheels) rotation.x = turns(time, 3);
       if (car.visible) {
-        steeringColumn.position.copy(bothHandsGrip.position);
         steeringRim.rotation.z = steering(time);
         for (const { rotation } of carWheels) rotation.x = turns(time, 2);
       }
       if (door.visible) {
         doorPanel.rotation.y = doorAngle(time);
-        doorLever.rotation.z = -0.6 * doorHandle(time);
+        doorLever.rotation.z = DOOR_LEVER_TURN * doorHandle(time);
       }
       if (phone.visible) {
         const calling = name === 'call_phone';
         (calling ? rightHandGrip : root).add(phone);
         if (calling) {
-          // Flat against his palm, reaching from the ear towards the mouth.
-          phone.position.set(0, 0, 0);
-          phone.rotation.set(0, Math.PI / 2, 0);
+          // Its back flat against his palm and its screen against the ear, reaching down
+          // towards the mouth.
+          phone.position.set(0.012, 0, 0);
+          phone.quaternion.copy(phoneAtEar);
         } else {
           // Held by its edge, tilted up towards his eyes.
           phone.position.copy(inRoot(rightHandGrip)).add({ x: 0.06, y: 0.07, z: 0.02 });
@@ -1834,23 +1900,36 @@ function createArm(side, materials) {
   const thumb = vec();
   const across = vec();
   const inward = vec(-side, 0, 0);
+  const wanted = vec();
+  const toGrip = vec();
   const matrix = new THREE.Matrix4();
 
   return {
     side,
     grip,
     objects: [sleeve.mesh, hand.group],
-    update(shoulder, target, pole, { curl, palm, upright, point, thumbOut, bar }) {
-      solveJoint(shoulder, target, ARM_BONE, pole, joint);
+    update(shoulder, target, pole, {
+      curl, palm, upright, point, thumbOut, bar, back, backwards, atGrip,
+    }) {
+      wanted.copy(target);
+      // Where the grip ends up depends on how the arm bends, so close in on it.
+      for (let i = atGrip > 0 ? 12 : 1; i > 0; i -= 1) {
+        solveJoint(shoulder, target, ARM_BONE, pole, joint);
+        // The hand continues the forearm; `palm`, `upright`, `back` and `bar` roll it
+        // around that line.
+        along.subVectors(joint, target).normalize();
+        thumb.set(-side * palm, Math.abs(along.z) * 0.9, 1 - palm)
+          .lerp(UP, upright).lerp(backwards, back).lerp(inward, bar);
+        thumb.addScaledVector(along, -thumb.dot(along)).normalize();
+        across.crossVectors(along, thumb);
+        hand.group.quaternion.setFromRotationMatrix(matrix.makeBasis(across, along, thumb));
+        if (i > 1) {
+          toGrip.copy(grip.position).applyQuaternion(hand.group.quaternion);
+          target.copy(wanted).addScaledVector(toGrip, -atGrip);
+        }
+      }
       sleeve.update(shoulder, joint, target);
-
-      // The hand continues the forearm; `palm` and `upright` roll it around that line.
-      along.subVectors(joint, target).normalize();
-      thumb.set(-side * palm, Math.abs(along.z) * 0.9, 1 - palm).lerp(UP, upright).lerp(inward, bar);
-      thumb.addScaledVector(along, -thumb.dot(along)).normalize();
-      across.crossVectors(along, thumb);
       hand.group.position.copy(target);
-      hand.group.quaternion.setFromRotationMatrix(matrix.makeBasis(across, along, thumb));
       hand.curl(curl, point, thumbOut);
     },
   };
