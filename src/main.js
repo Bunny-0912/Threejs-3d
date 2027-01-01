@@ -18,6 +18,7 @@ const ui = {
   expression: $('expression'),
   actionField: $('action-field'),
   action: $('action'),
+  life: $('life'),
   export: $('export'),
   progress: $('progress'),
   status: $('status'),
@@ -36,10 +37,19 @@ let format = window.innerHeight > window.innerWidth ? '9:16' : '16:9';
 let exportAbort = null; // Set while a video is being exported.
 let downloadUrl = null;
 
+// The hero's blinking, glancing, talking and breathing. Scenes without him have none.
+const life = stage.content.scene.getObjectByName('hero')?.userData.life;
+
 /* Preview */
 
+/** Draws the video at `time` seconds, for the preview and the export alike. */
+function renderAt(time) {
+  if (life) life.time = time;
+  stage.render(time);
+}
+
 function showFrame(frame) {
-  stage.render(animation.timeOf(frame));
+  renderAt(animation.timeOf(frame));
   ui.scrubber.value = frame;
   ui.time.value = `${animation.timeOf(frame).toFixed(2)} / ${animation.duration} s`;
   ui.scrubber.setAttribute('aria-valuetext', `${animation.timeOf(frame).toFixed(2)} seconds`);
@@ -135,7 +145,7 @@ async function startExport() {
       frameCount,
       bitrate: bitrateFor(size, fps),
       signal: exportAbort.signal,
-      renderFrame: (index) => stage.render(animation.timeOf(index)),
+      renderFrame: (index) => renderAt(animation.timeOf(index)),
       onProgress: (done) => {
         ui.progress.value = done / frameCount;
         const secondsLeft = (((performance.now() - startedAt) / done) * (frameCount - done)) / 1000;
@@ -214,6 +224,19 @@ if (actions) {
   });
 }
 
+if (life) {
+  for (const input of ui.life.querySelectorAll('[data-life]')) {
+    const key = input.dataset.life;
+    const property = input.type === 'checkbox' ? 'checked' : 'valueAsNumber';
+    input[property] = life[key];
+    input.addEventListener('input', () => {
+      life[key] = input[property];
+      showFrame(animation.frame);
+    });
+  }
+  ui.life.hidden = false;
+}
+
 document.querySelectorAll('input[name="format"]').forEach((input) => {
   input.checked = input.value === format;
   input.addEventListener('change', () => {
@@ -229,7 +252,7 @@ ui.export.addEventListener('click', () => {
 
 document.addEventListener('keydown', (event) => {
   if (event.code !== 'Space' || exportAbort) return;
-  if (event.target.closest('button, select, a, input[type="radio"]')) return;
+  if (event.target.closest('button, select, summary, a, input[type="radio"], input[type="checkbox"]')) return;
   event.preventDefault();
   setPlaying(!animation.playing);
 });

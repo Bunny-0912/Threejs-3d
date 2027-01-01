@@ -18,6 +18,14 @@ const IRIS_GLOW = '#563A85';
 const MOUTH = '#4A1230';
 const TONGUE = '#F0717F';
 const TEETH = '#FFFFFF';
+const BLUSH = '#FF9FB0';
+const WATER = '#8FD3F7';
+const GOLD = '#FFC93C';
+const CASH = '#2E9E5B';
+const VEIN = '#E8453C';
+const BURST = '#FF9F1C';
+const FROST = '168, 218, 255';
+const ENVY = '176, 226, 150';
 
 /*
  * eyeW, eyeH      eye radii             iris     pupil size, 1 fills the whole eye
@@ -28,12 +36,23 @@ const TEETH = '#FFFFFF';
  * mouthW, mouthY  half width, height    lipTop, lipBottom  how far each lip bows down
  * cornerL, cornerR  offsets of the mouth's corners
  * teeth, tongue   0 to 1                grit     0 to 1, clenched teeth
+ *                 (teeth above 3 fill the whole mouth: a toothy grin)
+ *
+ * lookX, lookY    where the pupils point, -1 to 1: positive is the viewer's right and up
+ * lidSkew         closes the right eye more and the left eye less
+ * squint          0 to 1, raises the lower lids
+ * lidArc          curves the lids once they close: negative ∩ (joy), positive ∪ (calm)
+ * eyeSkew         makes the right eye larger and the left eye smaller
+ * wobble          0 to 1, trembling lips
+ * The rest are extras that fade in from 0 to 1. cash, spiral and stars replace the pupils.
  */
 const HAPPY = {
   eyeW: 62, eyeH: 104, iris: 1, lid: 0, lidTilt: 0, sparkle: 0,
   browL: -168, browR: -168, browTilt: -8, browArch: 36,
   mouthW: 112, mouthY: 168, lipTop: 20, lipBottom: 138, cornerL: 0, cornerR: 0,
   teeth: 1, tongue: 1, grit: 0,
+  lookX: 0, lookY: 0, lidSkew: 0, squint: 0, lidArc: 0, eyeSkew: 0, wobble: 0,
+  cash: 0, spiral: 0, stars: 0, tears: 0, blush: 0, sweat: 0, vein: 0, burst: 0, frost: 0, envy: 0,
 };
 const FACES = {
   happy: HAPPY,
@@ -57,6 +76,87 @@ const FACES = {
   angry: {
     ...HAPPY, eyeH: 96, iris: 0.62, lid: 0.3, lidTilt: 34, browL: -104, browR: -104, browTilt: 40, browArch: 6,
     mouthW: 112, mouthY: 206, lipTop: -50, lipBottom: 44, teeth: 0, tongue: 0, grit: 1,
+  },
+  panicked: {
+    ...HAPPY, eyeW: 82, eyeH: 116, iris: 0.34, browL: -206, browR: -196, browTilt: -30, browArch: 20,
+    mouthW: 104, mouthY: 200, lipTop: -34, lipBottom: 44, teeth: 0.8, tongue: 0.5, wobble: 1, sweat: 1,
+  },
+  sneaky: {
+    ...HAPPY, eyeH: 96, iris: 0.6, lid: 0.46, lidTilt: 10, squint: 0.14, lookX: 0.9,
+    browL: -112, browR: -140, browTilt: 18, browArch: 16,
+    mouthW: 84, mouthY: 190, lipTop: 30, lipBottom: 32, cornerL: -22, cornerR: 6, teeth: 0, tongue: 0,
+  },
+  proud: {
+    ...HAPPY, eyeW: 66, eyeH: 40, lid: 1, lidArc: 18, browL: -176, browR: -176, browTilt: 6, browArch: 40,
+    mouthW: 108, mouthY: 176, lipTop: 44, lipBottom: 47, teeth: 0, tongue: 0, blush: 0.4,
+  },
+  jealous: {
+    ...HAPPY, eyeH: 98, iris: 0.6, lid: 0.4, lidTilt: 16, lidSkew: 0.06, lookX: -0.85,
+    browL: -112, browR: -128, browTilt: 26, browArch: 8,
+    mouthW: 70, mouthY: 208, lipTop: -24, lipBottom: -20, cornerR: 12, teeth: 0, tongue: 0, envy: 1,
+  },
+  embarrassed: {
+    ...HAPPY, iris: 0.72, lid: 0.14, lidTilt: -10, lookX: 0.6, lookY: -0.5,
+    browL: -176, browR: -176, browTilt: -26, browArch: 14,
+    mouthW: 72, mouthY: 200, lipTop: 8, lipBottom: 11, teeth: 0, tongue: 0, wobble: 0.8, blush: 1, sweat: 0.7,
+  },
+  bored: {
+    ...HAPPY, eyeH: 96, iris: 0.8, lid: 0.55, lookX: -0.4, browL: -124, browR: -124, browTilt: 0, browArch: 4,
+    mouthW: 66, mouthY: 204, lipTop: -3, lipBottom: 0, cornerR: 8, teeth: 0, tongue: 0,
+  },
+  greedy: {
+    ...HAPPY, eyeW: 78, eyeH: 108, cash: 1, browL: -182, browR: -182, browTilt: 14, browArch: 30,
+    mouthW: 126, mouthY: 164, lipTop: 16, lipBottom: 134,
+  },
+  hypnotized: {
+    ...HAPPY, eyeW: 84, eyeH: 106, spiral: 1, browL: -196, browR: -196, browTilt: -6, browArch: 30,
+    mouthW: 50, mouthY: 206, lipTop: -6, lipBottom: 54, teeth: 0, tongue: 0.8,
+  },
+  frozen: {
+    ...HAPPY, eyeW: 74, eyeH: 108, iris: 0.4, browL: -188, browR: -188, browTilt: -22, browArch: 16,
+    mouthW: 92, mouthY: 202, lipTop: -34, lipBottom: 36, teeth: 0, tongue: 0, grit: 1, wobble: 0.35, frost: 1,
+  },
+  mindblown: {
+    ...HAPPY, eyeW: 80, eyeH: 112, iris: 0.2, eyeSkew: 0.1, browL: -192, browR: -192, browTilt: -10, browArch: 50,
+    mouthW: 74, mouthY: 194, lipTop: -34, lipBottom: 176, teeth: 0.5, tongue: 0.7, burst: 1,
+  },
+  suspicious: {
+    ...HAPPY, eyeH: 98, iris: 0.6, lid: 0.4, lidSkew: -0.14, lidTilt: 8, squint: 0.16, lookX: 0.5,
+    browL: -100, browR: -182, browTilt: 14, browArch: 16,
+    mouthW: 60, mouthY: 204, lipTop: -10, lipBottom: -7, cornerR: -14, teeth: 0, tongue: 0,
+  },
+  pleading: {
+    ...HAPPY, eyeW: 84, eyeH: 114, sparkle: 0.7, tears: 1, browL: -182, browR: -182, browTilt: -34, browArch: 14,
+    mouthW: 40, mouthY: 212, lipTop: -16, lipBottom: -12, teeth: 0, tongue: 0, blush: 0.5,
+  },
+  yawning: {
+    ...HAPPY, eyeW: 64, eyeH: 40, lid: 1, lidArc: 14, browL: -148, browR: -148, browTilt: -20, browArch: 30,
+    mouthW: 80, mouthY: 172, lipTop: -40, lipBottom: 196, teeth: 0.35, tongue: 0.9,
+  },
+  annoyed: {
+    ...HAPPY, eyeH: 96, iris: 0.66, lid: 0.42, lidTilt: 12, squint: 0.1, browL: -104, browR: -118, browTilt: 24, browArch: 4,
+    mouthW: 72, mouthY: 206, lipTop: -16, lipBottom: -12, cornerL: 10, teeth: 0, tongue: 0, vein: 1,
+  },
+  relieved: {
+    ...HAPPY, eyeW: 64, eyeH: 40, lid: 1, lidArc: 22, browL: -140, browR: -140, browTilt: -18, browArch: 20,
+    mouthW: 76, mouthY: 184, lipTop: 14, lipBottom: 66, teeth: 0, tongue: 0.7, sweat: 0.8, blush: 0.35,
+  },
+  mischievous: {
+    ...HAPPY, eyeH: 98, iris: 0.74, lid: 0.32, lidTilt: 26, squint: 0.14, browL: -116, browR: -134, browTilt: 32, browArch: 14,
+    mouthW: 118, mouthY: 168, lipTop: 34, lipBottom: 92, cornerL: -6, cornerR: -22, teeth: 3.4, tongue: 0,
+  },
+  starstruck: {
+    ...HAPPY, eyeW: 84, eyeH: 112, stars: 1, browL: -200, browR: -200, browArch: 46,
+    mouthW: 108, mouthY: 168, lipTop: 10, lipBottom: 156, blush: 0.8,
+  },
+  guilty: {
+    ...HAPPY, eyeH: 100, iris: 0.62, lid: 0.2, lidTilt: -16, lookX: -0.7, lookY: -0.6,
+    browL: -154, browR: -154, browTilt: -32, browArch: 8,
+    mouthW: 62, mouthY: 210, lipTop: -18, lipBottom: -14, teeth: 0, tongue: 0, wobble: 0.3, sweat: 0.6,
+  },
+  victorious: {
+    ...HAPPY, eyeW: 72, eyeH: 40, lid: 1, lidArc: -38, browL: -164, browR: -164, browTilt: 12, browArch: 40,
+    mouthW: 134, mouthY: 154, lipTop: 12, lipBottom: 184, blush: 0.5,
   },
 };
 
@@ -112,15 +212,27 @@ export function createFaceTexture() {
   return {
     texture,
 
-    /** Draws `expression`, or the blend `mix` (0 to 1) of the way there from another face. */
-    setExpression(expression, { from = expression, mix = 1, blink = 0 } = {}) {
+    /**
+     * Draws `expression`, or the blend `mix` (0 to 1) of the way there from another face.
+     * `lookX` and `lookY` (-1 to 1) move the pupils, on top of where the face looks by
+     * itself. `talk` is a mouth shape, { open, round } from 0 to 1, or null when silent.
+     * `time` turns the spirals of hypnotized eyes.
+     */
+    setExpression(expression, {
+      from = expression, mix = 1, blink = 0, lookX = 0, lookY = 0, talk = null, time = 0,
+    } = {}) {
       const start = faceOf(from);
       const end = faceOf(expression);
       const face = {};
       for (const key of Object.keys(end)) {
         face[key] = THREE.MathUtils.lerp(start[key], end[key], mix);
       }
-      face.blink = blink;
+      // Closed eyes have nothing to blink.
+      face.blink = blink * (1 - THREE.MathUtils.smoothstep(face.lid, 0.7, 0.9));
+      face.lookX = THREE.MathUtils.clamp(face.lookX + lookX, -1, 1);
+      face.lookY = THREE.MathUtils.clamp(face.lookY + lookY, -1, 1);
+      face.spin = face.spiral > 0.01 ? ((time / 2.5) % 1) * Math.PI * 2 : 0;
+      if (talk) shapeSpeech(face, talk);
 
       const signature = Object.values(face).map((value) => value.toFixed(2)).join();
       if (signature === drawn) return;
@@ -131,6 +243,18 @@ export function createFaceTexture() {
   };
 }
 
+/** Replaces a face's mouth with a speaking one that keeps its mood: corners, place and smile. */
+function shapeSpeech(face, { open, round }) {
+  const { lerp, clamp } = THREE.MathUtils;
+  // The upper lip stays put while the jaw drops.
+  face.lipTop = clamp(face.lipTop, -30, 34);
+  face.lipBottom = face.lipTop + lerp(8, 112, open);
+  face.mouthW = clamp(face.mouthW, 56, 112) * lerp(1, 0.68, round);
+  face.teeth = clamp(face.teeth, 0.6, 1);
+  face.tongue = Math.max(face.tongue, 0.8);
+  face.grit = 0;
+}
+
 function drawFace(ctx, face) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = SKIN;
@@ -139,11 +263,86 @@ function drawFace(ctx, face) {
   ctx.scale(1.14, 1.14);
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+  drawWash(ctx, FROST, face.frost);
+  drawWash(ctx, ENVY, face.envy);
+  drawBlush(ctx, face.blush);
   for (const side of [-1, 1]) {
     drawEye(ctx, face, side);
     drawBrow(ctx, face, side);
   }
   drawMouth(ctx, face);
+  drawSweat(ctx, face.sweat);
+  drawVein(ctx, face.vein);
+  drawBurst(ctx, face.burst);
+}
+
+/** Tints the skin. Fades out before the canvas ends, where plain skin takes over. */
+function drawWash(ctx, rgb, amount) {
+  if (amount < 0.01) return;
+  const glow = ctx.createRadialGradient(0, 30, 0, 0, 30, 410);
+  glow.addColorStop(0, `rgba(${rgb}, ${0.8 * amount})`);
+  glow.addColorStop(0.55, `rgba(${rgb}, ${0.7 * amount})`);
+  glow.addColorStop(1, `rgba(${rgb}, 0)`);
+  ctx.fillStyle = glow;
+  ctx.fillRect(-SIZE / 2, -SIZE / 2, SIZE, SIZE);
+}
+
+function drawBlush(ctx, amount) {
+  if (amount < 0.01) return;
+  ctx.save();
+  ctx.globalAlpha = 0.75 * amount;
+  for (const side of [-1, 1]) fillEllipse(ctx, side * 226, 132, 54, 30, BLUSH);
+  ctx.restore();
+}
+
+/** A drop running down the temple. */
+function drawSweat(ctx, amount) {
+  if (amount < 0.01) return;
+  const x = 272;
+  const y = -72;
+  const r = 28 * amount;
+  ctx.beginPath();
+  ctx.moveTo(x, y - r * 2.1);
+  ctx.bezierCurveTo(x + r * 0.5, y - r * 1.1, x + r, y - r * 0.6, x + r, y);
+  ctx.arc(x, y, r, 0, Math.PI);
+  ctx.bezierCurveTo(x - r, y - r * 0.6, x - r * 0.5, y - r * 1.1, x, y - r * 2.1);
+  ctx.closePath();
+  ctx.fillStyle = WATER;
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 9 * amount;
+  ctx.stroke();
+  fillEllipse(ctx, x - r * 0.35, y + r * 0.1, r * 0.2, r * 0.36, '#FFFFFF');
+}
+
+/** The throbbing cross of comic book anger. */
+function drawVein(ctx, amount) {
+  if (amount < 0.01) return;
+  const gap = 11 * amount;
+  const size = 38 * amount;
+  ctx.beginPath();
+  for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    ctx.moveTo(196 + sx * gap, -232 + sy * size);
+    ctx.quadraticCurveTo(196 + sx * gap, -232 + sy * gap, 196 + sx * size, -232 + sy * gap);
+  }
+  ctx.strokeStyle = VEIN;
+  ctx.lineWidth = 13 * amount;
+  ctx.stroke();
+}
+
+/** Rays shooting out of the forehead. */
+function drawBurst(ctx, amount) {
+  if (amount < 0.01) return;
+  ctx.beginPath();
+  for (let i = -2; i <= 2; i += 1) {
+    const angle = i * 0.38;
+    const end = 172 + (i % 2 ? 40 : 58) * amount;
+    ctx.moveTo(Math.sin(angle) * 172, -130 - Math.cos(angle) * 172);
+    ctx.lineTo(Math.sin(angle) * end, -130 - Math.cos(angle) * end);
+  }
+  ctx.strokeStyle = BURST;
+  ctx.lineWidth = 17 * amount;
+  ctx.stroke();
 }
 
 function fillEllipse(ctx, x, y, rx, ry, color) {
@@ -156,9 +355,9 @@ function fillEllipse(ctx, x, y, rx, ry, color) {
 function drawEye(ctx, face, side) {
   const x = side * 146;
   const y = 4;
-  const rx = face.eyeW;
-  const ry = face.eyeH;
-  const lid = Math.max(face.lid, face.blink);
+  const rx = face.eyeW * (1 + side * face.eyeSkew);
+  const ry = face.eyeH * (1 + side * face.eyeSkew);
+  const lid = Math.max(THREE.MathUtils.clamp(face.lid + side * face.lidSkew, 0, 1), face.blink);
   const line = 13;
 
   // The lid is a slanted line: everything above it is hidden.
@@ -169,16 +368,32 @@ function drawEye(ctx, face, side) {
   const innerY = lidY + slant;
   const leftY = side < 0 ? outerY : innerY;
   const rightY = side < 0 ? innerY : outerY;
+  const arc = face.lidArc * THREE.MathUtils.smoothstep(lid, 0.7, 1);
+  const traceLid = () => {
+    ctx.moveTo(x - reach, leftY);
+    if (arc) ctx.quadraticCurveTo(x, (leftY + rightY) / 2 + arc * 2, x + reach, rightY);
+    else ctx.lineTo(x + reach, rightY);
+  };
+  // Lower lids get out of the way of a blink.
+  const squint = face.squint * (1 - face.blink);
+  const squintY = y + ry + line / 2 - squint * ry * 2;
 
   ctx.save();
   if (lid > 0.01) {
     ctx.beginPath();
-    ctx.moveTo(x - reach, leftY);
-    ctx.lineTo(x + reach, rightY);
+    traceLid();
     ctx.lineTo(x + reach, y + ry + 40);
     ctx.lineTo(x - reach, y + ry + 40);
     ctx.clip();
   }
+  if (squint > 0.01) {
+    ctx.beginPath();
+    ctx.rect(x - reach, y - ry - 40, reach * 2, squintY - (y - ry - 40));
+    ctx.clip();
+  }
+  // Curved lids close completely: nothing of the eye may show below them.
+  if (face.lidArc) ctx.globalAlpha = 1 - THREE.MathUtils.smoothstep(lid, 0.85, 0.98);
+  const eyeAlpha = ctx.globalAlpha;
 
   fillEllipse(ctx, x, y, rx, ry, '#FFFFFF');
   ctx.save();
@@ -187,17 +402,34 @@ function drawEye(ctx, face, side) {
   ctx.clip();
   const irisW = rx * face.iris;
   const irisH = ry * face.iris;
-  fillEllipse(ctx, x, y, irisW, irisH, INK);
-  const glow = ctx.createLinearGradient(0, y, 0, y + irisH);
+  // Small pupils have room to travel. Big ones just uncover a sliver of white.
+  const range = 0.2 + (1 - face.iris) * 0.45;
+  const px = x + face.lookX * rx * range;
+  const py = y - face.lookY * ry * range;
+  const pupil = eyeAlpha * (1 - Math.max(face.cash, face.spiral, face.stars));
+  ctx.globalAlpha = pupil;
+  fillEllipse(ctx, px, py, irisW, irisH, INK);
+  const glow = ctx.createLinearGradient(0, py, 0, py + irisH);
   glow.addColorStop(0, INK);
   glow.addColorStop(1, IRIS_GLOW);
-  fillEllipse(ctx, x, y + irisH * 0.46, irisW * 0.76, irisH * 0.46, glow);
+  fillEllipse(ctx, px, py + irisH * 0.46, irisW * 0.76, irisH * 0.46, glow);
+  if (face.tears > 0.01) {
+    ctx.globalAlpha = eyeAlpha * face.tears * 0.85;
+    fillEllipse(ctx, x, y + ry * 0.94, rx * 0.95, ry * 0.3, WATER);
+  }
+  for (const [amount, draw] of [[face.cash, drawCash], [face.spiral, drawSpiral], [face.stars, drawStarPupil]]) {
+    if (amount < 0.01) continue;
+    ctx.globalAlpha = eyeAlpha * amount;
+    draw(ctx, px, py, rx, ry, face.spin * side);
+  }
   ctx.restore();
 
   // Shine. A lowered lid pushes the big dot down so it stays visible.
-  const shineY = y - irisH * 0.42 + lid * irisH * 0.9;
-  fillEllipse(ctx, x - irisW * 0.28, shineY, irisW * 0.32, irisH * 0.25, '#FFFFFF');
-  fillEllipse(ctx, x + irisW * 0.36, y + irisH * 0.44, irisW * 0.17, irisH * 0.11, '#FFFFFF');
+  const shineY = py - irisH * 0.42 + lid * irisH * 0.9;
+  ctx.globalAlpha = pupil;
+  fillEllipse(ctx, px - irisW * 0.28, shineY, irisW * 0.32, irisH * 0.25, '#FFFFFF');
+  fillEllipse(ctx, px + irisW * 0.36, py + irisH * 0.44, irisW * 0.17, irisH * 0.11, '#FFFFFF');
+  ctx.globalAlpha = eyeAlpha;
   if (face.sparkle > 0.01) {
     drawStar(ctx, x + rx * 0.34, y - ry * 0.28, 25 * face.sparkle);
     drawStar(ctx, x - rx * 0.28, y + ry * 0.42, 19 * face.sparkle);
@@ -212,12 +444,67 @@ function drawEye(ctx, face, side) {
 
   if (lid > 0.01) {
     ctx.beginPath();
-    ctx.moveTo(x - reach, leftY);
-    ctx.lineTo(x + reach, rightY);
+    traceLid();
     ctx.lineWidth = 17 * Math.min(1, lid * 8);
     ctx.strokeStyle = INK;
     ctx.stroke();
   }
+  if (squint > 0.01) {
+    // As wide as the eye is at that height.
+    const half = rx * Math.sqrt(Math.max(0, 1 - ((squintY - y) / ry) ** 2)) + 4;
+    ctx.beginPath();
+    ctx.moveTo(x - half, squintY);
+    ctx.lineTo(x + half, squintY);
+    ctx.lineWidth = 13 * Math.min(1, squint * 12);
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+  }
+}
+
+/** A dollar sign, drawn rather than typed so it looks the same with any system font. */
+function drawCash(ctx, x, y, rx) {
+  const at = (...points) => points.map((value, i) => (i % 2 ? y + value * rx * 1.15 : x + value * rx));
+  ctx.beginPath();
+  ctx.moveTo(...at(0.42, -0.36));
+  ctx.bezierCurveTo(...at(0.2, -0.72, -0.5, -0.64, -0.42, -0.26));
+  ctx.bezierCurveTo(...at(-0.36, 0.06, 0.4, -0.06, 0.44, 0.28));
+  ctx.bezierCurveTo(...at(0.48, 0.68, -0.24, 0.72, -0.46, 0.36));
+  ctx.moveTo(...at(0, -0.84));
+  ctx.lineTo(...at(0, 0.84));
+  ctx.strokeStyle = CASH;
+  ctx.lineWidth = rx * 0.2;
+  ctx.stroke();
+}
+
+function drawSpiral(ctx, x, y, rx, ry, spin) {
+  const turns = 3;
+  const steps = 90;
+  const direction = x < 0 ? -1 : 1;
+  ctx.beginPath();
+  for (let i = 0; i <= steps; i += 1) {
+    const t = i / steps;
+    const angle = direction * t * turns * Math.PI * 2 - spin;
+    ctx.lineTo(x + Math.cos(angle) * rx * t, y + Math.sin(angle) * ry * t);
+  }
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 11;
+  ctx.stroke();
+}
+
+function drawStarPupil(ctx, x, y, rx, ry) {
+  const radius = Math.min(rx, ry) * 0.84;
+  ctx.beginPath();
+  for (let i = 0; i < 10; i += 1) {
+    const angle = (i / 10) * Math.PI * 2 - Math.PI / 2;
+    const r = i % 2 ? radius * 0.5 : radius;
+    ctx.lineTo(x + Math.cos(angle) * r, y + Math.sin(angle) * r);
+  }
+  ctx.closePath();
+  ctx.fillStyle = GOLD;
+  ctx.fill();
+  ctx.strokeStyle = INK;
+  ctx.lineWidth = 8;
+  ctx.stroke();
 }
 
 function drawStar(ctx, x, y, radius) {
@@ -245,6 +532,20 @@ function drawBrow(ctx, face, side) {
   ctx.stroke();
 }
 
+/** Follows a cubic curve with three ripples along it. */
+function traceWavy(path, [x0, y0, x1, y1, x2, y2, x3, y3], ripple) {
+  const steps = 36;
+  for (let i = 1; i <= steps; i += 1) {
+    const t = i / steps;
+    const s = 1 - t;
+    const [a, b, c, d] = [s ** 3, 3 * s * s * t, 3 * s * t * t, t ** 3];
+    path.lineTo(
+      a * x0 + b * x1 + c * x2 + d * x3,
+      a * y0 + b * y1 + c * y2 + d * y3 + ripple * Math.sin(t * Math.PI * 6),
+    );
+  }
+}
+
 function drawMouth(ctx, face) {
   const { mouthW: w, mouthY: y } = face;
   const left = y + face.cornerL;
@@ -256,8 +557,15 @@ function drawMouth(ctx, face) {
 
   const mouth = new Path2D();
   mouth.moveTo(-w, left);
-  mouth.bezierCurveTo(-w + inset, left + top, w - inset, right + top, w, right);
-  mouth.bezierCurveTo(w - inset * 0.2, right + bottom, -w + inset * 0.2, left + bottom, -w, left);
+  if (face.wobble > 0.01) {
+    // Both lips ripple together.
+    const ripple = 9 * face.wobble;
+    traceWavy(mouth, [-w, left, -w + inset, left + top, w - inset, right + top, w, right], ripple);
+    traceWavy(mouth, [w, right, w - inset * 0.2, right + bottom, -w + inset * 0.2, left + bottom, -w, left], -ripple);
+  } else {
+    mouth.bezierCurveTo(-w + inset, left + top, w - inset, right + top, w, right);
+    mouth.bezierCurveTo(w - inset * 0.2, right + bottom, -w + inset * 0.2, left + bottom, -w, left);
+  }
   mouth.closePath();
 
   ctx.fillStyle = MOUTH;

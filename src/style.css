@@ -59,8 +59,8 @@ select {
   cursor: pointer;
 }
 
-:is(button, select, a):focus-visible,
-input[type='range']:focus-visible,
+:is(button, select, summary, a):focus-visible,
+input:is([type='range'], [type='checkbox']):focus-visible,
 .segmented input:focus-visible + span {
   outline: 2px solid var(--text);
   outline-offset: 2px;
@@ -183,7 +183,8 @@ input[type='range']:focus-visible,
 }
 
 #expression-field,
-#action-field {
+#action-field,
+#life {
   grid-column: 1 / -1;
 }
 
@@ -195,6 +196,50 @@ input[type='range']:focus-visible,
   background: var(--ink);
   color: var(--text);
   font-size: 16px; /* Smaller text makes iOS zoom in on focus. */
+}
+
+/* Lifelike motion */
+#life summary {
+  padding: 10px 0;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.life-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 4px 20px;
+  max-height: 30vh; /* Leaves room for the preview on phones. */
+  overflow-y: auto;
+}
+
+.life-controls .field {
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+
+.life-controls input[type='range'] {
+  flex: 1 1 110px;
+  min-width: 0;
+  height: 32px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.check input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
 }
 
 /* Export */
