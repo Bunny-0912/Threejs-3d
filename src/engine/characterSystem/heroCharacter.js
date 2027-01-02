@@ -772,6 +772,11 @@ const DOOR_LEVER_TURN = -0.6; // Its angle when pressed all the way down.
 /** 0 to 1: how far the handle is pressed down. */
 const doorHandle = (time) => easeInOut(clamp((time - 1) / 0.35, 0, 1)) * (1 - easeInOut(clamp((time - 2.4) / 0.25, 0, 1)));
 
+/** The open_door action's measurements and timing, in his own units, for doors of a set. */
+export const DOOR_ACTION = {
+  ...DOOR, leverTurn: DOOR_LEVER_TURN, pushed: doorPushed, angle: doorAngle, pressed: doorHandle,
+};
+
 /** A point on the stage floor's axes, for a hand of a pose that keeps his root in place. */
 export function fromHips({ lean = 0, twist = 0, sway = 0, crouch = 0, hipsBack = 0, hipsX = 0 }, x, y, z) {
   const turned = new THREE.Quaternion().setFromEuler(new THREE.Euler(lean, twist, sway)).invert();

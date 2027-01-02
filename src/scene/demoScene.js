@@ -9,6 +9,7 @@ import { createHeroCharacter, HERO_ACTIONS, REST_POSE, TRAIL } from '../engine/c
 import {
   createVehicle, driveVehicle, frameBox, leaveVehicle, VEHICLE_SECTIONS, VEHICLES, vehicleAngle,
 } from '../props/vehicles.js';
+import { createEnvironment, ENVIRONMENT_SECTIONS, OPEN_FIELD, TIMES_OF_DAY } from '../scenes/environments.js';
 import { blobGeometry, createToonLights, toonMaterial, toonMesh } from '../engine/characterSystem/toon.js';
 
 const BACKDROP = '#b9dcf2';
@@ -26,6 +27,7 @@ const WALK_CADENCE = 1.3; // Step cycles (two steps) per second in the direction
 /** How everything but the vehicle is set up. Vehicles need more room: see showVehicle(). */
 const STAGE = { distance: 8.4, near: 0.1, far: 80, fog: [14, 34], sun: [-3.2, 6.5, 5.5], shadow: [-4.5, 4.5, 5, -4, 1, 18], bias: 0.03 };
 const VEHICLE_SUN = new THREE.Vector3(-1.2, 6.5, 6).normalize(); // Lights the front and the driver's side.
+const SKY_FAR = 300; // Reaches past the sky of the locations outdoors.
 const WALK_ZOOM = 1.15; // Keeps his feet in the picture when he comes close.
 
 /**
@@ -41,6 +43,16 @@ const ACTION_VIEWS = {
   open_door: { x: 0.75, zoom: 1.15 },
   sleep: { x: -0.15, y: 1.1, zoom: 1.1, above: 1.5 },
 };
+
+/** The same at a location's own door and bed, measured from the floor or mattress there. */
+const SET_VIEWS = {
+  open_door: { x: 0.3, y: 2.3, zoom: 1.4 },
+  sleep: { x: 0.2, y: 0.9, zoom: 1.2, above: 1.5 },
+  stretch: { y: 1.9, zoom: 1.15 },
+};
+/** What the characters do on a location's own seat or bed. */
+const SEAT_ACTIONS = ['sit', 'stand', 'write'];
+const BED_ACTIONS = ['sleep', 'stretch'];
 
 /** The Action menu's sections. Hero actions not listed here come first, as "Basics". */
 const ACTION_SECTIONS = {
@@ -134,7 +146,12 @@ function walkTurnAway(time) {
  * setAction(name), which fill the Action menu: { 'Section title': [names] }, and
  * `characters` with setCharacter(name), which fill the Character menu:
  * { 'Section title': [{ name, label }] }. `vehicles`, in the same form, fills the Vehicle
- * menu and needs setVehicle(name), setVehicleColor(color) and vehicleColor.
+ * menu and needs setVehicle(name), setVehicleColor(color) and vehicleColor. `environments`,
+ * also in that form, fills the Environment menu and needs `timesOfDay`, { name: label },
+ * `environment`, { location, seed, timeOfDay }, and setEnvironment(options).
+ *
+ * Stories set the stage with setEnvironment(location, options), setTimeOfDay(mode) and
+ * setDoorOpen(isOpen).
  *
  * Rule for clean exports: everything drawn must be a function of time. No
  * Math.random(), no clocks and no "+= delta" inside update().
@@ -156,7 +173,7 @@ export function createDemoScene() {
   }
 
   const floor = new THREE.Mesh(
-    new THREE.CircleGeometry(60, 64),
+    new THREE.CircleGeometry(130, 96),
     new THREE.MeshLambertMaterial({ color: '#a9dba0', toneMapped: false }),
   );
   floor.rotation.x = -Math.PI / 2;
@@ -179,7 +196,9 @@ export function createDemoScene() {
   const box = createMysteryBox();
   const confetti = createConfetti();
   const clouds = createClouds();
-  scene.add(ambient, sun, floor, clouds, box, confetti.group);
+  const env = createEnvironment();
+  let vehicle = null;
+  scene.add(ambient, sun, floor, clouds, box, confetti.group, env.object);
   resetStage();
 
   const { timeline, pose, prop, view } = createStory();
@@ -187,18 +206,40 @@ export function createDemoScene() {
   let frame = { width: 1, height: 1 };
   let chosenExpression = null;
   let chosenAction = null;
-  let vehicle = null;
 
-  /** The stage at the size that suits the characters. */
+  /** The stage at the size that suits the characters, in the colors of the location. */
   function resetStage() {
-    Object.assign(camera, { near: STAGE.near, far: STAGE.far });
+    const set = env.active;
+    const { look } = env;
+    env.unframe();
+    clouds.visible = !set;
+    scene.background.set(look.backdrop);
+    scene.fog.color.set(look.backdrop);
+    floor.material.color.set(look.ground);
+    ambient.color.copy(look.ambient);
+    sun.color.copy(look.sun);
+
+    Object.assign(camera, { fov: FOV, near: STAGE.near, far: set ? SKY_FAR : STAGE.far });
     camera.updateProjectionMatrix();
-    [scene.fog.near, scene.fog.far] = STAGE.fog;
+    [scene.fog.near, scene.fog.far] = look.fog ?? STAGE.fog;
     floor.scale.setScalar(1);
+    floor.position.y = 0;
     clouds.scale.setScalar(1);
     clouds.position.set(0, 0, 0);
-    sun.position.set(...STAGE.sun);
-    lightArea(STAGE.shadow, STAGE.bias);
+    sun.position.set(...(look.sunAt ?? STAGE.sun));
+    lightArea(look.shadow ?? STAGE.shadow, STAGE.bias);
+  }
+
+  /** How the location wants to be seen: wider than the open field, above all in 9:16. */
+  function cameraPose() {
+    const pose = env.active
+      ? env.defaultCameraPose(camera.aspect)
+      : { fov: FOV, zoom: 1, y: FRAME_CENTER, above: 0.35 };
+    if (camera.fov !== pose.fov) {
+      camera.fov = pose.fov;
+      camera.updateProjectionMatrix();
+    }
+    return { ...pose, slope: Math.tan(THREE.MathUtils.degToRad(pose.fov / 2)) };
   }
 
   /** The hero at the wheel, with the camera as far away as the vehicle and the format need. */
@@ -214,19 +255,18 @@ export function createDemoScene() {
     camera.position.copy(position);
     camera.lookAt(target);
 
-    // The world grows along with the distance, so the background looks the same behind
-    // a bicycle and a bus.
+    // The ground has to reach the horizon behind a bicycle and a bus.
     const size = distance / STAGE.distance;
     const reach = Math.max(bounds.min.length(), bounds.max.length());
-    camera.near = distance * 0.02;
-    camera.far = distance * 12;
+    camera.fov = FOV;
+    camera.near = distance * 0.1; // Close to the street, so that its markings never flicker.
+    camera.far = Math.max(distance * 12, SKY_FAR);
     camera.updateProjectionMatrix();
+    env.frameVehicle({ yaw });
     scene.fog.near = distance + reach * 1.5;
-    scene.fog.far = scene.fog.near + distance * 2.5;
+    scene.fog.far = scene.fog.near + Math.max(distance * 2.5, 90);
     floor.scale.setScalar(Math.max(1, size));
-    clouds.scale.setScalar(size);
-    // Into the line of sight of a camera that looks down.
-    clouds.position.set(target.x, target.y - (FRAME_CENTER + 11 * Math.tan(elevation)) * size, 0);
+    floor.position.y = -0.05 * Math.max(1, size); // Well below the asphalt, seen from afar.
 
     // Shadows have to cover all of it too.
     sun.position.copy(VEHICLE_SUN).multiplyScalar(reach * 2.5);
@@ -238,31 +278,54 @@ export function createDemoScene() {
     vehicle.dispose();
     vehicle = null;
     leaveVehicle(hero);
+    env.setDriving(false);
     resetStage();
+  }
+
+  /** From the middle of the floor, where every pose puts him, to a spot on the set. */
+  function moveTo({ x, y, z }) {
+    hero.object.position.x += x;
+    hero.object.position.y += y;
+    hero.object.position.z += z;
   }
 
   /** The hero alone, in the middle of the picture. */
   function showAction(videoTime) {
     const walk = DIRECTIONAL_WALKS[chosenAction];
     const time = videoTime % (walk?.length ?? ACTION_LENGTH);
+    const spot = env.characterAnchor;
     let tracked = 0; // How far the camera follows him along z.
-    if (walk) tracked = poseDirectionalWalk(hero, chosenAction, time) * walk.track;
-    else {
-      const turn = HERO_ACTIONS[chosenAction].turn ?? ACTION_TURN;
-      hero.setAction(chosenAction, time, { turn, showProps: true });
+    let place = null; // The location's own door, seat or bed, if he uses that.
+    if (chosenAction === 'open_door' && env.hasDoor) place = env.useDoor(hero, time);
+    else if (BED_ACTIONS.includes(chosenAction) && env.bedAnchor) place = env.useBed(hero, chosenAction, time);
+    else if (SEAT_ACTIONS.includes(chosenAction) && env.seatAnchor && (chosenAction !== 'write' || env.seatAnchor.desk)) {
+      place = env.useSeat(hero, chosenAction, time);
+    } else {
+      if (walk) tracked = poseDirectionalWalk(hero, chosenAction, time) * walk.track;
+      else {
+        const turn = HERO_ACTIONS[chosenAction].turn ?? ACTION_TURN;
+        hero.setAction(chosenAction, time, { turn, showProps: true });
+      }
+      moveTo(spot);
     }
     const blink = Math.max(0, 1 - Math.abs(time - 2.2) / 0.09);
     hero.setExpression(chosenExpression ?? HERO_ACTIONS[chosenAction]?.expression ?? 'happy', { blink });
     box.visible = false;
     confetti.group.visible = false;
-    const view = ACTION_VIEWS[chosenAction] ?? {};
-    const { zoom = walk ? WALK_ZOOM : 1, above = 0.35 } = view;
+    const pose = cameraPose();
+    const view = (place && SET_VIEWS[chosenAction]) ?? ACTION_VIEWS[chosenAction] ?? {};
+    const { zoom = walk ? WALK_ZOOM : 1, above = pose.above } = view;
     const x = (view.x ?? 0) * hero.height;
-    const y = (view.y ?? FRAME_CENTER) * fit;
-    const height = frame.height * zoom * fit;
-    const distance = height / 2 / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-    camera.position.set(x, y + above, distance + tracked);
-    camera.lookAt(x, y, tracked);
+    const y = (view.y ?? (place ? FRAME_CENTER : pose.y)) * fit;
+    const height = frame.height * zoom * (place ? 1 : pose.zoom) * fit;
+    const distance = height / 2 / pose.slope;
+    const center = place?.position ?? { x: spot.x, y: spot.y, z: spot.z + tracked };
+    const orbit = place?.orbit ?? 0;
+    const target = new THREE.Vector3(
+      center.x + x * Math.cos(orbit), center.y + y, center.z - x * Math.sin(orbit),
+    );
+    camera.position.set(Math.sin(orbit) * distance, above, Math.cos(orbit) * distance).add(target);
+    camera.lookAt(target);
   }
 
   return {
@@ -300,13 +363,17 @@ export function createDemoScene() {
 
     /**
      * Puts the character at the wheel of a vehicle, in its own color, instead of the story
-     * or action. They come back with null.
+     * or action. Vehicles always drive in the city street. Everything comes back with null.
      */
     setVehicle(name) {
       const next = name ? createVehicle(name) : null;
       removeVehicle();
       vehicle = next;
-      if (vehicle) scene.add(vehicle.object);
+      if (vehicle) {
+        scene.add(vehicle.object);
+        env.setDriving(true);
+      }
+      resetStage();
     },
 
     /** Repaints the vehicle, or gives it back its own color with null. */
@@ -317,6 +384,38 @@ export function createDemoScene() {
     /** The color the chosen vehicle came in. */
     get vehicleColor() {
       return vehicle?.color ?? null;
+    },
+
+    environments: {
+      '': [{ name: OPEN_FIELD, label: 'Open Field / Default' }],
+      ...ENVIRONMENT_SECTIONS,
+    },
+    timesOfDay: TIMES_OF_DAY,
+
+    /** The builder itself. To change the set use setEnvironment(), which also lights it. */
+    get environment() {
+      return env;
+    },
+
+    /**
+     * Changes the set: setEnvironment('kitchen', { seed, wallColor, timeOfDay, props }), or
+     * all of it in one object, with `location`. What is left out stays locked: see
+     * createEnvironment().
+     */
+    setEnvironment(location, options = {}) {
+      env.build(typeof location === 'string' ? { ...options, location } : location);
+      resetStage();
+    },
+
+    /** Changes only the light: 'day', 'sunset' or 'night'. */
+    setTimeOfDay(mode) {
+      env.build({ timeOfDay: mode });
+      resetStage();
+    },
+
+    /** Leaves the location's door open, or closes it again. */
+    setDoorOpen(isOpen) {
+      env.setDoorOpen(isOpen);
     },
 
     setAspect(aspect) {
@@ -332,6 +431,7 @@ export function createDemoScene() {
     },
 
     update(time) {
+      env.update(time);
       if (vehicle) {
         showVehicle(time);
         return;
@@ -357,6 +457,10 @@ export function createDemoScene() {
         rightY: pose.rightY + breath * 0.012 + pose.wave * 0.02,
         rightX: pose.rightX + pose.wave * 0.13,
       }, trail);
+      // In a location he starts out right in the middle.
+      const anchor = env.characterAnchor;
+      const spot = env.active ? { ...anchor, x: anchor.x - HOME } : anchor;
+      moveTo(spot);
 
       const { expression, from, mix } = chosenExpression
         ? { expression: chosenExpression }
@@ -365,18 +469,20 @@ export function createDemoScene() {
       hero.setExpression(expression, { from, mix, blink });
 
       box.visible = prop.size > 0.001 && prop.y < 6;
-      box.position.set(BOX_X + boxX + prop.shake * Math.sin(storyTime * 55) * 0.03, prop.y, 0.05);
+      box.position.set(spot.x + BOX_X + boxX + prop.shake * Math.sin(storyTime * 55) * 0.03, spot.y + prop.y, spot.z + 0.05);
       box.rotation.y = -0.35;
       box.scale.set(prop.size * (2 - prop.squash), prop.size * prop.squash, prop.size * (2 - prop.squash));
-      confetti.group.position.x = boxX;
+      confetti.group.position.set(spot.x + boxX, spot.y, spot.z);
       confetti.update(storyTime - BURST);
 
       // Close-ups may not crop the action in narrow formats.
+      const shot = cameraPose();
       const zoom = Math.max(view.zoom, Math.min(1, 2.5 / frame.width));
-      const distance = (frame.height * zoom * fit) / 2 / Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-      const centerY = THREE.MathUtils.lerp(FRAME_CENTER, view.y, (1 - zoom) / (1 - view.zoom || 1)) * fit;
-      camera.position.set(view.x + view.orbit * distance, centerY + 0.35, distance);
-      camera.lookAt(view.x, centerY, 0);
+      const distance = (frame.height * zoom * shot.zoom * fit) / 2 / shot.slope;
+      const centerY = spot.y + THREE.MathUtils.lerp(shot.y, view.y, (1 - zoom) / (1 - view.zoom || 1)) * fit;
+      const x = spot.x + view.x;
+      camera.position.set(x + view.orbit * distance, centerY + shot.above, spot.z + distance);
+      camera.lookAt(x, centerY, spot.z);
     },
   };
 }

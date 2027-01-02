@@ -6,6 +6,7 @@ import {
 import { HAIR_COLORS, HAIR_STYLES, HATS } from './engine/characterSystem/headwear.js';
 import { exportVideo } from './export/index.js';
 import { createDemoScene } from './scene/demoScene.js';
+import { newEpisodeSeed } from './scenes/environments.js';
 import { Stage } from './stage.js';
 
 const $ = (id) => document.getElementById(id);
@@ -44,6 +45,13 @@ const ui = {
   vehicle: $('vehicle'),
   vehicleColorField: $('vehicle-color-field'),
   vehicleColor: $('vehicle-color'),
+  environmentField: $('environment-field'),
+  environment: $('environment'),
+  timeOfDayField: $('time-of-day-field'),
+  timeOfDay: $('time-of-day'),
+  episodeSeedField: $('episode-seed-field'),
+  episodeSeed: $('episode-seed'),
+  newVariation: $('new-variation'),
   life: $('life'),
   export: $('export'),
   progress: $('progress'),
@@ -403,6 +411,60 @@ if (vehicles) {
   });
 }
 
+const { environments, timesOfDay } = stage.content;
+if (environments) {
+  for (const [title, places] of Object.entries(environments)) {
+    const options = places.map(({ name, label }) => new Option(label, name));
+    if (title) {
+      const section = document.createElement('optgroup');
+      section.label = title;
+      section.append(...options);
+      ui.environment.add(section);
+    } else ui.environment.append(...options);
+  }
+  for (const [name, label] of Object.entries(timesOfDay)) ui.timeOfDay.add(new Option(label, name));
+
+  // The episode is remembered, so that all parts of a video get the same set, even when
+  // they are made on different days.
+  const STORED = 'episode';
+  function showEnvironment() {
+    const { location, seed, timeOfDay } = stage.content.environment;
+    ui.environment.value = location;
+    ui.timeOfDay.value = timeOfDay;
+    ui.episodeSeed.value = seed;
+  }
+  function chooseEnvironment(options) {
+    stage.content.setEnvironment(options);
+    const { location, seed, timeOfDay } = stage.content.environment;
+    try {
+      localStorage.setItem(STORED, JSON.stringify({ location, seed, timeOfDay }));
+    } catch {
+      // Storage is off: the episode then lasts until the page is closed.
+    }
+    showEnvironment();
+    showFrame(animation.frame);
+  }
+  try {
+    const stored = JSON.parse(localStorage.getItem(STORED));
+    if (stored) stage.content.setEnvironment(stored);
+  } catch {
+    // Nothing usable was stored: start with the default.
+  }
+  showEnvironment();
+
+  ui.environment.addEventListener('change', () => chooseEnvironment({ location: ui.environment.value }));
+  ui.timeOfDay.addEventListener('change', () => chooseEnvironment({ timeOfDay: ui.timeOfDay.value }));
+  ui.episodeSeed.addEventListener('change', () => {
+    const seed = ui.episodeSeed.value.trim();
+    if (seed) chooseEnvironment({ seed });
+    else showEnvironment(); // An episode always has one.
+  });
+  ui.newVariation.addEventListener('click', () => {
+    chooseEnvironment({ seed: newEpisodeSeed(stage.content.environment.seed) });
+  });
+  for (const field of [ui.environmentField, ui.timeOfDayField, ui.episodeSeedField]) field.hidden = false;
+}
+
 if (life) {
   for (const input of ui.life.querySelectorAll('[data-life]')) {
     const key = input.dataset.life;
@@ -431,7 +493,7 @@ ui.export.addEventListener('click', () => {
 
 document.addEventListener('keydown', (event) => {
   if (event.code !== 'Space' || exportAbort) return;
-  if (event.target.closest('button, select, summary, a, input[type="radio"], input[type="checkbox"], input[type="color"]')) return;
+  if (event.target.closest('button, select, summary, a, input[type="radio"], input[type="checkbox"], input[type="color"], input[type="text"]')) return;
   event.preventDefault();
   setPlaying(!animation.playing);
 });

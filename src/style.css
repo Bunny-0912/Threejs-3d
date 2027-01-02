@@ -62,7 +62,7 @@ select {
 }
 
 :is(button, select, summary, a):focus-visible,
-input:is([type='range'], [type='checkbox'], [type='color']):focus-visible,
+input:is([type='range'], [type='checkbox'], [type='color'], [type='text']):focus-visible,
 .segmented input:focus-visible + span {
   outline: 2px solid var(--text);
   outline-offset: 2px;
@@ -194,6 +194,9 @@ input:is([type='range'], [type='checkbox'], [type='color']):focus-visible,
 #action-field,
 #vehicle-field,
 #vehicle-color-field,
+#environment-field,
+#time-of-day-field,
+#episode-seed-field,
 #life {
   grid-column: 1 / -1;
 }
@@ -251,6 +254,24 @@ input:is([type='range'], [type='checkbox'], [type='color']):focus-visible,
   cursor: pointer;
 }
 
+#episode-seed-field {
+  flex-wrap: wrap;
+}
+
+#episode-seed {
+  flex: 1 1 120px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--text);
+  font: inherit;
+  font-size: 16px; /* Smaller text makes iOS zoom in on focus. */
+}
+
+#episode-seed-field button,
 #outfit-colors-field button {
   padding: 0 14px;
   border: 1px solid var(--line);
@@ -403,7 +424,10 @@ input:is([type='range'], [type='checkbox'], [type='color']):focus-visible,
   #expression-field,
   #action-field,
   #vehicle-field,
-  #vehicle-color-field {
+  #vehicle-color-field,
+  #environment-field,
+  #time-of-day-field,
+  #episode-seed-field {
     grid-column: span 2;
   }
 }

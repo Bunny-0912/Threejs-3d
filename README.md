@@ -94,6 +94,8 @@ const bounds = driveVehicle(taxi, hero, time, yaw);
 const { position, target } = frameBox(bounds, { yaw, elevation: 0.15, aspect: camera.aspect, fov: camera.fov });
 ```
 
+In a street, a yard or the garage, the vehicle stays in the chosen environment. The other rooms have no space for one, so it is shown on the open field.
+
 Vehicles are measured against a teen 1.65 units tall and enlarged to the size of the characters on stage. Call `leaveVehicle(hero)` when the ride is over.
 
 ### 2.5D characters
@@ -137,3 +139,32 @@ hero.faceCamera(camera);
 - `src/scene/demoScene.js`: demo scene and GSAP keyframes
 - `src/export/`: WebCodecs exporter and MediaRecorder fallback
 - `src/config.js`: format presets and bitrate
+
+### Environments
+
+The Environment menu puts the characters in one of 14 sets from `src/scenes/environments.js`, each with its own lighting for day, sunset and night.
+
+- **Home & yard**: `living_room`, `kitchen`, `bedroom`, `porch_yard`, `garage`
+- **School & campus**: `classroom`, `school_hallway`, `school_cafeteria`, `playground`
+- **Market, office & city**: `supermarket`, `office`, `city_street`, `restaurant_cafe`, `hospital_room`
+
+The **Episode Seed** decides wall colors, furniture, props and layout. It stays locked, and the browser remembers it, so parts 1, 2 and 3 of a video match. Write it down to use it in another browser. **New Video Variation** makes a new seed: only press it for a new episode.
+
+Every set has a hinged door, and the `open_door` action uses it. In code:
+
+```js
+const env = createEnvironment();
+scene.add(env.object);
+env.build({
+  location: 'living_room',
+  seed: 'EP-1001',
+  wallColor: '#A9CFE4',
+  timeOfDay: 'night',
+  props: { hide: ['rug'], add: [{ type: 'plant', at: [2, -3], color: '#4D96FF' }] },
+});
+
+// In update(time):
+env.useDoor(hero, time); // Or env.closeDoor().
+```
+
+Settings left out stay as they were, except that a new location starts without the last one's `wallColor` and `props`. `env.look` has the colors for the scene's lights, sky and ground. The demo scene applies them: there, call `setEnvironment()` with the same options.

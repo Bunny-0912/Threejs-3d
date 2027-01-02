@@ -106,6 +106,19 @@
           Vehicle Color
           <input type="color" id="vehicle-color" autocomplete="off" disabled />
         </label>
+        <label class="field" id="environment-field" hidden>
+          Environment
+          <select id="environment" autocomplete="off"></select>
+        </label>
+        <label class="field" id="time-of-day-field" hidden>
+          Time of Day
+          <select id="time-of-day" autocomplete="off"></select>
+        </label>
+        <div class="field" id="episode-seed-field" hidden>
+          <label for="episode-seed">Episode Seed</label>
+          <input type="text" id="episode-seed" maxlength="40" autocomplete="off" spellcheck="false" title="Keep the same seed for every part of a video" />
+          <button id="new-variation" type="button">New Video Variation</button>
+        </div>
         <details id="life" hidden>
           <summary>Lifelike motion</summary>
           <div class="life-controls">
