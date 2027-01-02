@@ -69,10 +69,8 @@
        "duration": 2,
        "camera": {
         "shot": "medium",
-        "move": "slow_push_in",
         "on": "Blue"
-       },
-       "transition": "cut"
+       }
       }
      ]
     },
@@ -80,15 +78,12 @@
      "location": "kitchen",
      "timeOfDay": "day",
      "actors": {
-      "Hero": {
-       "at": "left",
-       "expression": "happy"
-      },
       "Mom": {
-       "at": "right"
+       "at": "left",
+       "expression": "excited"
       },
-      "Pink": {
-       "at": "back_left"
+      "Hero": {
+       "at": "right"
       }
      },
      "beats": [
@@ -102,10 +97,36 @@
        "duration": 2,
        "camera": {
         "shot": "over_shoulder",
-        "move": "handheld_breathe",
         "on": "Hero"
-       },
-       "transition": "cut"
+       }
+      }
+     ]
+    },
+    {
+     "location": "dining_room",
+     "timeOfDay": "day",
+     "actors": {
+      "Red": {
+       "at": "left",
+       "expression": "smug"
+      },
+      "Pink": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "medium",
+        "on": "Pink"
+       }
       }
      ]
     },
@@ -115,16 +136,10 @@
      "actors": {
       "Hero": {
        "at": "left",
-       "expression": "happy"
+       "expression": "shocked"
       },
       "Dad": {
        "at": "right"
-      },
-      "Villain": {
-       "at": "far_left"
-      },
-      "Grandma": {
-       "at": "far_right"
       }
      },
      "beats": [
@@ -138,22 +153,20 @@
        "duration": 2,
        "camera": {
         "shot": "closeup",
-        "move": "arc_orbit",
         "on": "Dad"
-       },
-       "transition": "cut"
+       }
       }
      ]
     },
     {
-     "location": "porch_yard",
+     "location": "kids_room",
      "timeOfDay": "day",
      "actors": {
-      "Hero": {
+      "Kid": {
        "at": "left",
-       "expression": "happy"
+       "expression": "determined"
       },
-      "Red": {
+      "Hero": {
        "at": "right"
       }
      },
@@ -167,11 +180,37 @@
       {
        "duration": 2,
        "camera": {
-        "shot": "low_angle",
-        "move": "pan_slide",
+        "shot": "medium",
         "on": "Hero"
-       },
-       "transition": "cut"
+       }
+      }
+     ]
+    },
+    {
+     "location": "bathroom",
+     "timeOfDay": "day",
+     "actors": {
+      "Grandma": {
+       "at": "left",
+       "expression": "proud"
+      },
+      "Hero": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "over_shoulder",
+        "on": "Hero"
+       }
       }
      ]
     },
@@ -185,9 +224,6 @@
       },
       "Police": {
        "at": "right"
-      },
-      "Grandma": {
-       "at": "back"
       }
      },
      "beats": [
@@ -200,11 +236,65 @@
       {
        "duration": 2,
        "camera": {
-        "shot": "dutch_tilt",
-        "move": "crash_zoom",
+        "shot": "medium",
         "on": "Police"
-       },
-       "transition": "cut"
+       }
+      }
+     ]
+    },
+    {
+     "location": "front_yard",
+     "timeOfDay": "day",
+     "actors": {
+      "Teacher": {
+       "at": "left",
+       "expression": "excited"
+      },
+      "Hero": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "closeup",
+        "on": "Hero"
+       }
+      }
+     ]
+    },
+    {
+     "location": "backyard",
+     "timeOfDay": "day",
+     "actors": {
+      "Villain": {
+       "at": "left",
+       "expression": "smug"
+      },
+      "Hero": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "medium",
+        "on": "Hero"
+       }
       }
      ]
     },
@@ -214,9 +304,9 @@
      "actors": {
       "Hero": {
        "at": "left",
-       "expression": "happy"
+       "expression": "shocked"
       },
-      "Teacher": {
+      "Courier": {
        "at": "right"
       }
      },
@@ -230,11 +320,9 @@
       {
        "duration": 2,
        "camera": {
-        "shot": "medium",
-        "move": "arc_orbit",
-        "on": "Hero"
-       },
-       "transition": "cut"
+        "shot": "over_shoulder",
+        "on": "Courier"
+       }
       }
      ]
     },
@@ -244,6 +332,62 @@
      "actors": {
       "Hero": {
        "at": "left",
+       "expression": "determined"
+      },
+      "Blue": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "medium",
+        "on": "Blue"
+       }
+      }
+     ]
+    },
+    {
+     "location": "school_cafeteria",
+     "timeOfDay": "day",
+     "actors": {
+      "Mom": {
+       "at": "left",
+       "expression": "proud"
+      },
+      "Hero": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "closeup",
+        "on": "Hero"
+       }
+      }
+     ]
+    },
+    {
+     "location": "library",
+     "timeOfDay": "day",
+     "actors": {
+      "Red": {
+       "at": "left",
        "expression": "happy"
       },
       "Pink": {
@@ -260,63 +404,22 @@
       {
        "duration": 2,
        "camera": {
-        "shot": "closeup",
-        "move": "pan_slide",
-        "on": "Pink"
-       },
-       "transition": "cut"
-      }
-     ]
-    },
-    {
-     "location": "school_cafeteria",
-     "timeOfDay": "day",
-     "actors": {
-      "Hero": {
-       "at": "left",
-       "expression": "happy"
-      },
-      "Villain": {
-       "at": "right"
-      },
-      "Blue": {
-       "at": "far_right"
-      }
-     },
-     "beats": [
-      {
-       "duration": 2,
-       "camera": {
-        "shot": "wide"
-       }
-      },
-      {
-       "duration": 2,
-       "camera": {
         "shot": "medium",
-        "move": "slow_push_in",
-        "on": "Hero"
-       },
-       "transition": "cut"
+        "on": "Pink"
+       }
       }
      ]
     },
     {
-     "location": "playground",
+     "location": "science_lab",
      "timeOfDay": "day",
      "actors": {
       "Hero": {
        "at": "left",
-       "expression": "happy"
+       "expression": "excited"
       },
-      "Kid": {
+      "Dad": {
        "at": "right"
-      },
-      "Mom": {
-       "at": "far_left"
-      },
-      "Red": {
-       "at": "far_right"
       }
      },
      "beats": [
@@ -330,22 +433,48 @@
        "duration": 2,
        "camera": {
         "shot": "over_shoulder",
-        "move": "handheld_breathe",
-        "on": "Kid"
-       },
-       "transition": "cut"
+        "on": "Dad"
+       }
       }
      ]
     },
     {
-     "location": "school_restroom",
+     "location": "principal_office",
      "timeOfDay": "day",
      "actors": {
-      "Hero": {
+      "Kid": {
        "at": "left",
-       "expression": "happy"
+       "expression": "smug"
       },
+      "Hero": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "medium",
+        "on": "Hero"
+       }
+      }
+     ]
+    },
+    {
+     "location": "school_gym",
+     "timeOfDay": "day",
+     "actors": {
       "Grandma": {
+       "at": "left",
+       "expression": "shocked"
+      },
+      "Hero": {
        "at": "right"
       }
      },
@@ -360,10 +489,120 @@
        "duration": 2,
        "camera": {
         "shot": "closeup",
-        "move": "arc_orbit",
         "on": "Hero"
-       },
-       "transition": "cut"
+       }
+      }
+     ]
+    },
+    {
+     "location": "restroom",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "determined"
+      },
+      "Police": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "medium",
+        "on": "Police"
+       }
+      }
+     ]
+    },
+    {
+     "location": "school_gate",
+     "timeOfDay": "day",
+     "actors": {
+      "Teacher": {
+       "at": "left",
+       "expression": "proud"
+      },
+      "Hero": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "over_shoulder",
+        "on": "Hero"
+       }
+      }
+     ]
+    },
+    {
+     "location": "playground",
+     "timeOfDay": "day",
+     "actors": {
+      "Villain": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Hero": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "medium",
+        "on": "Hero"
+       }
+      }
+     ]
+    },
+    {
+     "location": "sports_field",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "excited"
+      },
+      "Courier": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "closeup",
+        "on": "Courier"
+       }
       }
      ]
     },
@@ -373,13 +612,10 @@
      "actors": {
       "Hero": {
        "at": "left",
-       "expression": "happy"
+       "expression": "smug"
       },
-      "Courier": {
+      "Blue": {
        "at": "right"
-      },
-      "Red": {
-       "at": "back_left"
       }
      },
      "beats": [
@@ -392,11 +628,121 @@
       {
        "duration": 2,
        "camera": {
-        "shot": "low_angle",
-        "move": "pan_slide",
-        "on": "Courier"
-       },
-       "transition": "cut"
+        "shot": "medium",
+        "on": "Blue"
+       }
+      }
+     ]
+    },
+    {
+     "location": "toy_shop",
+     "timeOfDay": "day",
+     "actors": {
+      "Mom": {
+       "at": "left",
+       "expression": "shocked"
+      },
+      "Hero": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "over_shoulder",
+        "on": "Hero"
+       }
+      }
+     ]
+    },
+    {
+     "location": "bakery",
+     "timeOfDay": "day",
+     "actors": {
+      "Red": {
+       "at": "left",
+       "expression": "determined"
+      },
+      "Pink": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "medium",
+        "on": "Pink"
+       }
+      }
+     ]
+    },
+    {
+     "location": "cafe",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "proud"
+      },
+      "Dad": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "closeup",
+        "on": "Dad"
+       }
+      }
+     ]
+    },
+    {
+     "location": "restaurant",
+     "timeOfDay": "day",
+     "actors": {
+      "Kid": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Hero": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "medium",
+        "on": "Hero"
+       }
       }
      ]
     },
@@ -404,11 +750,11 @@
      "location": "office",
      "timeOfDay": "day",
      "actors": {
-      "Hero": {
+      "Grandma": {
        "at": "left",
-       "expression": "happy"
+       "expression": "excited"
       },
-      "Boss": {
+      "Hero": {
        "at": "right"
       }
      },
@@ -422,16 +768,126 @@
       {
        "duration": 2,
        "camera": {
-        "shot": "dutch_tilt",
-        "move": "crash_zoom",
+        "shot": "over_shoulder",
         "on": "Hero"
-       },
-       "transition": "cut"
+       }
       }
      ]
     },
     {
-     "location": "restaurant_cafe",
+     "location": "meeting_room",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "smug"
+      },
+      "Police": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "medium",
+        "on": "Police"
+       }
+      }
+     ]
+    },
+    {
+     "location": "police_station",
+     "timeOfDay": "day",
+     "actors": {
+      "Teacher": {
+       "at": "left",
+       "expression": "shocked"
+      },
+      "Hero": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "closeup",
+        "on": "Hero"
+       }
+      }
+     ]
+    },
+    {
+     "location": "hospital_room",
+     "timeOfDay": "day",
+     "actors": {
+      "Villain": {
+       "at": "left",
+       "expression": "determined"
+      },
+      "Hero": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "medium",
+        "on": "Hero"
+       }
+      }
+     ]
+    },
+    {
+     "location": "cinema_hall",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "proud"
+      },
+      "Courier": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "over_shoulder",
+        "on": "Courier"
+       }
+      }
+     ]
+    },
+    {
+     "location": "gym",
      "timeOfDay": "day",
      "actors": {
       "Hero": {
@@ -453,26 +909,21 @@
        "duration": 2,
        "camera": {
         "shot": "medium",
-        "move": "arc_orbit",
         "on": "Blue"
-       },
-       "transition": "cut"
+       }
       }
      ]
     },
     {
-     "location": "hospital_room",
+     "location": "city_street",
      "timeOfDay": "day",
      "actors": {
-      "Hero": {
-       "at": "left",
-       "expression": "happy"
-      },
       "Mom": {
-       "at": "right"
+       "at": "left",
+       "expression": "excited"
       },
-      "Pink": {
-       "at": "back"
+      "Hero": {
+       "at": "right"
       }
      },
      "beats": [
@@ -486,29 +937,21 @@
        "duration": 2,
        "camera": {
         "shot": "closeup",
-        "move": "pan_slide",
         "on": "Hero"
-       },
-       "transition": "cut"
+       }
       }
      ]
     },
     {
-     "location": "gym_fitness",
+     "location": "village_square",
      "timeOfDay": "day",
      "actors": {
-      "Hero": {
+      "Red": {
        "at": "left",
-       "expression": "happy"
+       "expression": "smug"
       },
-      "Dad": {
+      "Pink": {
        "at": "right"
-      },
-      "Villain": {
-       "at": "far_left"
-      },
-      "Grandma": {
-       "at": "far_right"
       }
      },
      "beats": [
@@ -522,22 +965,20 @@
        "duration": 2,
        "camera": {
         "shot": "medium",
-        "move": "slow_push_in",
-        "on": "Dad"
-       },
-       "transition": "cut"
+        "on": "Pink"
+       }
       }
      ]
     },
     {
-     "location": "cinema_hall",
+     "location": "alley",
      "timeOfDay": "day",
      "actors": {
       "Hero": {
        "at": "left",
-       "expression": "happy"
+       "expression": "shocked"
       },
-      "Red": {
+      "Dad": {
        "at": "right"
       }
      },
@@ -552,26 +993,49 @@
        "duration": 2,
        "camera": {
         "shot": "over_shoulder",
-        "move": "handheld_breathe",
-        "on": "Hero"
-       },
-       "transition": "cut"
+        "on": "Dad"
+       }
       }
      ]
     },
     {
-     "location": "city_street",
+     "location": "park",
      "timeOfDay": "day",
      "actors": {
-      "Hero": {
+      "Kid": {
        "at": "left",
-       "expression": "happy"
+       "expression": "determined"
       },
-      "Police": {
+      "Hero": {
        "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
       },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "medium",
+        "on": "Hero"
+       }
+      }
+     ]
+    },
+    {
+     "location": "train_station",
+     "timeOfDay": "day",
+     "actors": {
       "Grandma": {
-       "at": "far_right"
+       "at": "left",
+       "expression": "proud"
+      },
+      "Hero": {
+       "at": "right"
       }
      },
      "beats": [
@@ -585,10 +1049,8 @@
        "duration": 2,
        "camera": {
         "shot": "closeup",
-        "move": "arc_orbit",
-        "on": "Police"
-       },
-       "transition": "cut"
+        "on": "Hero"
+       }
       }
      ]
     },
@@ -600,7 +1062,7 @@
        "at": "left",
        "expression": "happy"
       },
-      "Teacher": {
+      "Police": {
        "at": "right"
       }
      },
@@ -614,11 +1076,93 @@
       {
        "duration": 2,
        "camera": {
-        "shot": "low_angle",
-        "move": "pan_slide",
+        "shot": "medium",
+        "on": "Police"
+       }
+      }
+     ]
+    },
+    {
+     "location": "beach",
+     "timeOfDay": "day",
+     "actors": {
+      "Teacher": {
+       "at": "left",
+       "expression": "excited"
+      },
+      "Hero": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "over_shoulder",
         "on": "Hero"
-       },
-       "transition": "cut"
+       }
+      }
+     ]
+    },
+    {
+     "location": "forest",
+     "timeOfDay": "day",
+     "actors": {
+      "Villain": {
+       "at": "left",
+       "expression": "smug"
+      },
+      "Hero": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "medium",
+        "on": "Hero"
+       }
+      }
+     ]
+    },
+    {
+     "location": "mountain_lake",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "shocked"
+      },
+      "Courier": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "closeup",
+        "on": "Courier"
+       }
       }
      ]
     },
@@ -627,9 +1171,10 @@
      "timeOfDay": "night",
      "actors": {
       "Hero": {
-       "at": "left"
+       "at": "left",
+       "expression": "shocked"
       },
-      "Mom": {
+      "Dad": {
        "at": "right"
       }
      },
@@ -637,62 +1182,41 @@
       {
        "duration": 2,
        "camera": {
-        "shot": "wide",
-        "move": "drone_orbit"
+        "shot": "wide"
+       }
+      }
+     ]
+    },
+    {
+     "location": "front_yard",
+     "timeOfDay": "sunset",
+     "actors": {
+      "Kid": {
+       "at": "left",
+       "expression": "determined"
+      },
+      "Hero": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
        }
       }
      ]
     },
     {
      "location": "city_street",
-     "timeOfDay": "sunset",
-     "actors": {
-      "Hero": {
-       "at": "left"
-      },
-      "Mom": {
-       "at": "right"
-      }
-     },
-     "beats": [
-      {
-       "duration": 2,
-       "camera": {
-        "shot": "wide",
-        "move": "drone_orbit"
-       }
-      }
-     ]
-    },
-    {
-     "location": "hospital_room",
-     "timeOfDay": "sunset",
-     "actors": {
-      "Hero": {
-       "at": "left"
-      },
-      "Mom": {
-       "at": "right"
-      }
-     },
-     "beats": [
-      {
-       "duration": 2,
-       "camera": {
-        "shot": "wide",
-        "move": "drone_orbit"
-       }
-      }
-     ]
-    },
-    {
-     "location": "playground",
      "timeOfDay": "night",
      "actors": {
-      "Hero": {
-       "at": "left"
+      "Grandma": {
+       "at": "left",
+       "expression": "proud"
       },
-      "Mom": {
+      "Hero": {
        "at": "right"
       }
      },
@@ -700,46 +1224,154 @@
       {
        "duration": 2,
        "camera": {
-        "shot": "wide",
-        "move": "drone_orbit"
+        "shot": "wide"
+       }
+      }
+     ]
+    },
+    {
+     "location": "village_square",
+     "timeOfDay": "sunset",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Police": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      }
+     ]
+    },
+    {
+     "location": "forest",
+     "timeOfDay": "night",
+     "actors": {
+      "Teacher": {
+       "at": "left",
+       "expression": "excited"
+      },
+      "Hero": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      }
+     ]
+    },
+    {
+     "location": "beach",
+     "timeOfDay": "sunset",
+     "actors": {
+      "Villain": {
+       "at": "left",
+       "expression": "smug"
+      },
+      "Hero": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
        }
       }
      ]
     },
     {
      "location": "bedroom",
+     "timeOfDay": "night",
      "actors": {
       "Hero": {
-       "at": "center",
-       "action": "call_phone"
+       "at": "left",
+       "expression": "shocked"
+      },
+      "Courier": {
+       "at": "right"
       }
      },
      "beats": [
       {
        "duration": 2,
        "camera": {
-        "shot": "medium"
+        "shot": "wide"
        }
       }
      ]
     },
     {
-     "location": "kitchen",
+     "location": "mountain_lake",
+     "timeOfDay": "sunset",
      "actors": {
       "Hero": {
        "at": "left",
-       "action": "think_pose"
+       "expression": "determined"
       },
-      "Mom": {
-       "at": "right",
-       "action": "drink"
+      "Blue": {
+       "at": "right"
       }
      },
      "beats": [
       {
        "duration": 2,
        "camera": {
-        "shot": "medium"
+        "shot": "wide"
+       }
+      }
+     ]
+    },
+    {
+     "location": "alley",
+     "timeOfDay": "night",
+     "actors": {
+      "Mom": {
+       "at": "left",
+       "expression": "proud"
+      },
+      "Hero": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      }
+     ]
+    },
+    {
+     "location": "train_station",
+     "timeOfDay": "sunset",
+     "actors": {
+      "Red": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Pink": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
        }
       }
      ]

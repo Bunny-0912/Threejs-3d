@@ -7,7 +7,7 @@ This repo turns a story script plus the user's own voiceover recordings into a f
 1. **No TTS.** Never generate, clone or download a voice, with any tool or connector. The user always uploads their own recordings. If one is missing, ask for it.
 2. **No new web UI** buttons or panels. The engine runs from `scripts/renderEpisode.mjs`. `episode.html` is the page it films, without controls.
 3. **Keep everything that exists.** Never rename, remove or restyle a character, vehicle, location, expression or action unless asked.
-4. **Save tokens.** For engine changes, only check that `npm run build` passes. Take no browser screenshots and make no test videos unless asked. When the picture itself changes, one `--sheet` of `episodes/look_check.json` shows all 18 locations at once. Render when the user asks for an episode.
+4. **Save tokens.** For engine changes, only check that `npm run build` passes. Take no browser screenshots and make no test videos unless asked. When the picture itself changes, one `--sheet` of `episodes/look_check.json` shows all 40 locations at once. Render when the user asks for an episode.
 5. **Music and effects come from `src/audio/soundEngine.js`.** They are synthesized, so there is nothing to license. Add no audio files except the voiceover.
 6. **Everything drawn is a pure function of time.** No `Math.random()`, clocks or accumulated deltas. Use `createRandom(seed)`.
 7. **Keep the locked look**, described under "Look". Never randomize a color, and only give somebody a `look`, `hair` or `hairColor` when the user asks: the preset's own clothes, hair and skin are final.
@@ -241,15 +241,18 @@ The code is the source of truth: `CATALOG` in `src/story/catalog.js`.
 
 `sedan`, `suv`, `pickup_truck`, `sports_car`, `limousine`, `usa_police_car`, `ambulance`, `fire_truck`, `yellow_school_bus`, `city_bus`, `taxi`, `delivery_van`, `semi_truck`, `bicycle`, `motorcycle`, `delivery_scooter`.
 
-They drive only in `city_street`, `railway_crossing` and `open_field`. Wheels turn with the distance driven, and emergency lights flash.
+They drive only in `city_street`, `school_gate`, `railway_crossing` and `open_field`. Wheels turn with the distance driven, and emergency lights flash.
 
-### Locations (18, plus `open_field`)
+### Locations (40, plus `open_field`)
 
-- **Home:** `living_room`, `kitchen`, `bedroom`, `porch_yard`, `garage`
-- **School:** `classroom`, `school_hallway`, `school_cafeteria`, `playground`, `school_restroom`
-- **Town:** `supermarket`, `office`, `restaurant_cafe`, `hospital_room`, `gym_fitness`, `cinema_hall`, `city_street`, `railway_crossing`
+- **Home (9):** `living_room`, `kitchen`, `dining_room`, `bedroom`, `kids_room`, `bathroom`, `garage`, `front_yard`, `backyard`
+- **School (11):** `classroom`, `school_hallway`, `school_cafeteria`, `library`, `science_lab`, `principal_office`, `school_gym`, `restroom`, `school_gate`, `playground`, `sports_field`
+- **Shops & work (11):** `supermarket`, `toy_shop`, `bakery`, `cafe`, `restaurant`, `office`, `meeting_room`, `police_station`, `hospital_room`, `cinema_hall`, `gym`
+- **Town & outdoors (9):** `city_street`, `village_square`, `alley`, `park`, `train_station`, `railway_crossing`, `beach`, `forest`, `mountain_lake`
 
-No door: `playground`, `city_street`, `railway_crossing`, `open_field`. There, door entrances come from the left. No `seat`: `garage`, `school_restroom`, `supermarket`, `open_field`. A `bed` is only in `bedroom` and `hospital_room`.
+No door: every outdoor place except `front_yard`, so `backyard`, `school_gate`, `playground`, `sports_field`, `open_field` and all of Town & outdoors. There, door entrances come from the left. No `seat`: `garage`, `restroom`, `open_field`. A `bed` is only in `bedroom`, `kids_room` and `hospital_room`.
+
+Older names still work in storyboards: `porch_yard` is `front_yard`, `gym_fitness` is `gym`, `restaurant_cafe` is `cafe`, `school_restroom` is `restroom`.
 
 ### Camera
 
@@ -303,8 +306,8 @@ One move a shot, and it still travels at the cut.
 ## Look
 
 - **Characters:** ink outlines in dark indigo `#1B1D36`. White ball heads, a third of the height, without a neck, and with one soft lavender crescent, `#DCD8F0`. Clothes have a soft gradient, two darker bands, and creases where elbows and knees bend.
-- **Sets:** no outlines at all. Faint brush strokes (they must never look like scratches), wood grain and leaves from canvas textures, a slightly different tone for every plank and tile, brick walls, crowns of leaf clumps, and corners that darken softly. Painted light and shade, pools of warm window light, polished floors that reflect, haze and paler ridges in the distance, and a blurred piece close to the camera in `wide` and `medium` shots.
-- **Colors:** each location has one fixed pastel palette, in `PALETTES` of `src/scenes/environments.js`. Only a scene's `wallColor` changes it.
+- **Sets:** real 3D pieces with clean surfaces: no brush strokes and nothing that looks like a flat painting. Thin ink outlines on furniture, trees and other objects, thinner than those of the characters, but none on walls and floors. Full brick walls, wallpaper patterns, metro tiles, planks and checkered floors are built brick by brick. Round leafy trees, grass blades, houses with red roofs and shutters, and mountains with snow. Hard, slanted sunlight with clear shadows, polished floors that reflect, and a few blurred leaves close to the camera in some `wide` and `medium` shots.
+- **Colors:** rich and saturated. Each location has one fixed `palette` in `src/scenes/locations.js`. Only a scene's `wallColor` changes it. Walls are never near white, so the white heads stand out.
 
 ## Directing well
 
@@ -330,5 +333,6 @@ One move a shot, and it still travels at the cut.
 - `src/camera/cameraDirector.js`: every shot and move. `depthOfField.js`: the lens blur
 - `src/audio/soundEngine.js`: music, effects and the mix
 - `src/episode.js`: `window.loadEpisode()`, `window.seek(t)`, `window.captureFrame(t)`
-- `src/scenes/paint.js`: the strokes, grain and leaves on every set, and the shade in its corners. It only varies a color around its own average
+- `src/scenes/locations.js`: the 40 sets and their palettes. To add one: an entry in `LOCATIONS` and its name in `LOCATION_SECTIONS`; the catalog follows
+- `src/scenes/rooms.js`: walls, floors, doors, houses, streets, lawns, horizon and sky. `props.js`: furniture and things. `kit.js`: shapes, materials, ink and light. `environments.js`: puts a set on the stage. `paint.js`: wood grain, grass and the shade in corners
 - `src/engine/characterSystem/`, `src/props/`, `src/scenes/`: characters, vehicles, locations. The README describes them.

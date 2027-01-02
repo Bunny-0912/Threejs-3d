@@ -5,7 +5,7 @@ import { EXPRESSIONS } from '../engine/characterSystem/faceTexture.js';
 import { HAIR_STYLES } from '../engine/characterSystem/headwear.js';
 import { HERO_ACTIONS } from '../engine/characterSystem/heroCharacter.js';
 import { VEHICLES } from '../props/vehicles.js';
-import { ENVIRONMENT_SECTIONS, OPEN_FIELD, TIMES_OF_DAY } from '../scenes/environments.js';
+import { ENVIRONMENT_SECTIONS, LOCATION_FACTS, OPEN_FIELD, TIMES_OF_DAY } from '../scenes/environments.js';
 
 /* Every name a storyboard may use. The script parser checks stories against these lists. */
 
@@ -43,13 +43,18 @@ export const CATALOG = {
 
 /** Other words for locations. They only ever lead to the place they name. */
 const LOCATION_WORDS = {
-  lounge: 'living_room', drawing_room: 'living_room', porch: 'porch_yard', yard: 'porch_yard', front_yard: 'porch_yard',
-  class_room: 'classroom', hallway: 'school_hallway', school_corridor: 'school_hallway', cafeteria: 'school_cafeteria',
-  school_canteen: 'school_cafeteria', play_ground: 'playground', school_playground: 'playground', basketball_court: 'playground',
-  restroom: 'school_restroom', school_bathroom: 'school_restroom', school_toilet: 'school_restroom', grocery_store: 'supermarket',
-  super_market: 'supermarket', restaurant: 'restaurant_cafe', cafe: 'restaurant_cafe', hospital: 'hospital_room',
-  gym: 'gym_fitness', cinema: 'cinema_hall', movie_theater: 'cinema_hall', street: 'city_street', city: 'city_street',
-  railway: 'railway_crossing', level_crossing: 'railway_crossing', field: OPEN_FIELD,
+  lounge: 'living_room', drawing_room: 'living_room', dining_hall: 'dining_room', nursery: 'kids_room', childrens_room: 'kids_room', child_room: 'kids_room',
+  kid_s_room: 'kids_room', porch: 'front_yard', yard: 'front_yard', porch_yard: 'front_yard', house: 'front_yard', back_yard: 'backyard', back_garden: 'backyard', garden: 'backyard',
+  class_room: 'classroom', hallway: 'school_hallway', school_corridor: 'school_hallway', corridor: 'school_hallway', cafeteria: 'school_cafeteria',
+  school_canteen: 'school_cafeteria', canteen: 'school_cafeteria', school_library: 'library', lab: 'science_lab', laboratory: 'science_lab', principals_office: 'principal_office',
+  principal_s_office: 'principal_office', headmasters_office: 'principal_office', gymnasium: 'school_gym', basketball_court: 'school_gym', toilet: 'restroom', school_restroom: 'restroom',
+  school_bathroom: 'restroom', school_toilet: 'restroom', school: 'school_gate', school_entrance: 'school_gate', school_building: 'school_gate',
+  play_ground: 'playground', school_playground: 'playground', football_field: 'sports_field', soccer_field: 'sports_field', running_track: 'sports_field', stadium: 'sports_field',
+  grocery_store: 'supermarket', super_market: 'supermarket', toy_store: 'toy_shop', bread_shop: 'bakery', coffee_shop: 'cafe', restaurant_cafe: 'cafe', diner: 'restaurant',
+  conference_room: 'meeting_room', hospital: 'hospital_room', gym_fitness: 'gym', fitness_gym: 'gym', cinema: 'cinema_hall', movie_theater: 'cinema_hall',
+  street: 'city_street', city: 'city_street', village: 'village_square', town_square: 'village_square', square: 'village_square', market: 'village_square', back_alley: 'alley',
+  railway_station: 'train_station', station: 'train_station', platform: 'train_station', railway: 'railway_crossing', level_crossing: 'railway_crossing',
+  seaside: 'beach', woods: 'forest', jungle: 'forest', campsite: 'forest', lake: 'mountain_lake', mountain: 'mountain_lake', mountains: 'mountain_lake', field: OPEN_FIELD,
 };
 
 /** The location a storyboard means, such as 'playground' for "The Playground", or null. */
@@ -72,20 +77,18 @@ export const GROUPS = [
   ['far_left', 'left', 'center', 'right', 'far_right'],
 ];
 
-const NO_DOOR = [OPEN_FIELD, 'playground', 'city_street', 'railway_crossing'];
-const OUTDOORS = [...NO_DOOR, 'porch_yard'];
 export const BACK_WALL = -7;
 
 /** The middle of a location's door, { x, y }, or null where there is none. */
-export const doorOf = (location) => (NO_DOOR.includes(location) ? null : location === 'porch_yard' ? { x: -2.9, y: 0.3 } : { x: -5.3, y: 0 });
-export const isIndoor = (location) => !OUTDOORS.includes(location);
+export const doorOf = (location) => LOCATION_FACTS[location]?.door ?? null;
+export const isIndoor = (location) => Boolean(LOCATION_FACTS[location]) && !LOCATION_FACTS[location].outdoors;
 
 /**
  * Where vehicles drive: along `axis`, in the lane at `lane` of the other axis. Like in the
  * US they keep to the right, so the direction decides the lane.
  */
 export const ROADS = {
-  city_street: { axis: 'x', forward: -5.4, backward: -10.6, y: 0 },
+  ...Object.fromEntries(Object.keys(LOCATION_FACTS).filter((name) => LOCATION_FACTS[name].road).map((name) => [name, { axis: 'x', forward: -5.4, backward: -10.6, y: 0 }])),
   open_field: { axis: 'x', forward: -5, backward: -9.5, y: 0 },
   railway_crossing: { axis: 'z', forward: -1.75, backward: 1.75, y: 0 },
 };

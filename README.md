@@ -159,15 +159,16 @@ hero.faceCamera(camera);
 
 ### Environments
 
-The Environment menu puts the characters in one of 18 sets from `src/scenes/environments.js`, each with its own lighting for day, sunset and night.
+The Environment menu puts the characters in one of 40 sets from `src/scenes/locations.js`, each with its own lighting for day, sunset and night.
 
-- **Home & yard**: `living_room`, `kitchen`, `bedroom`, `porch_yard`, `garage`
-- **School & campus**: `classroom`, `school_hallway`, `school_cafeteria`, `playground`, `school_restroom`
-- **Market, office & city**: `supermarket`, `office`, `restaurant_cafe`, `hospital_room`, `gym_fitness`, `cinema_hall`, `city_street`, `railway_crossing`
+- **Home (9):** `living_room`, `kitchen`, `dining_room`, `bedroom`, `kids_room`, `bathroom`, `garage`, `front_yard`, `backyard`
+- **School (11):** `classroom`, `school_hallway`, `school_cafeteria`, `library`, `science_lab`, `principal_office`, `school_gym`, `restroom`, `school_gate`, `playground`, `sports_field`
+- **Shops & work (11):** `supermarket`, `toy_shop`, `bakery`, `cafe`, `restaurant`, `office`, `meeting_room`, `police_station`, `hospital_room`, `cinema_hall`, `gym`
+- **Town & outdoors (9):** `city_street`, `village_square`, `alley`, `park`, `train_station`, `railway_crossing`, `beach`, `forest`, `mountain_lake`
 
 The **Episode Seed** arranges furniture and small props. Colors are fixed for each location and never change with it. It stays locked, and the browser remembers it, so parts 1, 2 and 3 of a video match. Write it down to use it in another browser. **New Video Variation** makes a new seed: only press it for a new episode.
 
-Every set except `playground`, `city_street` and `railway_crossing` has a hinged door, and the `open_door` action uses it. In code:
+Every indoor set and `front_yard` have a hinged door, and the `open_door` action uses it. In code:
 
 ```js
 const env = createEnvironment();

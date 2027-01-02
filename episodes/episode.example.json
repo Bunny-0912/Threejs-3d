@@ -43,7 +43,7 @@
           "location": "living_room",
           "actors": { "Rafi": { "at": "center", "expression": "relieved" } },
           "beats": [
-            { "speaker": "Rafi", "text": "অফিসার, ফোনটা পেয়ে গেছি।", "transition": "iris_wipe", "camera": { "shot": "split_screen" }, "split": [{ "who": "Rafi", "location": "living_room" }, { "who": "Officer", "location": "office" }] },
+            { "speaker": "Rafi", "text": "অফিসার, ফোনটা পেয়ে গেছি।", "transition": "iris_wipe", "camera": { "shot": "split_screen" }, "split": [{ "who": "Rafi", "location": "living_room" }, { "who": "Officer", "location": "police_station" }] },
             { "duration": 2, "camera": { "shot": "wide", "move": "drone_orbit" }, "actors": { "Rafi": { "action": "jump", "expression": "victorious" } }, "sfx": ["victory_fanfare"], "vfx": ["heart_pop"] }
           ]
         }
