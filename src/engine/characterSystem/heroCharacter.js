@@ -109,6 +109,8 @@ export const LIFE_DEFAULTS = {
   lookAround: true, // The eyes glance left, right, up and at the camera.
   lookX: 0, lookY: 0, // Added to the glances, -1 to 1: positive is screen right and up.
   isTalking: false, // Moves the mouth, and any hand that is free, with a shrug now and then.
+  mouth: null, // While talking: the lips of a recording, { open, round } from 0 to 1.
+  gestures: 1, // Strength of the talking hands.
   breathing: 1, // Strength of the breathing and weight shifting. 0 is off.
   headTurning: true, // The head follows the glances.
   headYaw: 0, headPitch: 0, // Added to the head, in radians: positive is screen right and up.
@@ -158,14 +160,14 @@ function speechAt(time) {
 }
 
 /** Conversational hands, nods and a shrug, repeating every 5 seconds. Changes `pose`. */
-function addTalkingGestures(pose, time) {
+function addTalkingGestures(pose, time, strength = 1) {
   const t = euclideanModulo(time, GLANCES_LENGTH);
   const during = (from, to) => THREE.MathUtils.smoothstep(t, from, from + 0.35)
     * (1 - THREE.MathUtils.smoothstep(t, to - 0.4, to));
   const both = during(3.2, 4.7);
   const gesture = { right: Math.max(during(0.2, 2), both), left: Math.max(during(1.7, 3.1), both) };
   const beat = wave(time, 0.625);
-  const upright = (1 - Math.abs(Math.sin(pose.pitch))) * (1 - pose.asleep);
+  const upright = (1 - Math.abs(Math.sin(pose.pitch))) * (1 - pose.asleep) * strength;
   const shrug = during(3.4, 4.3) * upright;
 
   for (const name of ['left', 'right']) {
@@ -325,7 +327,7 @@ export function createHeroCharacter(character = DEFAULT_CHARACTER, { life = { ..
     lastPose = [settings, trail];
     const pose = { ...REST_POSE, ...settings };
     const drag = dragOf(pose, trail);
-    if (life.isTalking) addTalkingGestures(pose, life.time);
+    if (life.isTalking) addTalkingGestures(pose, life.time, life.gestures);
     asleep = pose.asleep;
 
     const breath = wave(life.time, 2.5) * life.breathing;
@@ -534,7 +536,7 @@ export function createHeroCharacter(character = DEFAULT_CHARACTER, { life = { ..
         blink: Math.max(asleep, (life.autoBlink ? blinkAt(life.time) : options.blink) ?? 0),
         lookX: (options.lookX ?? 0) + glance.x + life.lookX,
         lookY: (options.lookY ?? 0) + glance.y + life.lookY,
-        talk: life.isTalking && !asleep ? speechAt(life.time) : options.talk,
+        talk: life.isTalking && !asleep ? life.mouth ?? speechAt(life.time) : options.talk,
         time: life.time,
       });
     },

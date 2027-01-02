@@ -38,6 +38,20 @@ Videos are 5 to 60 seconds long, at 30 or 60 fps, and have no sound.
 
 Replace `src/scene/demoScene.js`. Everything drawn must depend only on the `time` passed to `update(time)`: no `Math.random()`, clocks or accumulated deltas. That is what keeps the preview and the export identical. If the scene loads anything first, return a `ready` promise and exports wait for it.
 
+## Automatic episodes
+
+`npm run episode` turns a storyboard and your own voiceover recordings into a finished episode with camera work, lip-sync, music and sound effects, without opening a browser window.
+
+```bash
+npm run episode -- --plan
+```
+
+```bash
+npm run episode -- --final
+```
+
+It needs `ffmpeg` and Playwright with Chromium. See [CLAUDE.md](CLAUDE.md) for the storyboard format and every setting.
+
 ## The hero
 
 `src/engine/characterSystem/heroCharacter.js` builds the 3D toon hero, and `src/scene/demoScene.js` tells his story.
@@ -142,15 +156,15 @@ hero.faceCamera(camera);
 
 ### Environments
 
-The Environment menu puts the characters in one of 14 sets from `src/scenes/environments.js`, each with its own lighting for day, sunset and night.
+The Environment menu puts the characters in one of 18 sets from `src/scenes/environments.js`, each with its own lighting for day, sunset and night.
 
 - **Home & yard**: `living_room`, `kitchen`, `bedroom`, `porch_yard`, `garage`
-- **School & campus**: `classroom`, `school_hallway`, `school_cafeteria`, `playground`
-- **Market, office & city**: `supermarket`, `office`, `city_street`, `restaurant_cafe`, `hospital_room`
+- **School & campus**: `classroom`, `school_hallway`, `school_cafeteria`, `playground`, `school_restroom`
+- **Market, office & city**: `supermarket`, `office`, `restaurant_cafe`, `hospital_room`, `gym_fitness`, `cinema_hall`, `city_street`, `railway_crossing`
 
 The **Episode Seed** decides wall colors, furniture, props and layout. It stays locked, and the browser remembers it, so parts 1, 2 and 3 of a video match. Write it down to use it in another browser. **New Video Variation** makes a new seed: only press it for a new episode.
 
-Every set has a hinged door, and the `open_door` action uses it. In code:
+Every set except `playground`, `city_street` and `railway_crossing` has a hinged door, and the `open_door` action uses it. In code:
 
 ```js
 const env = createEnvironment();

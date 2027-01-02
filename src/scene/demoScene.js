@@ -5,6 +5,7 @@ import {
   CHARACTER_PRESETS, CHARACTER_SECTIONS, characterPreset, DEFAULT_CHARACTER,
 } from '../engine/characterSystem/characterPresets.js';
 import { EXPRESSIONS, expressionAt } from '../engine/characterSystem/faceTexture.js';
+import { applyCamera, cameraAt, CAMERA_MOVES, CAMERA_SHOTS, handheldBreathe, ROOM_BOUNDS } from '../camera/cameraDirector.js';
 import { createHeroCharacter, HERO_ACTIONS, REST_POSE, TRAIL } from '../engine/characterSystem/heroCharacter.js';
 import {
   createVehicle, driveVehicle, frameBox, leaveVehicle, VEHICLE_SECTIONS, VEHICLES, vehicleAngle,
@@ -25,9 +26,9 @@ const ACTION_LENGTH = 5; // Seconds. Every hero action loops or finishes within 
 const ACTION_TURN = 0.75;
 const WALK_CADENCE = 1.3; // Step cycles (two steps) per second in the directional walks.
 /** How everything but the vehicle is set up. Vehicles need more room: see showVehicle(). */
-const STAGE = { distance: 8.4, near: 0.1, far: 80, fog: [14, 34], sun: [-3.2, 6.5, 5.5], shadow: [-4.5, 4.5, 5, -4, 1, 18], bias: 0.03 };
+export const STAGE = { distance: 8.4, near: 0.1, far: 80, fog: [14, 34], sun: [-3.2, 6.5, 5.5], shadow: [-4.5, 4.5, 5, -4, 1, 18], bias: 0.03 };
 const VEHICLE_SUN = new THREE.Vector3(-1.2, 6.5, 6).normalize(); // Lights the front and the driver's side.
-const SKY_FAR = 300; // Reaches past the sky of the locations outdoors.
+export const SKY_FAR = 300; // Reaches past the sky of the locations outdoors.
 const WALK_ZOOM = 1.15; // Keeps his feet in the picture when he comes close.
 
 /**
@@ -151,7 +152,7 @@ function walkTurnAway(time) {
  * `environment`, { location, seed, timeOfDay }, and setEnvironment(options).
  *
  * Stories set the stage with setEnvironment(location, options), setTimeOfDay(mode) and
- * setDoorOpen(isOpen).
+ * setDoorOpen(isOpen), and the camera with setCamera({ shot, move }).
  *
  * Rule for clean exports: everything drawn must be a function of time. No
  * Math.random(), no clocks and no "+= delta" inside update().
@@ -206,6 +207,7 @@ export function createDemoScene() {
   let frame = { width: 1, height: 1 };
   let chosenExpression = null;
   let chosenAction = null;
+  let chosenCamera = null;
 
   /** The stage at the size that suits the characters, in the colors of the location. */
   function resetStage() {
@@ -242,6 +244,32 @@ export function createDemoScene() {
     return { ...pose, slope: Math.tan(THREE.MathUtils.degToRad(pose.fov / 2)) };
   }
 
+  /** Aims at `target` from where the camera is, with a little sway, and never through a wall. */
+  function aim(target, time, amount = 1) {
+    const sway = handheldBreathe(time, amount);
+    camera.position.x += sway.x;
+    camera.position.y += sway.y;
+    if (env.active && env.look.indoor && !vehicle) {
+      camera.position.x = THREE.MathUtils.clamp(camera.position.x, ...ROOM_BOUNDS.x);
+      // The room has no front wall, so there the camera may stand back.
+      camera.position.z = Math.max(camera.position.z, ROOM_BOUNDS.z[0]);
+    }
+    camera.lookAt(target);
+    camera.rotateZ(sway.roll);
+  }
+
+  /** The hero in one of the director's shots, if setCamera() chose one. */
+  function directCamera(time) {
+    if (!chosenCamera) return;
+    const { x, y, z } = hero.object.position;
+    const length = chosenCamera.duration ?? ACTION_LENGTH;
+    applyCamera(camera, cameraAt({
+      ...chosenCamera,
+      subjects: [{ id: 'hero', x, y, z, height: hero.height, turn: hero.object.rotation.y }],
+      time: time % length, duration: length, clock: time, aspect: camera.aspect, indoor: Boolean(env.active && env.look.indoor),
+    }));
+  }
+
   /** The hero at the wheel, with the camera as far away as the vehicle and the format need. */
   function showVehicle(time) {
     const { yaw, elevation } = vehicleAngle(vehicle, camera.aspect);
@@ -253,7 +281,7 @@ export function createDemoScene() {
 
     const { position, target, distance } = frameBox(bounds, { yaw, elevation, aspect: camera.aspect, fov: FOV });
     camera.position.copy(position);
-    camera.lookAt(target);
+    aim(target, time, distance / STAGE.distance);
 
     // The ground has to reach the horizon behind a bicycle and a bus.
     const size = distance / STAGE.distance;
@@ -325,7 +353,8 @@ export function createDemoScene() {
       center.x + x * Math.cos(orbit), center.y + y, center.z - x * Math.sin(orbit),
     );
     camera.position.set(Math.sin(orbit) * distance, above, Math.cos(orbit) * distance).add(target);
-    camera.lookAt(target);
+    aim(target, videoTime);
+    directCamera(videoTime);
   }
 
   return {
@@ -418,6 +447,17 @@ export function createDemoScene() {
       env.setDoorOpen(isOpen);
     },
 
+    cameraShots: CAMERA_SHOTS,
+    cameraMoves: CAMERA_MOVES,
+
+    /**
+     * Films the hero with the camera director: setCamera({ shot: 'closeup', move:
+     * 'slow_push_in', duration: 3 }). Goes back to the scene's own camera with null.
+     */
+    setCamera(options) {
+      chosenCamera = options ?? null;
+    },
+
     setAspect(aspect) {
       // Fit the action's width and the hero's height, whichever needs more room.
       const height = Math.max(FRAME_HEIGHT, 3.2 / aspect);
@@ -482,7 +522,8 @@ export function createDemoScene() {
       const centerY = spot.y + THREE.MathUtils.lerp(shot.y, view.y, (1 - zoom) / (1 - view.zoom || 1)) * fit;
       const x = spot.x + view.x;
       camera.position.set(x + view.orbit * distance, centerY + shot.above, spot.z + distance);
-      camera.lookAt(x, centerY, spot.z);
+      aim(new THREE.Vector3(x, centerY, spot.z), time);
+      directCamera(time);
     },
   };
 }
@@ -669,7 +710,7 @@ function createConfetti() {
   };
 }
 
-function createClouds() {
+export function createClouds() {
   const group = new THREE.Group();
   const material = toonMaterial('#FFFFFF', { fog: false });
   const puffs = [[0, 0, 1], [-0.85, -0.16, 0.66], [0.85, -0.12, 0.72]];

@@ -22,3 +22,7 @@ logs
 .idea
 .DS_Store
 Thumbs.db
+
+# Rendered videos. Storyboards and voiceovers in episodes/ are kept.
+episodes/output/*
+!episodes/output/.gitkeep
