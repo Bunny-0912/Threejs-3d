@@ -303,7 +303,7 @@ One move a shot, and it still travels at the cut.
 ## Look
 
 - **Characters:** ink outlines in dark indigo `#1B1D36`. White ball heads, a third of the height, without a neck, and with one soft lavender crescent, `#DCD8F0`. Clothes have a soft gradient, two darker bands, and creases where elbows and knees bend.
-- **Sets:** no outlines at all. Painted light and shade, pools of warm window light, polished floors that reflect, haze in the distance, and a blurred piece close to the camera in `wide` and `medium` shots.
+- **Sets:** no outlines at all. Faint brush strokes (they must never look like scratches), wood grain and leaves from canvas textures, a slightly different tone for every plank and tile, brick walls, crowns of leaf clumps, and corners that darken softly. Painted light and shade, pools of warm window light, polished floors that reflect, haze and paler ridges in the distance, and a blurred piece close to the camera in `wide` and `medium` shots.
 - **Colors:** each location has one fixed pastel palette, in `PALETTES` of `src/scenes/environments.js`. Only a scene's `wallColor` changes it.
 
 ## Directing well
@@ -330,4 +330,5 @@ One move a shot, and it still travels at the cut.
 - `src/camera/cameraDirector.js`: every shot and move. `depthOfField.js`: the lens blur
 - `src/audio/soundEngine.js`: music, effects and the mix
 - `src/episode.js`: `window.loadEpisode()`, `window.seek(t)`, `window.captureFrame(t)`
+- `src/scenes/paint.js`: the strokes, grain and leaves on every set, and the shade in its corners. It only varies a color around its own average
 - `src/engine/characterSystem/`, `src/props/`, `src/scenes/`: characters, vehicles, locations. The README describes them.

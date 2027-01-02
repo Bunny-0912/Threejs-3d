@@ -106,11 +106,13 @@ function createEpisodeScene(timeline, mouth) {
     return vehicles.get(key);
   }
 
-  function light({ look, active }, centerX) {
+  function light(env, centerX) {
+    const { look, active } = env;
     scene.background.set(look.backdrop);
     scene.fog.color.set(look.backdrop);
     [scene.fog.near, scene.fog.far] = look.fog ?? STAGE.fog;
     floor.material.color.set(look.ground);
+    env.paintFloor(floor.material);
     ambient.color.copy(look.ambient);
     sun.color.copy(look.sun);
     clouds.visible = !active;

@@ -218,6 +218,7 @@ export function createDemoScene() {
     scene.background.set(look.backdrop);
     scene.fog.color.set(look.backdrop);
     floor.material.color.set(look.ground);
+    env.paintFloor(floor.material);
     ambient.color.copy(look.ambient);
     sun.color.copy(look.sun);
 

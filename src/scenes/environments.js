@@ -4,6 +4,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { actionPose, DOOR_ACTION, RIG } from '../engine/characterSystem/heroCharacter.js';
 import { paintRamp, toonMaterial } from '../engine/characterSystem/toon.js';
+import { PAINT_TILE, paintGround, paintMaterial } from './paint.js';
 
 /*
  * Sets for the stories: 18 American locations, standing on y = 0. Everything in a set
@@ -157,6 +158,23 @@ const glyph = (letter) => LETTERS[letter] ?? LETTERS[' '];
 /** The width of a text in pixels. */
 const textWidth = (words) => [...words].reduce((sum, letter) => sum + glyph(letter)[0].length + 1, -1);
 
+/** Same numbers for the same place, so what is painted there never moves. */
+const scatter = (...at) => {
+  const value = Math.sin(at.reduce((sum, part, i) => sum + part * [12.9898, 78.233, 37.719, 9.151][i], 0.5)) * 43758.5453;
+  return value - Math.floor(value);
+};
+const HSL = {};
+const isLeaf = (color) => {
+  const { h, s } = new THREE.Color(color).getHSL(HSL);
+  return h > 0.3 && h < 0.43 && s > 0.27;
+};
+const isWood = (color) => {
+  const { h, s, l } = new THREE.Color(color).getHSL(HSL);
+  return h > 0.035 && h < 0.115 && s > 0.2 && s < 0.68 && l > 0.3 && l < 0.76;
+};
+/** How much of the brush, the wood grain and the leaves a surface takes. */
+const PAINTS = { brush: [0.2, 0, 0], wood: [0.12, 0.72, 0], leaf: [0.15, 0, 0.8], faint: [0.1, 0, 0], none: [0, 0, 0] };
+
 /**
  * Collects the parts of a set and bakes them into a few meshes: a whole location then
  * takes no more draw calls than one character. Boxes and cylinders are placed by the
@@ -184,9 +202,11 @@ class Kit {
     this.within(new THREE.Matrix4().makeRotationY(turn).setPosition(x, y, z), build);
   }
 
-  push(layer, source, matrix, color) {
+  push(layer, source, matrix, color, paint) {
     const geometry = source.index ? source.toNonIndexed() : source;
-    geometry.deleteAttribute('uv');
+    geometry.userData.round = source.type === 'SphereGeometry' || source.type === 'CylinderGeometry';
+    geometry.userData.ball = source.type === 'SphereGeometry';
+    this.paint(geometry, layer, matrix, color, paint);
     if (color) {
       const { r, g, b } = new THREE.Color(color);
       const { count } = geometry.attributes.position;
@@ -198,7 +218,7 @@ class Kit {
       const tall = max.y - min.y;
       // Painted by hand, so to speak: warm and light at the top, cooler and darker below.
       // Small things only get a little of it, or they would look dirty.
-      const depth = layer === 'solid' || layer === 'wall' ? clamp(tall / 1.6, 0, 1) * 0.2 : 0;
+      const depth = layer === 'solid' || layer === 'wall' ? clamp(tall / 1.6, 0, 1) * 0.27 : 0;
       for (let i = 0; i < count; i += 1) {
         const low = depth * (1 - (position.getY(i) - min.y) / (tall || 1)) ** 1.4;
         colors.set([r * (1 - low * 1.15), g * (1 - low * 1.1), b * (1 - low * 0.55)], i * 3);
@@ -207,6 +227,44 @@ class Kit {
     } else if (matrix) geometry.applyMatrix4(matrix);
     geometry.applyMatrix4(this.matrix);
     this.parts[layer].push(geometry);
+  }
+
+  /**
+   * Lays the paint on a shape: `uv` in the picture of the strokes, and how much of which. Flat
+   * sides get it straight on with the grain along the longest side, round ones all around.
+   */
+  paint(geometry, layer, matrix, color, paint) {
+    const { position, normal, uv } = geometry.attributes;
+    geometry.computeBoundingBox();
+    const size = geometry.boundingBox.getSize(new THREE.Vector3()).toArray();
+    const biggest = Math.max(...size);
+    const { ball } = geometry.userData;
+    let kind = paint ?? 'none';
+    if (!paint && color && layer !== 'haze') {
+      if (ball && isLeaf(color)) kind = 'leaf';
+      else if (layer === 'glow' || biggest < 0.45 || size.filter((side) => side < 0.3).length > 1) kind = 'faint';
+      else kind = isWood(color) ? 'wood' : 'brush';
+    }
+    const { elements } = matrix ? this.matrix.clone().multiply(matrix) : this.matrix;
+    const shift = [scatter(elements[12], elements[13], elements[14]), scatter(elements[14], elements[12], elements[13])];
+    const round = geometry.userData.round && kind !== 'leaf';
+    const at = new Float32Array(position.count * 2);
+    const amounts = new Float32Array(position.count * 3);
+    for (let i = 0; i < position.count; i += 1) {
+      amounts.set(PAINTS[kind], i * 3);
+      if (round) {
+        at.set([uv.getY(i) * size[1] / PAINT_TILE + shift[0], uv.getX(i) * Math.max(size[0], size[2]) * 3 / PAINT_TILE + shift[1]], i * 2);
+        continue;
+      }
+      // All three corners of a triangle look the same way.
+      const first = i - (i % 3);
+      const facing = [0, 1, 2].map((axis) => Math.abs(normal.getComponent(first, axis) + normal.getComponent(first + 1, axis) + normal.getComponent(first + 2, axis)));
+      const skip = facing.indexOf(Math.max(...facing));
+      const axes = [0, 1, 2].filter((axis) => axis !== skip).sort((a, b) => size[b] - size[a]);
+      at.set(axes.map((axis, j) => position.getComponent(i, axis) / PAINT_TILE + shift[j]), i * 2);
+    }
+    geometry.setAttribute('uv', new THREE.BufferAttribute(at, 2));
+    geometry.setAttribute('paint', new THREE.BufferAttribute(amounts, 3));
   }
 
   /** `r` rounds the edges and `tilt` turns it around its middle. */
@@ -226,9 +284,55 @@ class Kit {
     this.push(layer, new THREE.CylinderGeometry(top, bottom, h, sides), matrix, color);
   }
 
-  ball([rx, ry, rz], [x, y, z], color, { layer = 'solid', sides = roundness(Math.max(rx, ry, rz)) } = {}) {
+  ball([rx, ry, rz], [x, y, z], color, { layer = 'solid', sides = roundness(Math.max(rx, ry, rz)), crown = true } = {}) {
     const matrix = new THREE.Matrix4().setPosition(x, y, z);
     this.push(layer, new THREE.SphereGeometry(1, sides, Math.ceil(sides * 0.6)).scale(rx, ry, rz), matrix, color);
+    if (crown && Math.min(rx, ry, rz) > 0.28 && isLeaf(color)) this.foliage([rx, ry, rz], [x, y, z], color, layer);
+  }
+
+  /** Clumps of leaves all over a crown, lit from above, so its edge is ragged like a painted one. */
+  foliage([rx, ry, rz], [x, y, z], color, layer) {
+    const count = layer === 'glow' ? 22 : 64;
+    for (let i = 0; i < count; i += 1) {
+      const up = 1 - (2 * (i + 0.5)) / count;
+      const angle = i * 2.39996 + scatter(x, y, z) * TAU;
+      const ring = Math.sqrt(1 - up * up);
+      const s = lerp(0.17, 0.3, scatter(i, x, z));
+      const tone = scatter(z, i, y) * 0.16;
+      const paint = up > -0.1 ? lighter(color, clamp(up, 0, 1) * 0.16 + tone * 0.7) : darker(color, 0.1 - up * 0.16 + tone);
+      const tilt = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(up * 0.9, angle, scatter(i, y) * 3));
+      tilt.setPosition(x + Math.cos(angle) * ring * rx * 0.88, y + up * ry * 0.88, z + Math.sin(angle) * ring * rz * 0.88);
+      const clump = new THREE.SphereGeometry(1, 8, 6).scale(rx * s, ry * s * 0.7, rz * s).applyMatrix4(tilt);
+      // Lit as one crown rather than as many little balls.
+      const { position, normal } = clump.attributes;
+      const out = new THREE.Vector3();
+      for (let j = 0; j < position.count; j += 1) {
+        out.set((position.getX(j) - x) / rx, (position.getY(j) - y) / ry, (position.getZ(j) - z) / rz).normalize();
+        out.lerp(new THREE.Vector3().fromBufferAttribute(normal, j), 0.3).normalize();
+        normal.setXYZ(j, out.x, out.y, out.z);
+      }
+      this.push(layer, clump, null, paint, 'leaf');
+    }
+  }
+
+  /** Bricks, with bare plaster here and there, on a wall that faces +z, `w` wide around x. */
+  bricks(w, [low, high], [x, z], color) {
+    for (let y = low, row = 0; y < high - 0.3; y += 0.32, row += 1) {
+      for (let at = -w / 2 + 0.5 + (row % 2) * 0.4; at < w / 2 - 0.5; at += 0.8) {
+        // In patches, rather than evenly.
+        if (scatter(Math.floor((at + x) / 2.4), Math.floor(y / 1.3), z) > 0.8 || scatter(at, y, x) > 0.94) continue;
+        this.box([0.72, 0.25, 0.02], [x + at, y, z], mix(darker(color, 0.14), lighter(color, 0.12), scatter(y, at)), { r: 0, layer: 'wall' });
+      }
+    }
+  }
+
+  /** Blades of grass around x, z. */
+  tuft(x, z, color, size = 1) {
+    for (let i = 0; i < 5; i += 1) {
+      const lean = (i - 2) * 0.2;
+      const h = (0.5 - Math.abs(i - 2) * 0.07) * size;
+      this.cyl([0, 0.055 * size, h], [x + lean * 0.4 * size, 0, z + (i % 2) * 0.06], i % 2 ? darker(color, 0.16) : lighter(color, 0.06), { tilt: [0, 0, -lean * 1.4], layer: 'floor', sides: 4 });
+    }
   }
 
   rod(from, to, radius, color, { layer = 'solid', sides = 10 } = {}) {
@@ -249,9 +353,9 @@ class Kit {
   }
 
   /** A patch on the floor. Higher levels, up to 5, cover lower ones, and contact shadows cover all. */
-  flat([w, d], [x, z], color, level = 2) {
+  flat([w, d], [x, z], color, level = 2, paint = 'brush') {
     const matrix = new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(x, 0.0008 * level, z);
-    this.push('floor', new THREE.PlaneGeometry(w, d), matrix, color);
+    this.push('floor', new THREE.PlaneGeometry(w, d), matrix, color, paint);
   }
 
   disc(radius, [x, z], color, level = 2, stretch = 1) {
@@ -366,7 +470,7 @@ class Kit {
       const hole = [[from, bottom], [from, top], [to, top], [to, bottom]];
       shape.holes.push(new THREE.Path(hole.map(([x, y]) => new THREE.Vector2(x, y))));
     }
-    this.push('wall', new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false }).translate(0, 0, -thick), null, color);
+    this.push('wall', new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false }).translate(0, 0, -thick), null, color, 'brush');
   }
 
   bake(materials) {
@@ -384,14 +488,14 @@ class Kit {
 }
 
 /** One of each for all sets, so switching locations compiles nothing again. */
-function createMaterials(options = {}) {
+function createMaterials(room, options = {}) {
   const basic = (settings) => new THREE.MeshBasicMaterial({ toneMapped: false, ...options, ...settings });
-  const toon = toonMaterial('#FFFFFF', { vertexColors: true, gradientMap: paintRamp, ...options });
+  const toon = paintMaterial(toonMaterial('#FFFFFF', { vertexColors: true, gradientMap: paintRamp, ...options }), { room });
   return {
     solid: toon,
     floor: toon,
     wall: toon,
-    glow: basic({ vertexColors: true }),
+    glow: paintMaterial(basic({ vertexColors: true }), { room, corners: false }),
     haze: basic({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
   };
 }
@@ -1975,22 +2079,40 @@ function buildRoom(c, { lines = 'planks', panel, tiled = false, windows = [], op
     const free = (x, y) => (x < doorway[0] || x > doorway[1] || y > DOOR.height)
       && windows.every((hole) => Math.abs(x - hole.x) > hole.w / 2 || y < hole.y || y > hole.y + hole.h);
     for (let y = 0.3; y < 5; y += 0.75) for (let x = left; x < right; x += 0.75) {
+      if (scatter(x, y) > 0.72 && [0.01, 0.37, 0.74].every((along) => [0.01, 0.37, 0.74].every((up) => free(x + along, y + up)))) {
+        k.box([0.75, 0.75, 0.004], [x + 0.375, y, back + 0.002], scatter(y, x) > 0.5 ? lighter(p.wall, 0.22) : darker(p.wall, 0.07), flat);
+      }
       if ([0.01, 0.375, 0.74].every((along) => free(x + along, y + 0.01))) k.box([0.75, 0.025, 0.01], [x + 0.375, y, back + 0.005], tint, flat);
       if ([0.01, 0.37, 0.74].every((up) => free(x + 0.01, y + up))) k.box([0.025, 0.75, 0.01], [x, y, back + 0.005], tint, flat);
     }
     k.box([right - doorway[1] - 0.2, 0.12, 0.05], [(right + doorway[1] + 0.2) / 2, 5.5, back + 0.02], p.a, flat);
   }
 
-  const line = darker(p.floor, 0.14);
-  const middle = (front + back) / 2;
+  // Every plank and tile is a little different, and the gaps between them are dark.
+  const line = darker(p.floor, 0.26);
+  const tone = (x, z) => {
+    const value = scatter(x, z, 3);
+    return value < 0.5 ? darker(p.floor, (0.5 - value) * 0.24) : lighter(p.floor, (value - 0.5) * 0.3);
+  };
+  const piece = (from, to, near, far, paint) => {
+    const [a, b] = [Math.max(from, left), Math.min(to, right)];
+    const [c0, d0] = [Math.max(near, back), Math.min(far, front)];
+    if (b > a && d0 > c0) k.flat([b - a, d0 - c0], [(a + b) / 2, (c0 + d0) / 2], tone(from, near), 1, paint);
+  };
   if (lines === 'planks') {
-    for (let z = back + 1, row = 0; z < front; z += 1, row += 1) {
-      k.flat([width, 0.035], [0, z], line, 1);
-      for (let x = left + 1.5 + (row % 2) * 2; x < right; x += 4) k.flat([0.035, 1], [x, z - 0.5], line, 1);
+    for (let z = back, row = 0; z < front; z += 1, row += 1) {
+      for (let x = left - 2.5 + (row % 2) * 2; x < right; x += 4) {
+        piece(x, x + 4, z, z + 1, 'wood');
+        if (x > left) k.flat([0.035, 1], [x, z + 0.5], line, 1.5, 'none');
+      }
+      if (row) k.flat([width, 0.035], [0, z], line, 1.5, 'none');
     }
+  } else if (lines === 'tiles') {
+    for (let z = back; z < front; z += 1.3) for (let x = left; x < right; x += 1.25) piece(x, x + 1.25, z, z + 1.3, 'brush');
+    for (let z = back + 1.3; z < front; z += 1.3) k.flat([width, 0.035], [0, z], line, 1.5, 'none');
+    for (let x = left + 1.25; x < right; x += 1.25) k.flat([0.035, front - back], [x, (front + back) / 2], line, 1.5, 'none');
   } else {
-    for (let z = back + 1.3; z < front; z += 1.3) k.flat([width, 0.035], [0, z], line, 1);
-    for (let x = left + 1.25; x < right; x += 1.25) k.flat([0.035, front - back], [x, middle], line, 1);
+    k.flat([width, front - back], [0, (front + back) / 2], p.floor, 1, 'brush');
   }
 
   if (windows.length) buildOutside(c, windows);
@@ -2000,7 +2122,7 @@ function buildRoom(c, { lines = 'planks', panel, tiled = false, windows = [], op
 }
 
 /** The light that comes in through windows: [color, strength]. */
-const DAYLIGHT = { day: ['#FFEDB8', 0.5], sunset: ['#FFB070', 0.5], night: ['#A9BEFF', 0.2] };
+const DAYLIGHT = { day: ['#FFE9A8', 0.6], sunset: ['#FFB070', 0.5], night: ['#A9BEFF', 0.2] };
 
 /**
  * Warm light from the windows: pools on the floor in the shape of their panes, and the rays
@@ -2087,6 +2209,15 @@ function buildSky(dice, details, time) {
       for (const [dx, dy, r] of [[0, 0, 1.5], [-1.6, -0.35, 1], [1.6, -0.3, 1.1], [0.6, 0.5, 1.1]]) k.ball([r * s * 1.15, r * s * 0.8, r], [dx * s, dy * s, 0], sky.cloud, glow);
     });
   }
+  // Ridges of hills behind everything, each paler than the one before it.
+  [[104, 31, 0.72], [99, 22, 0.5], [94, 14, 0.28]].forEach(([away, tall, pale], ridge) => {
+    const color = mix(sky.hill, sky.low, pale);
+    for (let i = 0; i < 40; i += 1) {
+      const angle = ((i + ridge * 0.4) / 40) * TAU;
+      const h = tall * (0.62 + 0.38 * Math.sin(i * 1.7 + ridge * 2.1) * Math.sin(i * 0.63 + ridge));
+      k.ball([12, h, 3], [Math.cos(angle) * away, 0, Math.sin(angle) * away], color, { ...glow, sides: 14, crown: false });
+    }
+  });
   if (time === 'night') {
     crescent(k, 4.2, [25, 33, -84]);
     for (let i = 0; i < 180; i += 1) {
@@ -2246,6 +2377,10 @@ const LOCATIONS = {
       });
       for (const x of [1.9, 5.1]) place('window', x, BACK, 0, { y: 3.3, w: 1.7, h: 2, outside: true, flowers: true });
       for (let z = -2.9, i = 0; z < 9; z += 1.25, i += 1) k.box([2.3, 0.02, 1.05], [door + Math.min(1, i * 0.14), 0, z], i % 2 ? '#D9D3C7' : '#CCC5B8', { layer: 'floor', r: 0 });
+      for (let i = 0; i < 46; i += 1) {
+        const [x, z] = [lerp(-15, 15, scatter(i, 1)), lerp(-3.4, -0.4, scatter(i, 2))];
+        if (Math.abs(x - door) > 1.6 && (Math.abs(x) > 4.6 || z < -2.4)) k.tuft(x, z, '#8CC878', lerp(0.6, 1.1, scatter(i, 3)));
+      }
       place('bench', 4.2, BACK);
       setSeat(4.2, BACK + 1.15, 0);
       place('bush', 6.6, BACK + 1.6);
@@ -2372,6 +2507,7 @@ const LOCATIONS = {
       // The school behind it.
       k.at(0, 0, -24, 0, () => {
         k.box([30, 8.5, 6], [0, 0, 0], p.wall);
+        k.bricks(30, [0.3, 8.3], [0, 3.01], p.wall);
         k.box([31, 0.6, 6.6], [0, 8.5, 0], p.b);
         for (let x = -12; x <= 12; x += 4) for (const y of [1.2, 5]) if (x || y > 2) k.box([2.4, 2.2, 0.2], [x, y, 3], '#9ED3EA', { r: 0 });
         k.box([2.6, 3.4, 0.2], [0, 0, 3], p.a, { r: 0 });
@@ -2472,6 +2608,7 @@ const LOCATIONS = {
         const flat = { layer: 'wall', r: 0 };
         const glass = time === 'day' ? '#9ED3EA' : LAMPLIGHT;
         k.box([w - 0.05, h, 5], [0, 0, -2.5], wall, { ...flat });
+        k.bricks(w, [5.6, h], [0, 0.01], wall);
         k.box([w + 0.15, 0.4, 5.3], [0, h, -2.4], darker(wall, 0.2), { ...flat });
         k.box([w - 0.05, 0.5, 0.1], [0, 0, 0.05], darker(wall, 0.25), flat);
         // A door, a display window, and an awning with stripes.
@@ -2550,6 +2687,10 @@ const LOCATIONS = {
         k.box([116, 0.12, 0.14], [0, 0.28, track + z], METAL, { r: 0 });
       }
 
+      for (let i = 0; i < 90; i += 1) {
+        const [x, z] = [lerp(-24, 24, scatter(i, 1)), lerp(-16, 1, scatter(i, 2))];
+        if (Math.abs(x) > 4.7 && Math.abs(z - track) > 2.6) k.tuft(x, z, '#9CCB7C', lerp(0.6, 1.3, scatter(i, 3)));
+      }
       place('crossing_gate', -4.5, track + 3.3, 0, { w: 7.2 });
       place('crossing_gate', 4.5, track - 3.3, Math.PI, { w: 7.2 });
       place('crossing_signal', 4.9, track + 3.3, 0, { y: -0.7 });
@@ -2797,8 +2938,9 @@ export function createEnvironment() {
   foreground.frustumCulled = false;
   object.add(foreground);
 
-  const materials = createMaterials();
-  const skyMaterials = createMaterials({ fog: false });
+  const room = { value: new THREE.Vector3() }; // Where its corners are. Zero outdoors.
+  const materials = createMaterials(room);
+  const skyMaterials = createMaterials(room, { fog: false });
   const domeMaterial = new THREE.MeshBasicMaterial({
     vertexColors: true, side: THREE.BackSide, fog: false, toneMapped: false, depthWrite: false,
   });
@@ -2843,7 +2985,7 @@ export function createEnvironment() {
     return {
       ambient: new THREE.Color().setRGB(...shade), sun: new THREE.Color().setRGB(...sun),
       ground, backdrop, indoor,
-      fog: indoor ? [13, 62] : [20, 96], // Hazier the further away.
+      fog: indoor ? [11, 54] : [15, 88], // Hazier the further away.
       sunAt: indoor ? SUN.indoor : SUN.outdoor,
       shadow: WIDE_SHADOW,
     };
@@ -2904,6 +3046,7 @@ export function createEnvironment() {
 
   function construct({ location, seed, timeOfDay: time, wallColor, props }) {
     if (location === OPEN_FIELD) {
+      room.value.set(0, 0, 0);
       look = fieldLook(time);
       object.visible = false;
       return;
@@ -2915,6 +3058,8 @@ export function createEnvironment() {
     const diceFor = (part) => createDice(`${seed}|${location}|${part}`, `${location}|${part}`);
     const p = paletteOf(location, wallColor);
     const sky = SKIES[time];
+    if (far) room.value.set(0, 0, 0);
+    else room.value.set(ROOM.right, ROOM.back, ROOM.height);
     const k = new Kit();
     const front = new Kit(); // Between a vehicle and its camera.
     const blink = [new Kit(), new Kit()];
@@ -2997,6 +3142,8 @@ export function createEnvironment() {
     object,
     build,
     unframe,
+    /** Lets the floor, which belongs to the scene, look painted like the set on it. */
+    paintFloor: (material) => paintGround(material, room.value, shown.location !== OPEN_FIELD),
 
     get location() { return settings.location; },
     get seed() { return settings.seed; },
