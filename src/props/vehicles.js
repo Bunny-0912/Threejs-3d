@@ -931,11 +931,12 @@ export function createVehicle(name, { color } = {}) {
   object.name = name;
   object.add(shell);
 
-  function update(time) {
+  /** `roll` turns the wheels by another clock, for a vehicle that speeds up or stops. */
+  function update(time, roll = time) {
     const angle = steering(time);
     if (rim) rim.rotation.z = angle;
     for (const { mount, spin, perSecond, steers } of wheels) {
-      spin.rotation.x = time * perSecond * TAU;
+      spin.rotation.x = roll * perSecond * TAU;
       if (steers) mount.rotation.y = -angle * 0.4;
     }
     for (const tick of tickers) tick(time);
@@ -949,6 +950,8 @@ export function createVehicle(name, { color } = {}) {
 
   return {
     name, object, shell, seat, driver, rider, update,
+    /** What it covers in a second of `roll`, in its own units. */
+    speed,
     /** Its size in its own units, before VEHICLE_SCALE. */
     box,
     color: ownColor,
@@ -987,12 +990,12 @@ const HEADROOM = 0.03;
  * Cars are the same for everyone: the seat slides to fit, and a driver too tall for the
  * roof is made a little smaller. Two-wheelers come in the rider's size.
  */
-export function driveVehicle(vehicle, hero, time, yaw = 0) {
+export function driveVehicle(vehicle, hero, time, yaw = 0, roll = time) {
   const { object, shell, seat, driver, rider, box } = vehicle;
   const scale = VEHICLE_SCALE * (rider ? hero.height : 1);
   object.scale.setScalar(scale);
   object.rotation.y = yaw;
-  vehicle.update(time);
+  vehicle.update(time, roll);
 
   // `unit` is the size of one of the hero's own units here.
   let unit = (RIG.scale * hero.height) / scale;

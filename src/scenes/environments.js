@@ -2866,6 +2866,16 @@ export function createEnvironment() {
       rest();
     },
 
+    /** Swings the door for this frame, from 0 (closed) to 1 (open). Call it after update(). */
+    swingDoor(amount) {
+      if (door) door.pivot.rotation.y = DOOR.open * clamp(amount, 0, 1);
+    },
+
+    /** Hides what stands between the camera and the street, for shots of the traffic. */
+    showNearby(visible) {
+      if (nearby) nearby.visible = visible;
+    },
+
     /** Colors of the lights, the sky and the ground. The scene applies them. */
     get look() { return look; },
 

@@ -1,0 +1,283 @@
+# Master auto-production guide
+
+This repo turns a story script plus the user's own voiceover recordings into a finished 3D cartoon episode, `episodes/output/final_episode.mp4`, without a screen. Read this before any episode work.
+
+## Hard rules
+
+1. **No TTS.** Never generate, clone or download a voice, with any tool or connector. The user always uploads their own recordings. If one is missing, ask for it.
+2. **No new web UI** buttons or panels. The engine runs from `scripts/renderEpisode.mjs`. `episode.html` is the page it films, without controls.
+3. **Keep everything that exists.** Never rename, remove or restyle a character, vehicle, location, expression or action unless asked.
+4. **Save tokens.** For engine changes, only check that `npm run build` passes. Take no browser screenshots and make no test videos unless asked. Render when the user asks for an episode.
+5. **Music and effects come from `src/audio/soundEngine.js`.** They are synthesized, so there is nothing to license. Add no audio files except the voiceover.
+6. **Everything drawn is a pure function of time.** No `Math.random()`, clocks or accumulated deltas. Use `createRandom(seed)`.
+7. Use names exactly as written below. The checker lists every mistake in a storyboard at once.
+
+## Workflow: from script to video
+
+Do not render before step 5 is done.
+
+1. **Collect.** You need the story script and the voiceover files. Put recordings in `episodes/` as `.mp3`, `.m4a` or `.wav`:
+   - one per part: `part1.mp3`, `part2.mp3`... (several for one part: `part1_a.mp3`, `part1_b.mp3`, played in order)
+   - or one file for all parts
+   - or any names, listed in each part's `"voiceover"`: `"intro.mp3"` or `["a.mp3", "b.mp3"]`
+
+   Remove the last episode's recordings from `episodes/` first: every audio file there is matched to a part.
+2. **Set up.** Choose a new `seed` for a new video, such as `EP-2042`, and keep it for all parts of that video. It decides the rooms, colors and music. Define the cast once, so clothes never change.
+3. **Plan every beat** in `episodes/episode.json`. A beat is one camera shot. For each one decide:
+
+   | Question | Setting |
+   | --- | --- |
+   | Who speaks, to whom, which exact words? | `speaker`, `to`, `text` |
+   | Which angle and motion? | `camera.shot`, `camera.move` |
+   | What does everybody do and feel? | `actors` |
+   | Which sounds? | `sfx` |
+   | Does the music's mood change? | `mood` |
+   | Transition, filter, cartoon effect, title? | `transition`, `filters`, `vfx`, `title` |
+   | When does the line start in the recording? | `at` |
+
+4. **Check the timing:** `npm run episode -- --plan`. It lists the speech it heard in each recording and when every beat starts. Lips follow the recording's loudness, but only for the beat's `speaker`. So every spoken beat must cover its own words:
+   - Set `at` (seconds from the start of that recording) on each spoken beat, using the `Speech` ranges. Without `at`, time is shared out by text length and lines move to the nearest pause, which is only a guess.
+   - With one file for all parts, `at` counts from the start of the file, in every part.
+   - Silent beats, such as titles and entrances, must fall in pauses of the recording, or run under `narrator` lines.
+   - The ranges do not say which words are in them. If the match is unclear, ask the user for the time of each line.
+5. **Show the user the beat table** (time, line, shot and move, actions, sounds, mood) and get a yes, unless they said to go ahead.
+6. **Render:** `npm run episode -- --final`. For long episodes render part by part first. Finished parts are kept and reused.
+7. **Report** the file, its length, and anything that was guessed.
+
+### Commands
+
+```bash
+npm run episode -- --plan      # Check the storyboard and print its timing. Renders nothing.
+npm run episode -- --part 1    # Film one part: episodes/output/part_1.mp4
+npm run episode -- --final     # Film what is missing, then make final_episode.mp4
+```
+
+- `--draft`: half size at 15 fps, in `episodes/output/draft`. `--force`: film again. `--episode <file>`: another storyboard.
+- Needs `npm install`, `ffmpeg`, and Playwright with Chromium. Claude Code on the web has the last two. Do not install Playwright there.
+- Filming in software is slow. The script prints the time left after the first frames. Run it in the background and do not poll quickly.
+- A changed beat only refilms its part, unless it moves later parts. Changed engine code refilms everything.
+- `episodes/output/` is not in git and a cloud container is temporary, so send the user the finished video. Storyboards and voiceovers in `episodes/` are not ignored.
+
+## Storyboard
+
+`episodes/episode.example.json` is a complete example. Only `seed`, `cast` and `parts` are required.
+
+```json
+{
+  "title": "হারানো ফোন", "seed": "EP-2041", "format": "16:9",
+  "cast": {
+    "Rafi": { "character": "friend_blue" },
+    "Mina": { "character": "mom", "hair": "bob", "look": { "topColor": "#E58A7B" } }
+  },
+  "parts": [{
+    "mood": "comedy_playful",
+    "scenes": [{
+      "location": "living_room", "timeOfDay": "day",
+      "actors": { "Rafi": { "at": "left" }, "Mina": { "at": "right" } },
+      "beats": [
+        { "speaker": "Rafi", "to": "Mina", "text": "মা, আমার ফোনটা কোথায়?", "at": 0.8,
+          "camera": { "shot": "medium", "move": "slow_push_in" },
+          "actors": { "Rafi": { "expression": "panicked" } } }
+      ]
+    }]
+  }]
+}
+```
+
+**Episode:** `title`, `seed`, `format` (`16:9`, `9:16`, `1:1`), `fps` (30), `subtitles` (true), `music.volume` (0.5), `cast`, `parts`.
+
+**Cast member:** `character`, `hair`, `hairColor`, `look` with `skinColor`, `outfitStyle`, `bottoms`, `topColor`, `pantsColor`, `shoeColor`. `narrator` is always available as a speaker and is never seen.
+
+**Part:** `mood`, `voiceover`, `scenes`. **Scene:** `location`, `timeOfDay` (`day`, `sunset`, `night`), `wallColor`, `props`, `actors`, `beats`.
+
+**Beat:**
+
+| Setting | Meaning |
+| --- | --- |
+| `speaker`, `to`, `text` | Who says what to whom. Write the words exactly as recorded. |
+| `at` | When it starts, in seconds from the start of its recording |
+| `duration` | Its length. Otherwise the recording or the text decides. |
+| `camera` | `shot`, `move`, `on` (a cast name or `vehicle`), `to` (the second person), `with` (only these people), `side` (1 or -1, mirrors it) |
+| `actors` | `{ "Rafi": { ... } }`, see below. Also brings in somebody new. |
+| `vehicles` | `[{ "type": "taxi", "driver": "Rafi", "direction": "forward" or "backward", "brake": true, "color", "from", "to", "speed", "id" }]` |
+| `door` | `open`, `close`, `slam` |
+| `sfx` | `["pop_ding", { "name": "phone_ring", "at": 0.5, "gain": 0.8, "length": 2 }]` |
+| `vfx` | `["sweat_drop", { "type": "impact_burst", "on": "Rafi", "at": 0.6, "duration": 1 }]`, or a fixed place with `x`, `y`, `z` |
+| `transition` | How this beat begins |
+| `filters`, `mood` | Filters for this beat; music from here on |
+| `title` | `"Text"` or `{ "text", "sub", "style": "card" or "over", "color", "accent" }` |
+| `bubble`, `subtitle` | `"bubble": true` shows a speech bubble instead of a subtitle; `"subtitle": false` hides it |
+| `split` | For `split_screen`: two of `{ "who", "location", "timeOfDay", "action", "expression", "prop" }` |
+| `react` | `false` stops the automatic look at an opening door |
+
+**Actor:** `at`, `action`, `expression`, `prop` (`none` puts it away), `lookAt` (a cast name, `camera`, `door`, `vehicle` or a point), `turn` (radians), `enter` and `exit` (`door`, `left`, `right`), `run`, `speed`, `pop` (a bounce).
+
+**Spots for `at`:** `center`, `left`, `right`, `far_left`, `far_right`, `back`, `back_left`, `back_right`, `front`, `door`, `seat`, `bed`, or `[x, z]`. A new `at` makes somebody walk there.
+
+- Places, poses, expressions and props stay until changed. Single moves such as `punch`, `kick`, `jump`, `wave`, `point` and `clap` end with their beat. `lookAt` counts for one beat.
+- To sit, use `"at": "seat", "action": "sit"`. To lie down, use `"at": "bed", "action": "sleep"`.
+
+### Done automatically
+
+Breathing, blinking, nodding, hand-held camera sway, gestures while talking, and eyes that follow the speaker. Listeners turn to the door with a `shocked` face when somebody enters. Footsteps and door sounds are always added. Action and vehicle sounds are added only in beats **without** `sfx`. Heavy impact sounds shake the camera. A missing shot or move is chosen to fit. Music drops to 25% while the voice speaks.
+
+### Two talk while a third walks in
+
+```json
+{ "duration": 3.5, "camera": { "shot": "side_angle_doorway" },
+  "actors": { "Tuni": { "action": "walk_through_door", "at": "back_left", "expression": "guilty" } } }
+```
+
+Add `speaker` and `text` to keep the pair talking meanwhile. The door, its creak, the steps, the turned heads and the shocked faces follow by themselves.
+
+### Written scripts
+
+A screenplay in `episodes/script.txt` works too, when there is no `episode.json`. It has fewer settings, so prefer JSON for finished episodes.
+
+```text
+TITLE: The Lost Phone
+SEED: EP-2041
+CAST: Rafi = friend_blue, Mina = mom
+
+PART 1 (suspense_mystery)
+SCENE living_room, night
+[title: The Lost Phone]
+RAFI (angry, closeup, slow_push_in, at: 2.1): Where is my phone?
+[Mina: walk_through_door, shocked | side_angle_doorway]
+NARRATOR: Nobody knew.
+```
+
+## Catalog
+
+The code is the source of truth: `CATALOG` in `src/story/catalog.js`.
+
+### Characters (24)
+
+| Name | Age | Hair | Outfit |
+| --- | --- | --- | --- |
+| `hero` | teen | hood up | green `hoodie` |
+| `friend_blue` | teen | `spiky` | blue `hoodie` |
+| `friend_red` | teen | `side_part` | red `varsity_jacket` |
+| `friend_yellow` | teen | `curly` | yellow `hoodie` |
+| `friend_orange` | teen | `messy_fringe` | orange T-shirt (`tshirt_shorts`), long trousers |
+| `friend_purple` | teen | `ponytail` | purple `hoodie` |
+| `friend_cyan` | teen | `braids` | cyan `tshirt_shorts` |
+| `friend_pink` | teen | `ribbon_ponytail` | pink `hoodie` |
+| `friend_monochrome` | teen | `bob` | black `varsity_jacket` |
+| `dad` | adult | `short_crop`, mustache | blue `formal_suit` |
+| `mom` | adult | `bun` | coral `cardigan_top` |
+| `elder_brother` | adult | `messy_fringe` | dark red `varsity_jacket` |
+| `elder_sister` | adult | `long_straight` | blue `cardigan_top` |
+| `younger_brother` | kid | `spiky` | red `tshirt_shorts` |
+| `younger_sister` | kid | `pigtails` | pink `tshirt_shorts`, skirt |
+| `grandpa` | elderly | `elder_sides`, glasses | brown `cardigan_top` |
+| `grandma` | elderly | `bun`, glasses | purple `cardigan_top`, skirt |
+| `female_teacher` | adult | `bun`, glasses | navy `cardigan_top`, skirt |
+| `male_teacher` | adult | `side_part`, glasses | brown `formal_suit`, green tie |
+| `principal` | adult | `elder_sides`, glasses | gray `formal_suit` |
+| `businessman` | adult | `short_crop` | navy `formal_suit` |
+| `police` | adult | `short_crop`, police cap | `police_uniform` |
+| `villain` | adult | `spiky` | black `leather_jacket` |
+| `delivery_boy` | adult | `short_crop`, delivery cap | orange jacket (`tshirt_shorts`) |
+
+`teacher` is an older name for `female_teacher`.
+
+**Hairstyles (14):** `spiky`, `messy_fringe`, `side_part`, `curly`, `short_crop`, `elder_sides`, `ponytail`, `ribbon_ponytail`, `pigtails`, `half_up_bun`, `braids`, `long_straight`, `bob`, `bun`. Also `none`.
+
+**Outfits (7):** `hoodie`, `varsity_jacket`, `tshirt_shorts`, `cardigan_top`, `formal_suit`, `police_uniform`, `leather_jacket`.
+
+### Expressions (25)
+
+`happy`, `smug`, `excited`, `shocked`, `determined`, `angry`, `panicked`, `sneaky`, `proud`, `jealous`, `embarrassed`, `bored`, `greedy`, `hypnotized`, `frozen`, `mindblown`, `suspicious`, `pleading`, `yawning`, `annoyed`, `relieved`, `mischievous`, `starstruck`, `guilty`, `victorious`.
+
+### Actions (44)
+
+- **Everyday:** `idle`, `sit`, `stand`, `write`, `eat`, `drink`, `point`, `wave`, `clap`, `thumbs_up`, `think_pose`, `use_phone`, `call_phone`, `open_door`, `sleep`, `stretch`
+- **On the spot:** `walk`, `run`, `carry_bag_left`, `carry_bag_right`, `carry_box_both`, `lift_heavy`. To really go somewhere, use `at`. Add a `carry_` action to carry something there.
+- **Fights and stunts:** `jump`, `fall`, `fight_stance`, `punch`, `kick`, `block`, `dodge`, `hit_react`, `superman_fly`, `aerial_clash`, `slam_fall`
+- **Riding without a vehicle:** `ride_bicycle`, `ride_motorcycle`, `drive_car`. For real traffic use `vehicles` with a `driver`.
+- **Story:** `walk_toward_camera`, `walk_away`, `walk_turn_away`, `walk_through_door`, `leave_through_door`, `head_turn`, `pop_bounce`, `drive_forward` (needs `vehicles`)
+
+**Hand-held props (4):** `phone`, `money_bag`, `book`, `paper`. They show while standing, walking or talking, not during actions that need the hands.
+
+### Vehicles (16)
+
+`sedan`, `suv`, `pickup_truck`, `sports_car`, `limousine`, `usa_police_car`, `ambulance`, `fire_truck`, `yellow_school_bus`, `city_bus`, `taxi`, `delivery_van`, `semi_truck`, `bicycle`, `motorcycle`, `delivery_scooter`.
+
+They drive only in `city_street`, `railway_crossing` and `open_field`. Wheels turn with the distance driven, and emergency lights flash.
+
+### Locations (18, plus `open_field`)
+
+- **Home:** `living_room`, `kitchen`, `bedroom`, `porch_yard`, `garage`
+- **School:** `classroom`, `school_hallway`, `school_cafeteria`, `playground`, `school_restroom`
+- **Town:** `supermarket`, `office`, `restaurant_cafe`, `hospital_room`, `gym_fitness`, `cinema_hall`, `city_street`, `railway_crossing`
+
+No door: `playground`, `city_street`, `railway_crossing`, `open_field`. There, door entrances come from the left. No `seat`: `garage`, `school_restroom`, `supermarket`, `open_field`. A `bed` is only in `bedroom` and `hospital_room`.
+
+### Camera
+
+| Shot | Use it for |
+| --- | --- |
+| `wide` | Opening a scene, groups |
+| `medium` | Normal talking |
+| `closeup` | Feelings, punchlines |
+| `over_shoulder` | Conversation. Needs two people. |
+| `side_angle_doorway` | Two talking and a third at the door |
+| `split_screen` | Phone calls. Needs `split`. |
+| `low_angle` | Power, villains, heroes |
+| `top_down` | Loneliness, overviews |
+| `pov` | Through somebody's eyes |
+| `dutch_tilt` | Suspense, tilted 15 degrees |
+
+| Move | Use it for |
+| --- | --- |
+| `handheld_breathe` | Calm talk. This sway is under every other move too. |
+| `slow_push_in` | Growing tension |
+| `crash_zoom` | Sudden comedy or shock |
+| `dolly_zoom` | Dread: the room stretches |
+| `pan_slide` | Gentle sideways motion |
+| `group_reaction_pan` | From face to face |
+| `arc_orbit` | Important words |
+| `bullet_time_orbit` | The big hit, with action at 0.3x speed |
+| `follow_track` | Walking, running, vehicles |
+| `drone_orbit`, `drone_flyover` | Outdoors, openings and endings |
+| `camera_shake` | Impacts |
+
+Indoors the camera stays within x ±6.5 and z ±5.5, so it never goes through a wall.
+
+**Transitions (4):** `cut`, `fade_black`, `whip_pan`, `iris_wipe`. **Filters (3):** `letterbox_bars`, `flashback_sepia`, `bw_memory`. **Cartoon effects (6):** `impact_burst`, `running_dust`, `sweat_drop`, `anger_vein`, `question_mark`, `heart_pop`. Titles, subtitles and bubbles show Bangla and English.
+
+### Music moods (6)
+
+`comedy_playful`, `suspense_mystery`, `epic_action`, `emotional_sad`, `happy_upbeat`, `horror_dark`. One track per seed runs through the whole episode and changes its mood.
+
+### Sound effects (43)
+
+- **Fights:** `punch_heavy`, `punch_light`, `kick`, `whoosh_fast`, `slam_thud`, `block_parry`, `explosion`, `power_charge`, `super_sonic`, `sword_slash`
+- **Comedy and drama:** `shock_gasp`, `record_scratch`, `pop_ding`, `dizzy_birds`, `banana_slip`, `heartbeat_fast`, `suspense_sting`, `victory_fanfare`, `sad_trombone`, `crowd_laugh`, `applause`, `boing_jump`
+- **Objects:** `door_creak`, `door_slam`, `lock_click`, `school_bell`, `phone_ring`, `text_ding`, `keyboard_type`, `glass_shatter`, `water_splash`, `clock_tick`
+- **Traffic:** `car_engine`, `car_horn`, `tire_screech`, `car_crash`, `police_siren`, `ambulance_siren`, `train_horn`, `train_pass`, `bicycle_bell`
+- **Steps:** `footsteps_walk`, `footsteps_run`
+
+## Directing well
+
+- Hook viewers in the first 3 seconds with a question, a shock or action. Put the title after it, or `over` it.
+- Keep shots at 1.5 to 4 seconds. Split long lines into beats with different shots.
+- Do not repeat the same shot and move twice in a row. Open each location with `wide`.
+- Save `crash_zoom`, `dolly_zoom`, `dutch_tilt` and `bullet_time_orbit` for the big moments.
+- Change expressions often, on the listeners too.
+- One or two effects a beat are enough. Leave out those that would cover important words.
+- End each part on a question or `suspense_sting`. Keep the seed and the cast for the next part.
+- For `9:16`, show one or two people at a time.
+
+## Code map
+
+- `scripts/renderEpisode.mjs`: reads, times, films, mixes and assembles
+- `src/story/scriptParser.js`: screenplay, checks and timing
+- `src/story/storyDirector.js`: cues for everybody, and `stateAt(time)`
+- `src/story/episodeStage.js`: draws that state in 3D. `overlays.js`: titles, subtitles, filters, effects. `handProps.js`: things in hands
+- `src/story/voiceover.js`: loudness, speech and lips, and which file belongs to which part
+- `src/camera/cameraDirector.js`: every shot and move
+- `src/audio/soundEngine.js`: music, effects and the mix
+- `src/episode.js`: `window.loadEpisode()`, `window.seek(t)`, `window.captureFrame(t)`
+- `src/engine/characterSystem/`, `src/props/`, `src/scenes/`: characters, vehicles, locations. The README describes them.

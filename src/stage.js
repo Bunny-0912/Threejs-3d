@@ -2,12 +2,14 @@ import * as THREE from 'three';
 
 /** Owns the renderer. The drawing buffer size is independent of the on-screen size. */
 export class Stage {
-  constructor(canvas, createScene) {
+  /** `preserve` keeps each frame readable after it was drawn, for headless rendering. */
+  constructor(canvas, createScene, { preserve = false } = {}) {
     this.canvas = canvas;
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
       powerPreference: 'high-performance',
+      preserveDrawingBuffer: preserve,
     });
     this.renderer.setPixelRatio(1); // Buffer sizes below are exact pixels.
     this.renderer.shadowMap.enabled = true;
@@ -44,6 +46,8 @@ export class Stage {
       throw new Error('The browser stopped the 3D renderer. Reload the page and try again.');
     }
     this.content.update(time);
-    this.renderer.render(this.content.scene, this.content.camera);
+    // Scenes with several pictures in one frame, like a split screen, draw themselves.
+    if (this.content.draw) this.content.draw(this.renderer);
+    else this.renderer.render(this.content.scene, this.content.camera);
   }
 }

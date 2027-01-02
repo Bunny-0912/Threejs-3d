@@ -1,0 +1,54 @@
+{
+  "title": "হারানো ফোন",
+  "seed": "EP-2041",
+  "format": "16:9",
+  "cast": {
+    "Rafi": { "character": "friend_blue" },
+    "Mina": { "character": "mom" },
+    "Tuni": { "character": "younger_sister" },
+    "Officer": { "character": "police" }
+  },
+  "parts": [
+    {
+      "mood": "comedy_playful",
+      "scenes": [
+        {
+          "location": "living_room",
+          "timeOfDay": "day",
+          "actors": {
+            "Rafi": { "at": "left", "expression": "happy" },
+            "Mina": { "at": "right", "expression": "suspicious" }
+          },
+          "beats": [
+            { "title": { "text": "হারানো ফোন", "sub": "পর্ব ১" }, "duration": 2, "sfx": ["pop_ding"] },
+            { "speaker": "Rafi", "to": "Mina", "text": "মা, আমার ফোনটা কোথায়?", "camera": { "shot": "medium", "move": "slow_push_in" }, "actors": { "Rafi": { "expression": "panicked" } }, "vfx": ["question_mark"] },
+            { "speaker": "Mina", "to": "Rafi", "text": "আমি কী করে জানব?", "camera": { "shot": "over_shoulder", "move": "handheld_breathe" }, "actors": { "Mina": { "expression": "annoyed" } } },
+            { "duration": 3, "mood": "suspense_mystery", "camera": { "shot": "side_angle_doorway" }, "actors": { "Tuni": { "action": "walk_through_door", "at": "back_left", "expression": "guilty", "prop": "phone" } } },
+            { "speaker": "Tuni", "to": "Rafi", "text": "এই যে... একটু গেম খেলছিলাম।", "camera": { "shot": "closeup", "move": "slow_push_in" }, "vfx": ["sweat_drop"] },
+            { "speaker": "Rafi", "to": "Tuni", "text": "টুনি!", "camera": { "shot": "dutch_tilt", "move": "crash_zoom" }, "actors": { "Rafi": { "expression": "angry" } }, "sfx": ["record_scratch"], "vfx": ["anger_vein"] }
+          ]
+        }
+      ]
+    },
+    {
+      "mood": "epic_action",
+      "scenes": [
+        {
+          "location": "city_street",
+          "timeOfDay": "sunset",
+          "beats": [
+            { "duration": 3, "transition": "whip_pan", "vehicles": [{ "type": "usa_police_car", "driver": "Officer" }], "camera": { "shot": "low_angle", "move": "follow_track" }, "filters": ["letterbox_bars"] }
+          ]
+        },
+        {
+          "location": "living_room",
+          "actors": { "Rafi": { "at": "center", "expression": "relieved" } },
+          "beats": [
+            { "speaker": "Rafi", "text": "অফিসার, ফোনটা পেয়ে গেছি।", "transition": "iris_wipe", "camera": { "shot": "split_screen" }, "split": [{ "who": "Rafi", "location": "living_room" }, { "who": "Officer", "location": "office" }] },
+            { "duration": 2, "camera": { "shot": "wide", "move": "drone_orbit" }, "actors": { "Rafi": { "action": "jump", "expression": "victorious" } }, "sfx": ["victory_fanfare"], "vfx": ["heart_pop"] }
+          ]
+        }
+      ]
+    }
+  ]
+}

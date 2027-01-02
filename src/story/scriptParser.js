@@ -1,0 +1,383 @@
+import { CATALOG, ROADS, SPOTS } from './catalog.js';
+
+/*
+ * Turns a story into an episode that the director can film:
+ *
+ *   parseScript(text)        a written screenplay, see its comment for the format
+ *   checkEpisode(episode)    fills in what was left out and names every mistake at once
+ *   timeEpisode(episode, recordings)  gives each beat its place, as long as the voiceover
+ *
+ * An episode has parts, which have scenes, which have beats: a beat is one camera shot.
+ * CLAUDE.md documents every setting. Nothing here touches files or the browser.
+ */
+
+export const FORMATS = { '16:9': [1920, 1080], '9:16': [1080, 1920], '1:1': [1080, 1080] };
+const NARRATOR = 'narrator';
+const listOf = (value) => (value == null ? [] : Array.isArray(value) ? value : [value]);
+
+/* -------------------------------- Screenplay ------------------------------ */
+
+/**
+ * Reads a screenplay:
+ *
+ *   TITLE: The Lost Phone
+ *   SEED: EP-2041
+ *   FORMAT: 16:9
+ *   CAST: Rafi = friend_blue, Mina = mom
+ *
+ *   PART 1 (suspense_mystery)
+ *   SCENE living_room, night
+ *   [title: The Lost Phone]
+ *   RAFI (angry, closeup, slow_push_in): Where is my phone?
+ *   [Mina: walk_through_door, shocked | side_angle_doorway, door_creak]
+ *   NARRATOR: Nobody knew.
+ *
+ * Words in brackets may be any names from the catalog, in any order. In a stage direction,
+ * `|` separates what a character does from everything else.
+ */
+export function parseScript(text) {
+  const episode = { title: '', cast: {}, parts: [] };
+  let part = null;
+  let scene = null;
+  const names = new Map(); // Names as written, in lower case, to cast ids.
+  const fail = (line, message) => {
+    throw new Error(`Script line ${line}: ${message}`);
+  };
+  const addPart = () => {
+    part = { scenes: [] };
+    episode.parts.push(part);
+    scene = null;
+  };
+  const addScene = (settings) => {
+    if (!part) addPart();
+    scene = { location: 'living_room', actors: {}, beats: [], ...settings };
+    part.scenes.push(scene);
+  };
+  const who = (name, line) => {
+    const key = name.trim().toLowerCase();
+    if (key === NARRATOR) return NARRATOR;
+    if (names.has(key)) return names.get(key);
+    if (!CATALOG.character.includes(key)) fail(line, `"${name.trim()}" is not in the CAST.`);
+    episode.cast[key] = { character: key };
+    names.set(key, key);
+    return key;
+  };
+
+  /** Puts catalog names where they belong in a beat. `id` is the character they are about. */
+  const direct = (beat, id, words, line) => {
+    for (const word of words.map((item) => item.trim()).filter(Boolean)) {
+      const setting = word.match(/^(\w+)\s*[:=]\s*(.+)$/);
+      if (setting) {
+        const [, key, value] = setting;
+        if (key === 'title') beat.title = value;
+        else if (['duration', 'at'].includes(key)) beat[key] = Number(value);
+        else if (id && ['lookAt', 'spot', 'prop'].includes(key)) actorIn(beat, id)[key === 'spot' ? 'at' : key] = value;
+        else fail(line, `"${key}" is not a setting.`);
+        continue;
+      }
+      const is = (kind) => CATALOG[kind].includes(word);
+      // `camera_shake` and the like are unique, so the first match is the only one.
+      if (id && id !== NARRATOR && is('expression')) actorIn(beat, id).expression = word;
+      else if (id && id !== NARRATOR && is('action')) actorIn(beat, id).action = word;
+      else if (id && id !== NARRATOR && is('prop')) actorIn(beat, id).prop = word;
+      else if (id && id !== NARRATOR && Object.hasOwn(SPOTS, word)) actorIn(beat, id).at = word;
+      else if (is('shot')) beat.camera = { ...beat.camera, shot: word };
+      else if (is('move')) beat.camera = { ...beat.camera, move: word };
+      else if (is('transition')) beat.transition = word;
+      else if (is('filter')) beat.filters = [...(beat.filters ?? []), word];
+      else if (is('mood')) beat.mood = word;
+      else if (is('sfx')) beat.sfx = [...(beat.sfx ?? []), word];
+      else if (is('vfx')) beat.vfx = [...(beat.vfx ?? []), { type: word, ...(id && id !== NARRATOR && { on: id }) }];
+      else if (is('vehicle')) beat.vehicles = [...(beat.vehicles ?? []), { type: word, ...(id && id !== NARRATOR && { driver: id }) }];
+      else fail(line, `"${word}" is not in the catalog.`);
+    }
+    return beat;
+  };
+  const actorIn = (beat, id) => {
+    beat.actors ??= {};
+    beat.actors[id] ??= {};
+    return beat.actors[id];
+  };
+
+  text.split(/\r?\n/).forEach((raw, index) => {
+    const line = index + 1;
+    const content = raw.trim();
+    if (!content || content.startsWith('#')) return;
+
+    const header = content.match(/^(TITLE|SEED|FORMAT|CAST)\s*:\s*(.+)$/);
+    if (header) {
+      const [, key, value] = header;
+      if (key !== 'CAST') episode[key.toLowerCase()] = value.trim();
+      else for (const entry of value.split(',')) {
+        const [name, character] = entry.split('=').map((item) => item.trim());
+        if (!character) fail(line, 'Write the cast as "Rafi = friend_blue, Mina = mom".');
+        episode.cast[name] = { character };
+        names.set(name.toLowerCase(), name);
+      }
+      return;
+    }
+    const partStart = content.match(/^PART\s+\d+\s*(?:\(([^)]*)\))?$/i);
+    if (partStart) {
+      addPart();
+      const mood = partStart[1]?.trim();
+      if (mood) part.mood = mood;
+      return;
+    }
+    const sceneStart = content.match(/^SCENE\s+(.+)$/i);
+    if (sceneStart) {
+      const [location, timeOfDay] = sceneStart[1].split(',').map((item) => item.trim());
+      addScene({ location, ...(timeOfDay && { timeOfDay }) });
+      return;
+    }
+    if (!scene) addScene();
+
+    const direction = content.match(/^\[(.+)\]$/);
+    if (direction) {
+      const [first, ...rest] = direction[1].split('|');
+      const actor = first.match(/^([^:=]+):(.*)$/);
+      const beat = {};
+      if (actor && names.has(actor[1].trim().toLowerCase())) direct(beat, who(actor[1], line), actor[2].split(','), line);
+      else if (/^\s*title\s*[:=]/.test(first)) direct(beat, null, [first], line); // May contain commas.
+      else direct(beat, null, first.split(','), line);
+      rest.forEach((words) => direct(beat, null, words.split(','), line));
+      scene.beats.push(beat);
+      return;
+    }
+    const spoken = content.match(/^([^:()[\]]+?)\s*(?:\(([^)]*)\))?\s*:\s*(.+)$/);
+    if (!spoken) fail(line, 'Expected "NAME (directions): words", a [stage direction], PART or SCENE.');
+    const [, name, words = '', said] = spoken;
+    const speaker = who(name, line);
+    scene.beats.push(direct({ speaker, text: said.replace(/^["“](.*)["”]$/, '$1') }, speaker, words.split(','), line));
+  });
+  return episode;
+}
+
+/* ---------------------------------- Checks -------------------------------- */
+
+/** What everybody in a scene may be told, by a scene or a beat. */
+const ACTOR_KEYS = ['at', 'action', 'expression', 'lookAt', 'turn', 'prop', 'enter', 'exit', 'run', 'speed', 'pop'];
+const BEAT_KEYS = [
+  'speaker', 'to', 'text', 'duration', 'at', 'camera', 'actors', 'vehicles', 'door', 'sfx', 'vfx', 'transition', 'filters', 'mood',
+  'title', 'bubble', 'subtitle', 'split', 'react',
+];
+
+/**
+ * Returns a complete copy of an episode, with every default filled in. Throws one error
+ * that lists all mistakes, so that a storyboard can be fixed in one go.
+ */
+export function checkEpisode(source) {
+  const episode = structuredClone(source);
+  const problems = [];
+  const report = (where, message) => problems.push(`${where}: ${message}`);
+  const check = (where, kind, value) => {
+    if (value == null || CATALOG[kind].includes(value)) return;
+    report(where, `unknown ${kind} "${value}". Use one of: ${CATALOG[kind].join(', ')}`);
+  };
+  const checkKeys = (where, object, keys) => {
+    for (const key of Object.keys(object)) if (!keys.includes(key)) report(where, `unknown setting "${key}". Use: ${keys.join(', ')}`);
+  };
+
+  episode.title ||= 'Episode';
+  episode.format ??= '16:9';
+  episode.fps ??= 30;
+  episode.subtitles ??= true;
+  episode.music = { volume: 0.5, ...episode.music };
+  if (!episode.seed) report('episode', 'needs a "seed", such as "EP-2041": it keeps rooms, colors and music the same in every part');
+  episode.seed = String(episode.seed);
+  if (!Object.hasOwn(FORMATS, episode.format)) report('episode', `unknown format "${episode.format}". Use one of: ${Object.keys(FORMATS).join(', ')}`);
+  if (!Number.isInteger(episode.fps) || episode.fps < 10 || episode.fps > 60) report('episode', 'fps must be a whole number from 10 to 60');
+
+  episode.cast ??= {};
+  for (const [id, entry] of Object.entries(episode.cast)) {
+    const member = typeof entry === 'string' ? { character: entry } : entry;
+    episode.cast[id] = member;
+    if ([NARRATOR, 'camera', 'door', 'vehicle'].includes(id)) report(`cast ${id}`, 'this name is reserved');
+    if (!member.character) report(`cast ${id}`, 'needs a "character"');
+    check(`cast ${id}`, 'character', member.character);
+    check(`cast ${id}`, 'hair', member.hair);
+    for (const key of Object.keys(member.look ?? {})) check(`cast ${id}`, 'look', key);
+  }
+  const known = (where, id) => {
+    if (!Object.hasOwn(episode.cast, id)) report(where, `"${id}" is not in the cast`);
+  };
+  const checkSpot = (where, at) => {
+    const point = Array.isArray(at) && at.length === 2 && at.every(Number.isFinite);
+    if (at != null && !point && !Object.hasOwn(SPOTS, at)) report(where, `unknown spot "${at}". Use [x, z] or one of: ${Object.keys(SPOTS).join(', ')}`);
+  };
+
+  const checkActor = (where, id, actor) => {
+    known(where, id);
+    checkKeys(where, actor, ACTOR_KEYS);
+    check(where, 'action', actor.action);
+    check(where, 'expression', actor.expression);
+    check(where, 'prop', actor.prop === 'none' ? null : actor.prop);
+    checkSpot(where, actor.at);
+    for (const key of ['enter', 'exit']) {
+      if (actor[key] != null && !['door', 'left', 'right'].includes(actor[key])) report(where, `"${key}" must be door, left or right`);
+    }
+    if (typeof actor.lookAt === 'string' && !['camera', 'door', 'vehicle'].includes(actor.lookAt)) known(`${where} lookAt`, actor.lookAt);
+  };
+
+  if (!Array.isArray(episode.parts) || !episode.parts.length) report('episode', 'needs "parts"');
+  listOf(episode.parts).forEach((part, p) => {
+    part.part = p + 1;
+    check(`part ${p + 1}`, 'mood', part.mood);
+    if (!part.scenes?.length) report(`part ${p + 1}`, 'needs "scenes"');
+    listOf(part.scenes).forEach((scene, s) => {
+      const place = `part ${p + 1}, scene ${s + 1}`;
+      scene.location ??= 'living_room';
+      scene.timeOfDay ??= 'day';
+      scene.actors ??= {};
+      check(place, 'location', scene.location);
+      check(place, 'timeOfDay', scene.timeOfDay);
+      for (const [id, actor] of Object.entries(scene.actors)) checkActor(`${place}, ${id}`, id, actor);
+      if (!scene.beats?.length) report(place, 'needs "beats"');
+      listOf(scene.beats).forEach((beat, b) => {
+        const where = `${place}, beat ${b + 1}`;
+        checkKeys(where, beat, BEAT_KEYS);
+        beat.actors ??= {};
+        for (const [id, actor] of Object.entries(beat.actors)) checkActor(`${where}, ${id}`, id, actor);
+        if (beat.speaker && beat.speaker !== NARRATOR) known(`${where} speaker`, beat.speaker);
+        if (beat.to) known(`${where} to`, beat.to);
+        for (const key of ['duration', 'at']) if (beat[key] != null && !(Number.isFinite(beat[key]) && beat[key] >= (key === 'at' ? 0 : 0.1))) report(where, `"${key}" must be a number of seconds`);
+
+        if (beat.camera) checkKeys(`${where} camera`, beat.camera, ['shot', 'move', 'on', 'to', 'side', 'with']);
+        check(where, 'shot', beat.camera?.shot);
+        check(where, 'move', beat.camera?.move);
+        if (beat.camera?.on && beat.camera.on !== 'vehicle') known(`${where} camera on`, beat.camera.on);
+        if (beat.camera?.to) known(`${where} camera to`, beat.camera.to);
+        check(where, 'transition', beat.transition);
+        check(where, 'mood', beat.mood);
+        beat.filters = listOf(beat.filters);
+        beat.filters.forEach((name) => check(where, 'filter', name));
+        if (beat.sfx != null) beat.sfx = listOf(beat.sfx).map((cue) => ({ at: 0, ...(typeof cue === 'string' ? { name: cue } : cue) }));
+        beat.sfx?.forEach((cue) => {
+          check(where, 'sfx', cue.name);
+          if (!cue.name) report(where, 'a sound effect needs a "name"');
+        });
+        beat.vfx = listOf(beat.vfx).map((cue) => ({ at: 0, ...(typeof cue === 'string' ? { type: cue } : cue) }));
+        beat.vfx.forEach((cue) => {
+          check(where, 'vfx', cue.type);
+          if (cue.on) known(`${where} vfx`, cue.on);
+        });
+        beat.vehicles = listOf(beat.vehicles).map((item) => (typeof item === 'string' ? { type: item } : item));
+        beat.vehicles.forEach((item) => {
+          checkKeys(`${where} vehicle`, item, ['id', 'type', 'driver', 'color', 'from', 'to', 'direction', 'speed', 'brake']);
+          check(where, 'vehicle', item.type);
+          if (!item.type) report(where, 'a vehicle needs a "type"');
+          if (item.driver) known(`${where} driver`, item.driver);
+          if (!Object.hasOwn(ROADS, scene.location)) report(where, `vehicles can only drive in: ${Object.keys(ROADS).join(', ')}`);
+        });
+        if (Object.values(beat.actors).some(({ action }) => action === 'drive_forward') && !beat.vehicles.length) report(where, 'drive_forward needs "vehicles"');
+        if (beat.door != null && !['open', 'close', 'slam'].includes(beat.door)) report(where, '"door" must be open, close or slam');
+        if (beat.camera?.shot === 'split_screen' || beat.split) {
+          if (beat.split?.length !== 2) report(where, 'split_screen needs "split": two of { who, location, timeOfDay }');
+          listOf(beat.split).forEach((half) => {
+            known(`${where} split`, half.who);
+            check(`${where} split`, 'location', half.location);
+            check(`${where} split`, 'timeOfDay', half.timeOfDay);
+          });
+        }
+        if (typeof beat.title === 'string') beat.title = { text: beat.title };
+      });
+    });
+  });
+  if (problems.length) throw new Error(`The episode has ${problems.length} problem(s):\n- ${problems.join('\n- ')}`);
+  return episode;
+}
+
+/* ---------------------------------- Timing -------------------------------- */
+
+/** How long it takes to say something, in seconds. Used in proportion to a recording. */
+export function speakingTime(text = '') {
+  const letters = (text.match(/[\p{L}\p{N}]/gu) ?? []).length + (text.match(/\p{M}/gu) ?? []).length * 0.5; // Bangla vowel signs.
+  const pauses = (text.match(/[.!?।…,;—]/g) ?? []).length;
+  return Math.max(0.7, letters * 0.08 + pauses * 0.18 + 0.2);
+}
+
+/** The natural length of a beat. `fixed` ones keep it when the rest is stretched. */
+function lengthOf(beat) {
+  if (beat.duration != null) return { length: beat.duration, fixed: true };
+  if (beat.text) return { length: speakingTime(beat.text), fixed: false };
+  return { length: beat.title ? 2 : 1.6, fixed: false };
+}
+
+/**
+ * Where beats start, in seconds from the start of their recording. They fill `total`
+ * exactly. A beat's own `at` is kept, and the others move to the nearest pause in the
+ * voice, one of `speech` [from, to].
+ */
+function placeBeats(beats, total, speech) {
+  const natural = beats.map(lengthOf);
+  if (total == null) {
+    const starts = [0];
+    natural.forEach(({ length }, i) => starts.push(Math.max(starts[i] + length, beats[i + 1]?.at ?? 0)));
+    return starts;
+  }
+  const starts = beats.map((beat, i) => (i === 0 ? 0 : beat.at ?? null));
+  starts.push(total);
+  let from = 0;
+  for (let to = 1; to < starts.length; to += 1) {
+    if (starts[to] == null) continue;
+    const room = starts[to] - starts[from];
+    if (room < 0.1 * (to - from)) {
+      throw new Error(`Beat "${beats[from].text ?? `number ${from + 1}`}" has no time: check the "at" settings against the voiceover's ${total.toFixed(2)} seconds.`);
+    }
+    const section = natural.slice(from, to);
+    const fixed = section.reduce((sum, item) => sum + (item.fixed ? item.length : 0), 0);
+    const free = section.reduce((sum, item) => sum + (item.fixed ? 0 : item.length), 0);
+    // Fixed lengths only give way when they leave too little for the rest.
+    const keep = free > 0 && room - fixed > free * 0.35;
+    const stretch = keep ? (room - fixed) / free : room / (fixed + free);
+    for (let i = from; i < to - 1; i += 1) starts[i + 1] = starts[i] + section[i - from].length * (section[i - from].fixed && keep ? 1 : stretch);
+    from = to;
+  }
+
+  // A new line starts where the voice does, right after a pause.
+  const onsets = speech.slice(1).map(([start]) => start - 0.06);
+  for (let i = 1; i < beats.length; i += 1) {
+    if (beats[i].at != null || natural[i - 1].fixed || natural[i].fixed) continue;
+    const reach = 0.4 * Math.min(starts[i] - starts[i - 1], starts[i + 1] - starts[i]);
+    const nearest = onsets.reduce((best, at) => (Math.abs(at - starts[i]) < Math.abs(best - starts[i]) ? at : best), Infinity);
+    if (Math.abs(nearest - starts[i]) <= reach) starts[i] = nearest;
+  }
+  return starts;
+}
+
+/**
+ * Gives every beat its `start` and `end` in the finished video, in seconds and on whole
+ * frames. `recordings` are the voiceovers in order, [{ parts: [1, 2], duration, speech }]:
+ * the parts of each are made exactly as long as it is. Parts without one follow the pace
+ * of their text.
+ *
+ * Returns { episode, parts: [{ part, from, to }], voices: [{ at }], frames, duration },
+ * with `from` and `to` in frames.
+ */
+export function timeEpisode(checked, recordings = []) {
+  const episode = structuredClone(checked);
+  const { fps } = episode;
+  const parts = [];
+  const voices = [];
+  let frame = 0;
+  for (let p = 0; p < episode.parts.length;) {
+    const recording = recordings.find((item) => item.parts.includes(p + 1)) ?? null;
+    const group = recording ? episode.parts.filter(({ part }) => recording.parts.includes(part)) : [episode.parts[p]];
+    const beats = group.flatMap((part) => part.scenes.flatMap((scene) => scene.beats));
+    const starts = placeBeats(beats, recording?.duration, recording?.speech ?? []);
+    const first = frame;
+    // Rounded up at the end, so that the last syllable is never cut off.
+    const marks = starts.map((at, i) => first + (i === starts.length - 1 ? Math.ceil(at * fps - 1e-6) : Math.round(at * fps)));
+    beats.forEach((beat, i) => {
+      if (marks[i + 1] <= marks[i]) throw new Error(`Beat "${beat.text ?? i + 1}" is shorter than a frame. Check its "at" and "duration".`);
+      [beat.start, beat.end] = [marks[i] / fps, marks[i + 1] / fps];
+    });
+    if (recording) voices.push({ ...recording, at: first / fps });
+    for (const part of group) {
+      const own = part.scenes.flatMap((scene) => scene.beats);
+      parts.push({ part: part.part, from: Math.round(own[0].start * fps), to: Math.round(own.at(-1).end * fps) });
+    }
+    frame = marks.at(-1);
+    p += group.length;
+  }
+  return { episode, parts, voices, frames: frame, duration: frame / fps };
+}
