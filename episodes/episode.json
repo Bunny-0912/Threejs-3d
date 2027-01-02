@@ -1,0 +1,223 @@
+{
+  "title": "The Secret Hero",
+  "seed": "EP-5000",
+  "format": "16:9",
+  "cast": {
+    "Hero": { "character": "hero" },
+    "Friend": { "character": "friend_yellow" },
+    "Bully": { "character": "friend_monochrome", "hair": "spiky" },
+    "Bully2": { "character": "friend_red" },
+    "Officer": { "character": "police" },
+    "Girl": { "character": "friend_purple" },
+    "Classmate": { "character": "friend_cyan" }
+  },
+  "parts": [
+    {
+      "mood": "emotional_sad",
+      "voiceover": "part1.mp3",
+      "scenes": [
+        {
+          "location": "school_hallway",
+          "timeOfDay": "day",
+          "actors": {
+            "Hero": { "at": [0, 0], "expression": "embarrassed", "lookAt": "camera" },
+            "Bully": { "at": [1.7, -0.2], "expression": "mischievous" },
+            "Bully2": { "at": [-1.7, -0.2], "expression": "smug" },
+            "Friend": { "at": [-3.4, -1.6], "expression": "panicked" }
+          },
+          "beats": [
+            { "speaker": "narrator", "text": "Everyone at school thought I was", "at": 0,
+              "camera": { "shot": "wide", "move": "slow_push_in", "with": ["Hero", "Bully", "Bully2"] },
+              "actors": { "Bully": { "action": "point", "lookAt": "Hero" }, "Bully2": { "action": "point", "lookAt": "Hero" } },
+              "sfx": [{ "name": "crowd_laugh", "gain": 0.6 }] },
+            { "speaker": "narrator", "text": "the weakest kid in class,", "at": 1.58,
+              "camera": { "shot": "closeup", "move": "slow_push_in", "on": "Hero" },
+              "actors": { "Hero": { "expression": "pleading", "lookAt": "camera" } },
+              "vfx": [{ "type": "sweat_drop", "on": "Hero", "at": 0.2 }], "sfx": [] },
+            { "speaker": "narrator", "text": "so the bullies pushed me around every single day", "at": 3.38,
+              "camera": { "shot": "wide", "move": "handheld_breathe", "with": ["Hero", "Bully", "Bully2"] },
+              "actors": {
+                "Bully": { "at": [1.15, 0], "action": "punch", "expression": "angry", "turn": -1.2, "lookAt": "Hero" },
+                "Hero": { "action": "hit_react", "expression": "shocked", "turn": 0.9, "lookAt": "Bully" },
+                "Bully2": { "action": "clap", "expression": "mischievous", "lookAt": "Hero" }
+              },
+              "vfx": [{ "type": "impact_burst", "on": "Hero", "at": 0.2, "duration": 0.7 }],
+              "sfx": [{ "name": "punch_light", "at": 0.2 }, { "name": "crowd_laugh", "at": 0.6, "gain": 0.5 }] },
+            { "speaker": "narrator", "text": "while my best friend watched in fear.", "at": 6.24,
+              "camera": { "shot": "closeup", "move": "dolly_zoom", "on": "Friend" },
+              "actors": { "Friend": { "expression": "frozen", "lookAt": "Hero" } },
+              "vfx": [{ "type": "sweat_drop", "on": "Friend", "at": 0.3 }], "sfx": ["heartbeat_fast"] }
+          ]
+        },
+        {
+          "location": "gym_fitness",
+          "timeOfDay": "night",
+          "actors": { "Hero": { "at": [-2.4, -1.6], "expression": "sneaky", "lookAt": "camera" } },
+          "beats": [
+            { "speaker": "narrator", "text": "What nobody knew was that for the past five years,", "at": 8.5,
+              "transition": "iris_wipe", "mood": "suspense_mystery",
+              "camera": { "shot": "wide", "move": "pan_slide" },
+              "actors": { "Hero": { "at": [0, -0.5], "lookAt": "camera" } },
+              "title": { "text": "The Secret Hero", "style": "over" },
+              "sfx": ["suspense_sting"] },
+            { "speaker": "narrator", "text": "I had been secretly training", "at": 11.4,
+              "camera": { "shot": "low_angle", "move": "arc_orbit" },
+              "actors": { "Hero": { "action": "punch", "expression": "determined", "lookAt": "camera" } } },
+            { "speaker": "narrator", "text": "in the gym every night,", "at": 12.88, "mood": "epic_action",
+              "camera": { "shot": "wide", "move": "slow_push_in" },
+              "actors": { "Hero": { "action": "lift_heavy", "expression": "determined", "lookAt": "camera" } },
+              "sfx": [{ "name": "power_charge", "at": 0.5, "gain": 0.7 }] },
+            { "speaker": "narrator", "text": "lifting five hundred kilograms!", "at": 14.22,
+              "camera": { "shot": "low_angle", "move": "crash_zoom" },
+              "actors": { "Hero": { "expression": "angry", "lookAt": "camera" } },
+              "title": { "text": "500 KG!", "style": "over" },
+              "vfx": [{ "type": "anger_vein", "on": "Hero", "at": 0.3 }],
+              "sfx": [{ "name": "explosion", "at": 0.2, "gain": 0.5 }] }
+          ]
+        },
+        {
+          "location": "playground",
+          "timeOfDay": "day",
+          "actors": {
+            "Hero": { "at": [-2.7, 0.3], "expression": "happy", "lookAt": "Friend" },
+            "Friend": { "at": [-0.4, -0.5], "expression": "happy", "lookAt": "Hero" },
+            "Bully": { "at": [3.2, -0.5], "expression": "mischievous", "lookAt": "Friend" }
+          },
+          "beats": [
+            { "speaker": "narrator", "text": "One afternoon on the playground,", "at": 16.3,
+              "transition": "whip_pan", "mood": "suspense_mystery",
+              "camera": { "shot": "wide", "move": "drone_flyover" },
+              "actors": { "Bully": { "at": [1.2, -0.5], "lookAt": "Friend" } } },
+            { "speaker": "narrator", "text": "when the bully tried to hit my best friend,", "at": 18.31,
+              "camera": { "shot": "wide", "move": "slow_push_in", "with": ["Friend", "Bully"] },
+              "actors": {
+                "Bully": { "action": "fight_stance", "expression": "angry", "turn": -1.2, "lookAt": "Friend" },
+                "Friend": { "expression": "panicked", "turn": 1, "lookAt": "Bully" }
+              },
+              "vfx": [{ "type": "sweat_drop", "on": "Friend", "at": 0.3 }], "sfx": ["shock_gasp"] },
+            { "speaker": "Hero", "to": "Bully", "text": "I couldn't hold back anymore—", "at": 20.63, "mood": "epic_action",
+              "camera": { "shot": "closeup", "move": "crash_zoom", "on": "Hero" },
+              "actors": {
+                "Hero": { "at": [-0.25, -0.2], "run": true, "expression": "angry" },
+                "Friend": { "at": [-2.3, -1.3] }
+              },
+              "sfx": [{ "name": "power_charge", "gain": 0.7 }] },
+            { "speaker": "narrator", "text": "I blocked his punch", "at": 22.38,
+              "camera": { "shot": "wide", "move": "camera_shake", "with": ["Hero", "Bully"] },
+              "actors": {
+                "Hero": { "action": "block", "expression": "determined", "turn": 1.2, "lookAt": "Bully" },
+                "Bully": { "action": "punch", "lookAt": "Hero" }
+              },
+              "sfx": [{ "name": "whoosh_fast", "at": 0.1 }, { "name": "block_parry", "at": 0.5 }] },
+            { "speaker": "narrator", "text": "and sent him flying", "at": 23.22,
+              "camera": { "shot": "wide", "move": "drone_orbit", "with": ["Hero", "Bully"], "side": 1 },
+              "actors": {
+                "Hero": { "action": "kick", "lookAt": "Bully" },
+                "Bully": { "action": "slam_fall", "expression": "shocked", "lookAt": "Hero" }
+              },
+              "vfx": [{ "type": "impact_burst", "on": "Bully", "at": 0.4, "duration": 0.6 }],
+              "sfx": [{ "name": "whoosh_fast", "at": 0.15 }, { "name": "punch_heavy", "at": 0.4 }] },
+            { "speaker": "narrator", "text": "with a single strike!", "at": 24.12,
+              "camera": { "shot": "wide", "move": "handheld_breathe", "with": ["Hero", "Bully"] },
+              "actors": {
+                "Hero": { "action": "fight_stance", "lookAt": "Bully" },
+                "Friend": { "expression": "mindblown", "lookAt": "Bully" }
+              },
+              "vfx": [{ "type": "running_dust", "on": "Bully", "at": 0.3, "duration": 0.7 }],
+              "sfx": [{ "name": "slam_thud", "at": 0.3 }] }
+          ]
+        },
+        {
+          "location": "city_street",
+          "timeOfDay": "day",
+          "beats": [
+            { "speaker": "narrator", "text": "Minutes later, the police arrived with sirens blaring", "at": 25.8,
+              "transition": "whip_pan",
+              "camera": { "shot": "medium", "move": "follow_track", "on": "vehicle" },
+              "vehicles": [{ "type": "usa_police_car", "driver": "Officer", "to": 2, "brake": true }],
+              "filters": ["letterbox_bars"] }
+          ]
+        },
+        {
+          "location": "playground",
+          "timeOfDay": "day",
+          "actors": {
+            "Hero": { "at": [-2.6, -1.6], "expression": "proud", "lookAt": "Bully" },
+            "Friend": { "at": [-4, -1.6], "expression": "relieved", "lookAt": "Bully" },
+            "Bully": { "at": [-0.2, 0], "expression": "guilty" },
+            "Officer": { "at": [-1.5, -0.3], "expression": "determined" }
+          },
+          "beats": [
+            { "speaker": "narrator", "text": "and arrested him,", "at": 28.5,
+              "camera": { "shot": "wide", "move": "handheld_breathe", "with": ["Bully", "Officer"] },
+              "actors": {
+                "Bully": { "at": [1.9, 0], "speed": 1.5, "expression": "guilty", "lookAt": "camera" },
+                "Officer": { "at": [0.5, -0.3], "speed": 1.5, "lookAt": "Bully" }
+              },
+              "sfx": ["lock_click", { "name": "police_siren", "gain": 0.3, "length": 1.6 }] }
+          ]
+        },
+        {
+          "location": "school_hallway",
+          "timeOfDay": "day",
+          "actors": {
+            "Hero": { "at": [0, 0.3], "expression": "happy", "lookAt": "camera" },
+            "Friend": { "at": [-1.6, -0.5], "expression": "excited" },
+            "Girl": { "at": [1.6, -0.5], "expression": "starstruck" },
+            "Classmate": { "at": [3, -0.9], "expression": "excited" },
+            "Bully2": { "at": [-3, -0.9], "expression": "embarrassed" }
+          },
+          "beats": [
+            { "speaker": "narrator", "text": "and from that day on,", "at": 30.17,
+              "transition": "iris_wipe", "mood": "happy_upbeat",
+              "camera": { "shot": "wide", "move": "slow_push_in" },
+              "actors": {
+                "Hero": { "action": "wave", "lookAt": "camera" },
+                "Friend": { "action": "clap", "lookAt": "Hero" },
+                "Girl": { "action": "clap", "lookAt": "Hero" },
+                "Classmate": { "action": "clap", "lookAt": "Hero" }
+              },
+              "sfx": ["applause"] },
+            { "speaker": "Hero", "text": "the whole school knew me as a true hero.", "at": 31.38,
+              "camera": { "shot": "medium", "move": "arc_orbit", "on": "Hero" },
+              "actors": {
+                "Hero": { "expression": "proud", "lookAt": "camera" },
+                "Friend": { "action": "clap", "lookAt": "Hero" },
+                "Girl": { "action": "clap", "lookAt": "Hero" },
+                "Classmate": { "action": "clap", "lookAt": "Hero" }
+              },
+              "vfx": [{ "type": "heart_pop", "on": "Girl", "at": 0.5 }], "sfx": [] }
+          ]
+        }
+      ]
+    },
+    {
+      "mood": "happy_upbeat",
+      "scenes": [
+        {
+          "location": "school_hallway",
+          "timeOfDay": "day",
+          "actors": {
+            "Hero": { "at": [0, 0.3], "expression": "victorious", "lookAt": "camera" },
+            "Friend": { "at": [-1.6, -0.5], "expression": "excited" },
+            "Girl": { "at": [1.6, -0.5], "expression": "starstruck" },
+            "Classmate": { "at": [3, -0.9], "expression": "excited" },
+            "Bully2": { "at": [-3, -0.9], "expression": "embarrassed" }
+          },
+          "beats": [
+            { "duration": 2.5, "transition": "cut",
+              "camera": { "shot": "wide", "move": "handheld_breathe" },
+              "actors": {
+                "Hero": { "action": "jump", "lookAt": "camera" },
+                "Friend": { "action": "clap", "lookAt": "Hero" },
+                "Girl": { "action": "clap", "lookAt": "Hero" },
+                "Classmate": { "action": "clap", "lookAt": "Hero" }
+              },
+              "title": { "text": "A True Hero", "style": "over" },
+              "sfx": ["victory_fanfare", "applause"] }
+          ]
+        }
+      ]
+    }
+  ]
+}
