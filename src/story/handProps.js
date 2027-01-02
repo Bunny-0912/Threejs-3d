@@ -57,11 +57,11 @@ const BUILDERS = {
   },
 };
 
-/** Gives a hero a set of hand-held props. Returns show(name), which takes null for none. */
+/** Gives a hero a set of hand-held props. Returns show(name, turn), which takes null for none. `turn` shows more of a thing's front from the side. */
 export function createHandProps(hero) {
   const made = new Map();
   return {
-    show(name) {
+    show(name, turn = 0) {
       if (name && !made.has(name)) {
         const prop = new THREE.Group();
         BUILDERS[name](prop);
@@ -70,7 +70,10 @@ export function createHandProps(hero) {
         hero.rightHandGrip.add(prop);
         made.set(name, prop);
       }
-      for (const [key, prop] of made) prop.visible = key === name;
+      for (const [key, prop] of made) {
+        prop.visible = key === name;
+        prop.rotation.y = turn;
+      }
     },
   };
 }

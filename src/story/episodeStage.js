@@ -11,7 +11,7 @@ import { Stage } from '../stage.js';
 import { BACK_WALL, isIndoor } from './catalog.js';
 import { createHandProps, FREE_HANDED, HOLD_POSES } from './handProps.js';
 import {
-  drawBubble, drawEffect, drawLetterbox, drawPicture, drawSubtitle, drawTitle, drawTransition, loadFonts, transitionAt,
+  countdownAt, drawBubble, drawCountdown, drawEffect, drawLetterbox, drawLightning, drawPicture, drawSubtitle, drawTitle, drawTransition, loadFonts, transitionAt,
 } from './overlays.js';
 import { settledAt, stateAt } from './storyDirector.js';
 
@@ -151,12 +151,14 @@ function createEpisodeScene(timeline, mouth) {
     leaveVehicle(hero);
     hero.object.visible = true;
 
-    const holds = actor.prop && !driven && (actor.gait || FREE_HANDED.includes(action)) ? actor.prop : null;
+    // In a car, only a phone fits into the hand that lets go of the wheel.
+    const texting = Boolean(driven && !driven.vehicle.rider && actor.prop === 'phone');
+    const holds = texting || (actor.prop && !driven && (actor.gait || FREE_HANDED.includes(action))) ? actor.prop : null;
     const held = holds ? HOLD_POSES[holds] : {};
     const { turn } = actor;
     let placed = false; // By the vehicle or the location itself.
     if (driven) {
-      driveVehicle(driven.vehicle, hero, clock, driven.state.turn, driven.roll);
+      driveVehicle(driven.vehicle, hero, clock, driven.state.turn, driven.roll, { phone: texting });
       placed = true;
     } else if (actor.gait) {
       const settings = { turn, walk: actor.walk, stride: actor.stride, lean: WALK_LEAN[action.startsWith('carry_') ? action : actor.gait] ?? 0, ...held };
@@ -209,7 +211,7 @@ function createEpisodeScene(timeline, mouth) {
       const { scale } = hero.object;
       scale.set(scale.x * (1 - actor.bounce * 0.6), scale.y * (1 + actor.bounce), scale.z * (1 - actor.bounce * 0.6));
     }
-    props.show(holds);
+    props.show(holds, texting ? 1 : 0);
     hero.setExpression(actor.expression, { from: actor.from, mix: actor.face });
   }
 
@@ -318,6 +320,14 @@ function createEpisodeScene(timeline, mouth) {
     framing.roll *= 1 - deep;
   }
 
+  /** The number above somebody's head, with how far away he is: closer ones cover others. */
+  function markCountdown(actor, view) {
+    if (!actor.countdown) return;
+    const head = [actor.x, actor.y + (EYE_LEVEL + 0.72) * actor.height, actor.z];
+    const at = project(head, view);
+    if (at && at.x > view.x && at.x < view.x + view.width) marks.push({ kind: 'countdown', countdown: actor.countdown, at, top: view.y });
+  }
+
   const markHead = (actor, view) => project([actor.x, actor.y + (EYE_LEVEL + 0.1) * actor.height, actor.z], view);
 
   function filmSplit(renderer) {
@@ -337,6 +347,7 @@ function createEpisodeScene(timeline, mouth) {
       const turn = (i ? -1 : 1) * 0.38;
       const actor = {
         ...NOBODY, id: half.who, y: lift, height: hero.height, turn, action: half.action, actionTime: time - beat.from, before: null, mix: 1,
+        countdown: countdownAt(half.countdown, time),
         gait: null, spot: null, expression: half.expression, from: half.expression, face: 1, prop: half.prop ?? null, bounce: 0,
         headYaw: 0, headPitch: 0, lookX: turn, lookY: 0, talking: beat.speaker === half.who && Boolean(beat.text),
       };
@@ -347,6 +358,7 @@ function createEpisodeScene(timeline, mouth) {
         aspect: view.width / view.height, indoor, side: i ? -1 : 1, shakes: state.shakes,
       }));
       if (actor.talking) marks.push({ kind: 'speaker', at: markHead(actor, view) });
+      markCountdown(actor, view);
       for (const cue of beat.vfx) if (cue.on === half.who) markEffect(cue, actor, view);
     });
   }
@@ -412,12 +424,17 @@ function createEpisodeScene(timeline, mouth) {
     for (const actor of state.actors) {
       if (!cast[actor.id].hero.object.visible) continue;
       if (actor.talking) marks.push({ kind: 'speaker', at: markHead(actor, view) });
+      markCountdown(actor, view);
       if (actor.gait === 'run') {
         const side = Math.sin(actor.turn) < 0 ? -1 : 1;
         marks.push({ kind: 'effect', type: 'running_dust', side, p: (time * 0.45) % 0.8, at: project([actor.x, actor.y + 0.1, actor.z + 0.2], view) });
       }
     }
     for (const cue of beat.vfx) {
+      if (cue.type === 'lightning_flash') {
+        if (time >= cue.from && time < cue.to) marks.push({ kind: 'lightning', p: (time - cue.from) / (cue.to - cue.from), side: beat.camera.side });
+        continue;
+      }
       const actor = state.actors.find(({ id }) => id === cue.on);
       if (cue.place || (actor && cast[actor.id].hero.object.visible)) markEffect(cue, actor, view);
     }
@@ -490,7 +507,9 @@ export async function createEpisodeStage({ timeline, width, height, mouth = null
         if (height > width) ctx.fillRect(0, height / 2 - height * 0.004, width, height * 0.008);
         else ctx.fillRect(width / 2 - width * 0.003, 0, width * 0.006, height);
       }
+      for (const { kind, p, side } of marks) if (kind === 'lightning') drawLightning(ctx, p, side);
       for (const { kind, type, at, p, side } of marks) if (kind === 'effect' && at) drawEffect(ctx, type, at, p, side);
+      for (const { countdown, at, top } of marks.filter(({ kind }) => kind === 'countdown').sort((a, b) => a.at.unit - b.at.unit)) drawCountdown(ctx, countdown, at, top, time);
       if (beat.filters.includes('letterbox_bars')) {
         const before = state.index && timeline.beats[state.index - 1].filters.includes('letterbox_bars');
         drawLetterbox(ctx, before ? 1 : age);

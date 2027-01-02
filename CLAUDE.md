@@ -166,11 +166,13 @@ Outdoors only the walls, roof and door of `front_yard`, the walls and roof of `s
 | `filters`, `mood` | Filters for this beat; music from here on |
 | `title` | `"Text"` or `{ "text", "sub", "style": "card" or "over", "color", "accent" }` |
 | `bubble`, `subtitle` | `"bubble": true` shows a speech bubble instead of a subtitle; `"subtitle": false` hides it |
-| `split` | For `split_screen`: two of `{ "who", "location", "home", "timeOfDay", "action", "expression", "prop" }` |
+| `split` | For `split_screen`: two of `{ "who", "location", "home", "timeOfDay", "action", "expression", "prop", "countdown" }` |
 | `reveal` | `true` before a big reveal or punchline: 0.3 s of silence, cut into the recording too. The music breaks off and nothing else sounds |
 | `react` | `false` stops the automatic look at an opening door |
 
-**Actor:** `at`, `action`, `expression`, `prop` (`none` puts it away), `lookAt` (a cast name, `camera`, `door`, `vehicle` or a point), `turn` (radians), `enter` and `exit` (`door`, `left`, `right`), `run`, `speed`, `pop` (a bounce), `target` (whom a `punch` or `kick` is meant for).
+**Actor:** `at`, `action`, `expression`, `prop` (`none` puts it away), `lookAt` (a cast name, `camera`, `door`, `vehicle` or a point), `turn` (radians), `enter` and `exit` (`door`, `left`, `right`), `run`, `speed`, `pop` (a bounce), `target` (whom a `punch` or `kick` is meant for), `countdown` (the number above the head).
+
+**Countdown:** `"42 YEARS"`, `"18 HOURS"` or `"4:32"`, which runs down by itself in real time, and `"none"` takes it away. Or settings: `{ "text", "to": 2, "over": 1.6, "color": "gold" or "red", "warning": true or "bright" }`. `to` lets the number run to another one within `over` seconds, and `warning` puts a red warning sign beside it. Without `text` the number goes on, so `{ "warning": true }` only adds the sign. It stays until changed, but a new scene needs it again. Shots make room for it above the head.
 
 **Spots for `at`:** `center`, `left`, `right`, `far_left`, `far_right`, `back`, `back_left`, `back_right`, `front`, `door`, `seat`, `bed`, or `[x, z]`. A new `at` makes somebody walk there.
 
@@ -273,7 +275,7 @@ The code is the source of truth: `CATALOG` in `src/story/catalog.js`.
 - **Riding without a vehicle:** `ride_bicycle`, `ride_motorcycle`, `drive_car`. For real traffic use `vehicles` with a `driver`.
 - **Story:** `walk_toward_camera`, `walk_away`, `walk_turn_away`, `walk_through_door`, `leave_through_door`, `head_turn`, `pop_bounce`, `drive_forward` (needs `vehicles`)
 
-**Hand-held props (4):** `phone`, `money_bag`, `book`, `paper`. They show while standing, walking or talking, not during actions that need the hands.
+**Hand-held props (4):** `phone`, `money_bag`, `book`, `paper`. They show while standing, walking or talking, not during actions that need the hands. The driver of a car with a `phone` looks down at it.
 
 ### Vehicles (16)
 
@@ -327,7 +329,7 @@ Indoors the camera stays within x ±6.5 and z ±5.5, so it never goes through a 
 
 One move a shot, and it still travels at the cut.
 
-**Transitions (5):** `cut`, `fade_black`, `whip_pan`, `iris_wipe`, `eye_dive` (into somebody's eye and out in a memory: only for flashbacks, with `flashback_sepia`, after and before a `closeup`). **Filters (3):** `letterbox_bars`, `flashback_sepia`, `bw_memory`. **Cartoon effects (6):** `impact_burst`, `running_dust`, `sweat_drop`, `anger_vein`, `question_mark`, `heart_pop`. Titles, subtitles and bubbles show Bangla and English.
+**Transitions (5):** `cut`, `fade_black`, `whip_pan`, `iris_wipe`, `eye_dive` (into somebody's eye and out in a memory: only for flashbacks, with `flashback_sepia`, after and before a `closeup`). **Filters (3):** `letterbox_bars`, `flashback_sepia`, `bw_memory`. **Cartoon effects (7):** `impact_burst`, `running_dust`, `sweat_drop`, `anger_vein`, `question_mark`, `heart_pop`, `lightning_flash` (a bolt and a flash over the whole picture). Titles, subtitles and bubbles show Bangla and English.
 
 ### Music moods (6)
 
@@ -367,7 +369,7 @@ One move a shot, and it still travels at the cut.
 - `scripts/renderEpisode.mjs`: reads, times, films with several browsers at once, mixes and assembles. `episodeState.mjs`: approvals and progress
 - `src/story/scriptParser.js`: screenplay, checks and timing
 - `src/story/storyDirector.js`: cues for everybody, and `stateAt(time)`
-- `src/story/episodeStage.js`: draws that state in 3D. `overlays.js`: titles, subtitles, filters, effects. `handProps.js`: things in hands
+- `src/story/episodeStage.js`: draws that state in 3D. `overlays.js`: titles, subtitles, filters, effects, countdowns. `handProps.js`: things in hands
 - `src/story/voiceover.js`: pause trimming, background noise, loudness, speech and lips, and which file belongs to which part
 - `src/camera/cameraDirector.js`: every shot and move. `depthOfField.js`: the lens blur
 - `src/audio/soundEngine.js`: music, effects and the mix

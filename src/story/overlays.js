@@ -361,3 +361,116 @@ export function drawEffect(ctx, type, { x, y, unit }, p, side = 1) {
   DRAWINGS[type](ctx, p, side);
   ctx.restore();
 }
+
+/* -------------------------------- Countdowns ------------------------------- */
+
+/** What the number above a head says at a time: { number, unit, color, warning, age, warned }, or null. */
+export function countdownAt(cue, time) {
+  if (!cue || cue.t > time || cue.text == null || cue.text === 'none') return null;
+  const since = time - cue.since;
+  const shown = { color: cue.color ?? 'gold', warning: cue.warning ?? false, age: cue.still ? 9 : since, warned: cue.still ? 9 : time - cue.t };
+  if (cue.text.includes(':')) {
+    const [minutes, seconds] = cue.text.split(':').map(Number);
+    const left = Math.max(0, minutes * 60 + seconds - Math.floor(since));
+    return { ...shown, number: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`, unit: '' };
+  }
+  const [number, ...unit] = cue.text.split(/\s+/);
+  const value = cue.to == null ? Number(number) : Math.round(lerp(Number(number), cue.to, clamp(since / (cue.over ?? 1.5))));
+  return { ...shown, number: String(value), unit: unit.join(' ') };
+}
+
+const COUNTDOWN_COLORS = { gold: ['#FFE08A', '#FFB52E'], red: ['#FF6A5E', '#FF2A1F'] };
+
+/** A glowing number on a dark plate, standing on the point { x, y, unit } above a head. */
+export function drawCountdown(ctx, { number, unit, color, warning, age, warned }, { x, y, unit: scale }, top, time) {
+  const [light, glow] = COUNTDOWN_COLORS[color];
+  ctx.save();
+  ctx.font = `800 100px ${FONT}`;
+  const digits = (ctx.measureText(number).width / 100) * 0.52;
+  ctx.font = `700 100px ${FONT}`;
+  const words = (ctx.measureText(unit).width / 100) * 0.24;
+  const wide = Math.max(digits, words) + 0.3;
+  const tall = unit ? 0.72 : 0.56;
+  ctx.translate(x, Math.max(y - (tall / 2) * scale, top + (tall / 2 + 0.12) * scale));
+  const grow = springy(clamp(age / 0.5)) * (1 + 0.02 * Math.sin(time * 5));
+  ctx.scale(scale * grow, scale * grow);
+  ctx.beginPath();
+  ctx.roundRect(-wide / 2, -tall / 2, wide, tall, 0.14);
+  ctx.shadowColor = glow;
+  ctx.shadowBlur = scale * (0.22 + 0.06 * Math.sin(time * 5));
+  ctx.fillStyle = 'rgba(24, 8, 56, 0.9)';
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = glow;
+  ctx.lineWidth = 0.04;
+  ctx.stroke();
+  // Letters are drawn large and scaled down, as browsers round small font sizes.
+  ctx.scale(0.01, 0.01);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = light;
+  ctx.font = `800 52px ${FONT}`;
+  ctx.fillText(number, 0, unit ? 8 : 18);
+  if (unit) {
+    ctx.font = `700 24px ${FONT}`;
+    ctx.fillText(unit, 0, 29);
+  }
+  if (warning) {
+    const bright = warning === 'bright';
+    const pulse = 0.5 + 0.5 * Math.sin(time * (bright ? 16 : 8));
+    const size = (bright ? 1.45 + 0.15 * pulse : 1 + 0.08 * pulse) * springy(clamp(warned / 0.5));
+    ctx.translate((wide / 2) * 100 + 6 + 27 * size, 2); // Beside the plate, so that the number stays readable.
+    ctx.scale(size, size);
+    ctx.beginPath();
+    ctx.moveTo(0, -24);
+    ctx.lineTo(25, 19);
+    ctx.lineTo(-25, 19);
+    ctx.closePath();
+    ctx.lineJoin = 'round';
+    ctx.shadowColor = '#FF2A1F';
+    ctx.shadowBlur = scale * (bright ? 0.45 + 0.35 * pulse : 0.2 + 0.1 * pulse);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 11;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.fillStyle = bright ? '#FF3B2E' : '#E0241B';
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.roundRect(-3, -11, 6, 17, 3);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, 12, 3.6, 0, TAU);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** A bolt out of the sky, and the whole picture lights up twice. */
+export function drawLightning(ctx, p, side = 1) {
+  const { width: w, height: h } = ctx.canvas;
+  const flash = Math.max(1 - p * 5, p > 0.24 ? 0.75 * (1 - (p - 0.24) * 4) : 0, 0);
+  ctx.save();
+  if (p < 0.6) {
+    const points = [[0, -0.02], [-0.035, 0.12], [0.012, 0.14], [-0.04, 0.3], [0.006, 0.31], [-0.05, 0.52]];
+    ctx.globalAlpha = clamp((0.6 - p) * 5);
+    ctx.lineJoin = 'miter';
+    ctx.shadowColor = '#B9A8FF';
+    ctx.shadowBlur = h * 0.05;
+    for (const [color, width] of [['#8E7BFF', 0.022], ['#FFFFFF', 0.011]]) {
+      ctx.beginPath();
+      for (const [dx, dy] of points) ctx.lineTo(w * (0.5 + side * 0.27 + dx), h * dy);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = h * width;
+      ctx.stroke();
+    }
+  }
+  ctx.shadowBlur = 0;
+  ctx.globalAlpha = clamp(flash) * 0.85;
+  ctx.fillStyle = '#F3F0FF';
+  ctx.fillRect(0, 0, w, h);
+  ctx.restore();
+}

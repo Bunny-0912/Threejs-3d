@@ -11,7 +11,7 @@ import { ENVIRONMENT_SECTIONS, LOCATION_FACTS, OPEN_FIELD, TIMES_OF_DAY } from '
 
 export const TRANSITIONS = ['cut', 'fade_black', 'whip_pan', 'iris_wipe', 'eye_dive'];
 export const FILTERS = ['letterbox_bars', 'flashback_sepia', 'bw_memory'];
-export const EFFECTS = ['impact_burst', 'running_dust', 'sweat_drop', 'anger_vein', 'question_mark', 'heart_pop'];
+export const EFFECTS = ['impact_burst', 'running_dust', 'sweat_drop', 'anger_vein', 'question_mark', 'heart_pop', 'lightning_flash'];
 export const HAND_PROPS = ['phone', 'money_bag', 'book', 'paper'];
 
 /**

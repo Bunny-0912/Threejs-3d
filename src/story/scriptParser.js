@@ -191,7 +191,7 @@ export function parseScript(text) {
 /* ---------------------------------- Checks -------------------------------- */
 
 /** What everybody in a scene may be told, by a scene or a beat. */
-const ACTOR_KEYS = ['at', 'action', 'expression', 'lookAt', 'turn', 'prop', 'enter', 'exit', 'run', 'speed', 'pop', 'target'];
+const ACTOR_KEYS = ['at', 'action', 'expression', 'lookAt', 'turn', 'prop', 'enter', 'exit', 'run', 'speed', 'pop', 'target', 'countdown'];
 const BEAT_KEYS = [
   'speaker', 'to', 'text', 'duration', 'at', 'camera', 'actors', 'vehicles', 'door', 'sfx', 'vfx', 'transition', 'filters', 'mood',
   'title', 'bubble', 'subtitle', 'split', 'react', 'reveal',
@@ -200,7 +200,10 @@ const EPISODE_KEYS = ['title', 'seed', 'format', 'fps', 'subtitles', 'voiceSpeed
 const PART_KEYS = ['part', 'mood', 'voiceover', 'scenes'];
 const MEMBER_KEYS = ['character', 'hair', 'hairColor', 'look', 'lids'];
 const SCENE_KEYS = ['location', 'home', 'timeOfDay', 'wallColor', 'props', 'actors', 'beats'];
-const SPLIT_KEYS = ['who', 'location', 'home', 'timeOfDay', 'action', 'expression', 'prop'];
+const SPLIT_KEYS = ['who', 'location', 'home', 'timeOfDay', 'action', 'expression', 'prop', 'countdown'];
+const COUNTDOWN_KEYS = ['text', 'to', 'over', 'color', 'warning'];
+/** What can count down: "4:32", or a number with its unit, such as "42 YEARS". */
+const COUNT = /^(\d+:[0-5]\d|\d+(\s+\S.*)?)$/;
 
 /**
  * Returns a complete copy of an episode, with every default filled in. Throws one error
@@ -305,7 +308,21 @@ export function checkEpisode(source) {
     if (at != null && !point && !Object.hasOwn(SPOTS, at)) report(where, `unknown spot "${at}". Use [x, z] or one of: ${Object.keys(SPOTS).join(', ')}`);
   };
 
+  /** The number above a head: "42 YEARS" or "4:32", or settings, or "none". */
+  const checkCountdown = (where, holder) => {
+    if (holder.countdown == null) return;
+    if (typeof holder.countdown === 'string') holder.countdown = { text: holder.countdown };
+    const { text, to, over, color, warning } = holder.countdown;
+    checkKeys(`${where} countdown`, holder.countdown, COUNTDOWN_KEYS);
+    if (text != null && text !== 'none' && !COUNT.test(text)) report(where, `countdown "${text}" must look like "4:32" or "42 YEARS", or be "none"`);
+    if (to != null && !Number.isFinite(to)) report(where, 'countdown "to" must be the number it runs to');
+    if (over != null && !(over > 0)) report(where, 'countdown "over" must be a number of seconds');
+    if (color != null && !['gold', 'red'].includes(color)) report(where, 'countdown "color" must be gold or red');
+    if (warning != null && ![true, false, 'bright'].includes(warning)) report(where, 'countdown "warning" must be true, false or "bright"');
+  };
+
   const checkActor = (where, id, actor) => {
+    checkCountdown(where, actor);
     known(where, id);
     checkKeys(where, actor, ACTOR_KEYS);
     check(where, 'action', actor.action);
@@ -385,6 +402,7 @@ export function checkEpisode(source) {
           listOf(beat.split).forEach((half) => {
             known(`${where} split`, half.who);
             checkKeys(`${where} split`, half, SPLIT_KEYS);
+            checkCountdown(`${where} split`, half);
             locate(`${where} split`, half);
             check(`${where} split`, 'timeOfDay', half.timeOfDay);
           });

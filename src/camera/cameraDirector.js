@@ -101,12 +101,14 @@ function frameShot(shot, { subjects, focus, partner, door, aspect, side }) {
   }
 
   const eye = eyeOf(focus);
+  // A number above the head needs room too.
+  const above = focus.countdown ? 1 : 0;
   const single = (height, width, y, more) => ({
-    target: vec(focus.x, focus.y + y * focus.height, focus.z),
+    target: vec(focus.x, focus.y + y * focus.height + 0.47 * above, focus.z),
     // Two who fight stand side-on, and are seen from straight ahead.
     azimuth: Math.abs(focus.turn) > 1 ? 0 : clamp(focus.turn * 0.45, -0.5, 0.5),
     elevation: 0.05,
-    frame: Math.max(height * focus.height, width / aspect),
+    frame: Math.max(height * focus.height + 0.75 * above, width / aspect),
     fov: 30,
     roll: 0,
     ...more,
@@ -128,7 +130,7 @@ function frameShot(shot, { subjects, focus, partner, door, aspect, side }) {
       if (beside.z < 0 || (Math.abs(beside.z) < 0.2 && beside.x * side < 0)) beside.negate();
       // Behind the partner and well to the side, so that his head is whole and hides nobody.
       const position = other.clone().addScaledVector(away, 2.1).addScaledVector(beside, 3.1).add(vec(0, 0.15, 0));
-      const target = eye.clone().lerp(other, 0.45).add(vec(0, -0.3, 0));
+      const target = eye.clone().lerp(other, 0.45).add(vec(0, -0.3 + 0.4 * above, 0));
       return { target, position, frame: 2 * position.distanceTo(target) * tanHalf(30), roll: 0 };
     }
     case 'pov': {
@@ -158,8 +160,9 @@ function frameShot(shot, { subjects, focus, partner, door, aspect, side }) {
   }
 
   // Wide, and whatever a shot falls back to without a partner or a door.
-  const frame = Math.max(4.5 * tallest, (spread + 2.8) / aspect);
-  return { target: middle.clone().add(vec(0, Math.min(frame * 0.42, 2.6), 0)), azimuth: 0, elevation: 0.08, frame, fov: 32, roll: 0 };
+  const crowned = subjects.some(({ countdown }) => countdown) ? 1 : 0;
+  const frame = Math.max(4.5 * tallest + 0.7 * crowned, (spread + 2.8) / aspect);
+  return { target: middle.clone().add(vec(0, Math.min(frame * 0.42, 2.6) + 0.15 * crowned, 0)), azimuth: 0, elevation: 0.08, frame, fov: 32, roll: 0 };
 }
 
 /* ---------------------------- Nobody is cut off --------------------------- */
@@ -348,7 +351,9 @@ function travel({ shot, move, base, group, subjects, duration, aspect, indoor, s
       const from = side > 0 ? first : last;
       const to = side > 0 ? last : first;
       target.set(lerp(from.x, to.x, at), lerp(from.y + 2.35 * from.height, to.y + 2.35 * to.height, at), lerp(from.z, to.z, at));
-      frame = Math.max(2.5, 1.9 / aspect);
+      const crowned = subjects.some(({ countdown }) => countdown) ? 1 : 0;
+      target.y += 0.42 * crowned;
+      frame = Math.max(2.5 + 0.75 * crowned, 1.9 / aspect);
       [azimuth, elevation, distance] = [0, 0.03, frame / 2 / tanHalf(28)];
       break;
     }

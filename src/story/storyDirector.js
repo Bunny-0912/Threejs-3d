@@ -2,6 +2,7 @@ import { createRandom, DEFAULT_MOOD } from '../audio/soundEngine.js';
 import { BULLET_TIME, EYE_LEVEL, MIN_DISTANCE, SAFE_X } from '../camera/cameraDirector.js';
 import { characterPreset } from '../engine/characterSystem/characterPresets.js';
 import { HERO_ACTIONS, RIG } from '../engine/characterSystem/heroCharacter.js';
+import { countdownAt } from './overlays.js';
 import { REVEAL_PAUSE, wordTime } from './scriptParser.js';
 import { BACK_WALL, doorOf, GROUPS, isIndoor, ROADS, SPOTS } from './catalog.js';
 
@@ -355,7 +356,7 @@ export function directEpisode(timed) {
         id, height: heights[id], from: t, to: 1e9,
         moves: [{ t: -1, duration: 0, path: [spot], spot: typeof at === 'string' ? at : null }],
         actions: [{ t: clock(t), name: 'idle' }], faces: [{ t: -1, expression: 'happy' }], looks: [{ t: -1, at: 'camera' }],
-        props: [{ t: -1, prop: null }], turns: [{ t: -1, turn: null }], pops: [], rides: [], spot, place: at,
+        props: [{ t: -1, prop: null }], turns: [{ t: -1, turn: null }], counts: [], pops: [], rides: [], spot, place: at,
       };
       stage.actors[id] = actor;
       return actor;
@@ -469,6 +470,12 @@ export function directEpisode(timed) {
       }
       if (settings.prop !== undefined) change(actor.props, first ? -1 : t, { prop: settings.prop === 'none' ? null : settings.prop });
       if (settings.turn !== undefined) change(actor.turns, first ? -1 : t, { turn: settings.turn });
+      if (settings.countdown) {
+        // What is not told again goes on, so a warning appears beside a number that keeps running.
+        const last = actor.counts.at(-1);
+        const fresh = settings.countdown.text != null || !last;
+        actor.counts.push({ ...last, ...(fresh && { to: undefined, warning: undefined }), ...settings.countdown, t, since: fresh ? t : last.since, still: first });
+      }
       if (lookAt != null) actor.told = lookAt;
       return actor;
     };
@@ -686,7 +693,12 @@ export function directEpisode(timed) {
       const split = beat.split?.map((half) => {
         const settings = { timeOfDay: 'day', expression: 'happy', ...half, ...beat.actors[half.who] };
         // Nobody walks anywhere in a split picture, so only what can be done on the spot counts.
-        return { ...settings, action: HERO_ACTIONS[settings.action] ? settings.action : 'call_phone' };
+        const before = scene.beats[index - 1]?.split?.find(({ who }) => who === half.who)?.countdown;
+        const { countdown } = settings;
+        return {
+          ...settings, action: HERO_ACTIONS[settings.action] ? settings.action : 'call_phone',
+          countdown: countdown && { ...countdown, t: start, since: start, still: before?.text === countdown.text && before?.warning === countdown.warning },
+        };
       }) ?? null;
       const vfx = beat.vfx.map(({ type, on, at, duration: lasts = 1.1, x, z, y }) => ({ type, on: on ?? talking?.id ?? present[0]?.id ?? null, from: start + at, to: start + at + lasts, place: x == null ? null : [x, y ?? 1.5, z ?? 0] }));
       shots.forEach((shot, i) => {
@@ -880,6 +892,7 @@ export function stateAt(timeline, time, anchors = {}) {
       prop: cueAt(actor.props, time)[0].prop,
       headYaw, headPitch: clamp(rise * 0.5, -0.35, 0.35), lookX: eyes, lookY: clamp(rise * 1.1, -0.8, 0.8),
       bounce: bounceAt(actor.pops, time),
+      countdown: countdownAt(cueAt(actor.counts, time)[0], time),
       talking: beat.speaker === actor.id && Boolean(beat.text),
     };
   });

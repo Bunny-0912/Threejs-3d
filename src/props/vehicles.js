@@ -970,12 +970,13 @@ const HEADROOM = 0.03;
 /**
  * Seats a hero at the wheel and turns everything to `time`. `yaw` is the way the vehicle
  * faces: 0 is the camera and negative is screen left, which shows the driver's side.
+ * With `phone`, his right hand holds one up and he looks down at it.
  * Returns a box around both on the vehicle's own axes, in world units.
  *
  * Cars are the same for everyone: the seat slides to fit, and a driver too tall for the
  * roof is made a little smaller. Two-wheelers come in the rider's size.
  */
-export function driveVehicle(vehicle, hero, time, yaw = 0, roll = time) {
+export function driveVehicle(vehicle, hero, time, yaw = 0, roll = time, { phone = false } = {}) {
   const { object, shell, seat, driver, rider, box } = vehicle;
   const scale = VEHICLE_SCALE * (rider ? hero.height : 1);
   object.scale.setScalar(scale);
@@ -1046,6 +1047,9 @@ export function driveVehicle(vehicle, hero, time, yaw = 0, roll = time) {
     const at = fromHips(body, (grip.x - root.x) / (unit * hero.width), (grip.y - root.y) / unit, (grip.z - root.z) / unit);
     Object.assign(pose, hand(name, side * at.x, at.y, at.z, { curl: 0.95, swing: 0, atGrip: 1, ...hold }));
   }
+
+  // One hand on the wheel, and his eyes on the phone in the other.
+  if (phone) Object.assign(pose, hand('right', 0.34, 0.58, 0.44, { curl: 0.6, upright: 1, elbow: 1, swing: 0 }), { headNod: 0.34, headTilt: 0.1 });
 
   hero.setPose(pose);
   object.updateMatrixWorld();
