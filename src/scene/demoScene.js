@@ -223,6 +223,7 @@ export function createDemoScene() {
     camera.updateProjectionMatrix();
     [scene.fog.near, scene.fog.far] = look.fog ?? STAGE.fog;
     floor.scale.setScalar(1);
+    floor.position.y = 0;
     clouds.scale.setScalar(1);
     clouds.position.set(0, 0, 0);
     sun.position.set(...(look.sunAt ?? STAGE.sun));
@@ -258,13 +259,14 @@ export function createDemoScene() {
     const size = distance / STAGE.distance;
     const reach = Math.max(bounds.min.length(), bounds.max.length());
     camera.fov = FOV;
-    camera.near = distance * 0.02;
+    camera.near = distance * 0.1; // Close to the street, so that its markings never flicker.
     camera.far = Math.max(distance * 12, SKY_FAR);
     camera.updateProjectionMatrix();
     env.frameVehicle({ yaw });
     scene.fog.near = distance + reach * 1.5;
     scene.fog.far = scene.fog.near + Math.max(distance * 2.5, 90);
     floor.scale.setScalar(Math.max(1, size));
+    floor.position.y = -0.05 * Math.max(1, size); // Well below the asphalt, seen from afar.
 
     // Shadows have to cover all of it too.
     sun.position.copy(VEHICLE_SUN).multiplyScalar(reach * 2.5);

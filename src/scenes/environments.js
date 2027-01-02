@@ -498,8 +498,8 @@ const PROPS = {
     const t = 0.16;
     for (const side of [-1, 1]) k.box([t, h + 2 * t, 0.16], [side * (w + t) / 2, -t, 0.02], p.trim, { ink: INK.wall });
     for (const y of [-t, h]) k.box([w, t, 0.16], [0, y, 0.02], p.trim, { ink: INK.prop });
-    if (outside) k.box([w, h, 0.02], [0, 0, 0.005], time === 'night' ? GOLD : time === 'sunset' ? '#FFC98A' : '#8FC6DE', { ink: 0, r: 0, layer: 'glow' });
-    const glass = outside ? 0.03 : -0.14;
+    if (outside) k.box([w, h, 0.04], [0, 0, 0.015], time === 'night' ? GOLD : time === 'sunset' ? '#FFC98A' : '#8FC6DE', { ink: 0, r: 0, layer: 'glow' });
+    const glass = outside ? 0.05 : -0.14;
     k.pane([w, h, 0.02], [0, 0, glass], GLASS, 0.32);
     shine(k, w / 2, h / 2, [-w / 4, h / 2, glass + 0.02]);
     shine(k, w / 2, h / 2, [w / 4, 0, glass + 0.02]);
@@ -1658,7 +1658,10 @@ const PROPS = {
     // The film: a sun over some hills, with a rocket.
     const glow = { ink: 0, layer: 'glow' };
     k.ball([0.6, 0.6, 0.005], [w * dice.pick([-0.3, 0.3]), h * 0.68, 0.18], GOLD, glow);
-    k.cyl([2.3, 2.3, 0.01], [w * 0.2, 0, 0.18], sky.hill, { ...glow, tilt: [Math.PI / 2, 0, 0], sides: 3 });
+    for (const [x, half, tall] of [[0.16, 0.2, 0.42], [0.3, 0.17, 0.32], [-0.26, 0.2, 0.3]]) {
+      const hill = new THREE.Shape([[x - half, 0], [x + half, 0], [x, tall]].map(([at, up]) => new THREE.Vector2(at * w, up * h)));
+      k.push('glow', new THREE.ShapeGeometry(hill), new THREE.Matrix4().setPosition(0, 0, 0.185), x === 0.3 ? darker(sky.hill, 0.1) : sky.hill);
+    }
     k.box([w, h * 0.17, 0.01], [0, 0, 0.2], sky.tree, { ...glow, r: 0 });
     k.at(-w * 0.1, h * 0.34, 0.2, 0, () => {
       k.ball([0.28, 0.75, 0.01], [0, 0.6, 0], '#FFFFFF', { ink: 0.02, layer: 'glow' });
@@ -1901,8 +1904,8 @@ function buildRoom(c, { lines = 'planks', panel, tiled = false, windows = [], do
     const free = (x, y) => (x < doorway[0] || x > doorway[1] || y > DOOR.height)
       && windows.every((hole) => Math.abs(x - hole.x) > hole.w / 2 || y < hole.y || y > hole.y + hole.h);
     for (let y = 0.3; y < 5; y += 0.75) for (let x = left; x < right; x += 0.75) {
-      if (free(x + 0.375, y + 0.01) && free(x + 0.74, y + 0.01)) k.box([0.75, 0.025, 0.01], [x + 0.375, y, back + 0.005], tint, flat);
-      if (free(x + 0.01, y + 0.37)) k.box([0.025, 0.75, 0.01], [x, y, back + 0.005], tint, flat);
+      if ([0.01, 0.375, 0.74].every((along) => free(x + along, y + 0.01))) k.box([0.75, 0.025, 0.01], [x + 0.375, y, back + 0.005], tint, flat);
+      if ([0.01, 0.37, 0.74].every((up) => free(x + 0.01, y + up))) k.box([0.025, 0.75, 0.01], [x, y, back + 0.005], tint, flat);
     }
     k.box([right - doorway[1] - 0.2, 0.12, 0.05], [(right + doorway[1] + 0.2) / 2, 5.5, back + 0.02], p.a, flat);
   }
@@ -2051,19 +2054,20 @@ const LOCATIONS = {
     label: 'Kitchen', kind: 'cozy', lamps: [[4.3, 4.4, -0.9], [0.5, 5, -3.8]],
     build(c) {
       const { p, place, setSeat } = c;
-      buildRoom(c, { lines: 'tiles', tiled: true, windows: [{ x: 4.2, y: 3.1, w: 1.5, h: 2, curtains: p.b }] });
+      buildRoom(c, { lines: 'tiles', tiled: true, windows: [{ x: -0.05, y: 3.1, w: 1.5, h: 2, curtains: p.b }] });
       const cabinet = p.a;
-      place('fridge', -2.35, BACK);
-      place('counter', 0.15, BACK, 0, { color: cabinet, drawers: true });
-      place('stove', 1.8, BACK);
-      place('kitchen_sink', 3.9, BACK, 0, { color: cabinet });
-      place('counter', 6.3, BACK, 0, { color: cabinet, w: 2.4 });
-      place('upper_cabinet', 0.05, BACK, 0, { y: 3.6, color: cabinet });
-      place('upper_cabinet', 6.6, BACK, 0, { y: 3.6, color: cabinet });
-      place('range_hood', 1.8, BACK, 0, { y: 4.1 });
-      place('hanging_utensils', 1.8, BACK, 0, { y: 2.45 });
-      place('toaster', 0.1, BACK + 1, 0.15, { y: TABLE, color: p.c });
-      place('coffee_maker', 6.1, BACK + 1, 0, { y: TABLE });
+      // The fridge is far from the door, so it never hides who stands there.
+      place('counter', -1.85, BACK, 0, { color: cabinet, drawers: true });
+      place('kitchen_sink', 0.1, BACK, 0, { color: cabinet });
+      place('stove', 2.2, BACK);
+      place('counter', 4.2, BACK, 0, { color: cabinet, w: 2.2 });
+      place('fridge', 6.35, BACK);
+      place('upper_cabinet', -2.3, BACK, 0, { y: 3.6, color: cabinet });
+      place('upper_cabinet', 4.25, BACK, 0, { y: 3.6, color: cabinet });
+      place('range_hood', 2.2, BACK, 0, { y: 4.1 });
+      place('hanging_utensils', 2.2, BACK, 0, { y: 2.45 });
+      place('toaster', -1.9, BACK + 1, 0.15, { y: TABLE, color: p.c });
+      place('coffee_maker', 4.3, BACK + 1, 0, { y: TABLE });
       place('dining_table', 4.3, -0.7, 0, { w: 3.4 });
       for (const x of [-0.85, 0.85]) place('chair', 4.3 + x, -0.7 + DESK_CHAIR, 0, { color: p.d });
       setSeat(4.3 - 0.85, -0.7 + DESK_SEAT, 0, { desk: true });
@@ -2073,13 +2077,13 @@ const LOCATIONS = {
     },
   },
   bedroom: {
-    label: 'Bedroom', kind: 'cozy', lamps: [[-3.1, 3, -6], [4, 4, -3]],
+    label: 'Bedroom', kind: 'cozy', lamps: [[-2.6, 3, -6], [4, 4, -3]],
     build(c) {
       const { p, place, setBed } = c;
       buildRoom(c, { windows: [{ x: -0.7, y: 3, w: 2.2, h: 2.2, curtains: p.c }] });
-      place('nightstand', -3.1, BACK);
-      place('bed', 0.3, BACK, 0, { color: p.a });
-      setBed(0.3, BACK + 1.6);
+      place('nightstand', -2.6, BACK);
+      place('bed', 0.9, BACK, 0, { color: p.a });
+      setBed(0.9, BACK + 1.6);
       place('poster', 2.5, BACK, 0, { y: 3.2, color: p.b });
       place('wardrobe', 5.05, BACK);
       workplace(c, 'study_desk', 4.9, -1.5, { color: p.d });
@@ -2112,17 +2116,18 @@ const LOCATIONS = {
       k.rod([6.9, 0.35, BACK + 0.2], [6.9, 0.14, BACK + 0.7], 0.1, PAPER, { layer: 'wall' });
 
       // The porch, with steps down to the path.
-      const [w, deep] = [5.6, 3];
-      k.box([w, step, deep], [door, 0, BACK + deep / 2], p.wood, { layer: 'floor', r: 0.02 });
-      for (let x = -w / 2 + 0.7; x < w / 2; x += 0.7) k.box([0.03, 0.005, deep], [door + x, step, BACK + deep / 2], darker(p.wood, 0.25), { ink: 0, r: 0, layer: 'floor' });
+      const [w, deep] = [7.2, 3];
+      const porch = door + 0.8; // Wider on the right, where the camera looks at the door from.
+      k.box([w, step, deep], [porch, 0, BACK + deep / 2], p.wood, { layer: 'floor', r: 0.02 });
+      for (let x = -w / 2 + 0.7; x < w / 2; x += 0.7) k.box([0.03, 0.005, deep], [porch + x, step, BACK + deep / 2], darker(p.wood, 0.25), { ink: 0, r: 0, layer: 'floor' });
       k.box([3, step / 2, 0.6], [door, 0, BACK + deep + 0.3], lighter(p.wood, 0.15), { layer: 'floor', r: 0.02 });
       for (const side of [-1, 1]) {
-        const x = door + side * (w / 2 - 0.2);
+        const x = porch + side * (w / 2 - 0.2);
         k.box([0.28, 6, 0.28], [x, step, BACK + deep - 0.25], p.trim);
         k.box([0.1, 0.1, deep - 0.5], [x, 1.5, BACK + deep / 2], p.trim);
         for (let z = 0.35; z < deep - 0.4; z += 0.4) k.box([0.08, 1.2, 0.08], [x, step, BACK + z], p.trim, { r: 0 });
       }
-      k.box([w + 0.6, 0.3, deep + 0.4], [door, 6.3, BACK + deep / 2], p.b, front);
+      k.box([w + 0.6, 0.3, deep + 0.4], [porch, 6.3, BACK + deep / 2], p.b, front);
       k.rod([door + 1.9, 5.2, BACK + 1.6], [door + 1.9, 6.3, BACK + 1.6], 0.03, DARK, { layer: 'wall' });
       const on = time !== 'day';
       k.box([0.42, 0.6, 0.42], [door + 1.9, 4.6, BACK + 1.6], on ? LAMPLIGHT : GLASS, { layer: on ? 'glow' : 'wall' });
@@ -2141,7 +2146,7 @@ const LOCATIONS = {
       for (let z = -2.9, i = 0; z < 9; z += 1.25, i += 1) k.box([2.3, 0.02, 1.05], [door + Math.min(1, i * 0.14), 0, z], i % 2 ? '#D9D3C7' : '#CCC5B8', { layer: 'floor', r: 0 });
       place('bench', 4.2, BACK);
       setSeat(4.2, BACK + 1.15, 0);
-      place('bush', 1.2, BACK + 0.9);
+      place('bush', 6.6, BACK + 1.6);
       place('mailbox', 4.9, -1.2, 0.3, { color: p.d });
       place('picket_fence', -17, -6.2, 0, { w: 9 });
       place('picket_fence', 8, -6.2, 0, { w: 9 });
@@ -2177,8 +2182,8 @@ const LOCATIONS = {
       buildRoom(c, { panel: darker(p.wall, 0.12), door: { style: 'school', color: p.b } });
       place('sign', ROOM.door, BACK, 0, { y: 5.1, words: 'ROOM 101', size: 0.05, color: DARK });
       place('whiteboard', 0.3, BACK, 0, { y: 2.6, w: 6 });
-      place('us_flag', 3.55, BACK, 0, { y: 3.95 });
-      place('calendar', 4.3, BACK, 0, { y: 2.8, color: p.a });
+      place('us_flag', 3.55, BACK, 0, { y: 3.7 });
+      place('calendar', 4.3, BACK, 0, { y: 2.5, color: p.a });
       place('wall_map', 6.1, BACK, 0, { y: 2.9 });
       place('clock', 6.3, BACK, 0, { y: 4.75 });
       workplace(c, 'teacher_desk', 4.7, -3.3, { color: p.a });
@@ -2243,7 +2248,7 @@ const LOCATIONS = {
       k.disc(2.1, [0, 1.5], white, 3);
       k.disc(1.98, [0, 1.5], mix(court, p.b, 0.6), 4);
 
-      place('basketball_hoop', 0, -9.3);
+      place('basketball_hoop', 0, -10.8);
       place('drinking_fountain', -3.9, -7.6);
       place('bench', 4.6, -7.8, 0, { w: 2.8 });
       setSeat(4.6, -7.8 + 1.15, 0);
@@ -2293,7 +2298,7 @@ const LOCATIONS = {
       place('fridge_case', -1, BACK);
       place('sign', -1, BACK, 0, { y: 4.75, words: 'FRESH FOOD', size: 0.075, color: LEAF });
       place('grocery_shelf', 3.85, BACK + 0.65, 0, { color: p.b });
-      place('aisle_sign', 3.85, BACK + 1.5, 0, { y: 5.35, words: 'AISLE 1', color: p.b });
+      place('aisle_sign', 3.85, BACK + 1.5, 0, { y: 4.8, words: 'AISLE 1', color: p.b });
       place('produce_bins', 4.9, -3.2, -0.25);
       place('checkout', -5.6, -1.2, 0, { color: p.a });
       place('shopping_cart', 4.6, 0, -0.5, { color: p.a });
@@ -2404,7 +2409,7 @@ const LOCATIONS = {
 
       const y = curb;
       for (const x of [-20, -8.6, 3.4, 15, 27]) place('streetlight', x, far - 0.6, 0, { y });
-      for (const x of [-14.5, -2.6, 13, 21]) place('tree', x, far - 0.9, 0, { y, size: 0.8 });
+      for (const x of [-14.5, 13, 21]) place('tree', x, far - 0.9, 0, { y, size: 0.8 });
       place('fire_hydrant', 0.5, far - 0.7, 0, { y });
       place('trash_can', -5.6, far - 0.7, 0, { y, color: p.d });
       place('traffic_light', 10.2, far - 0.6, 0, { y, arm: -2.4 });
@@ -2444,7 +2449,7 @@ const LOCATIONS = {
 
       place('crossing_gate', -4.5, track + 3.3, 0, { w: 7.2 });
       place('crossing_gate', 4.5, track - 3.3, Math.PI, { w: 7.2 });
-      place('crossing_signal', 4.9, track + 3.3);
+      place('crossing_signal', 4.9, track + 3.3, 0, { y: -0.7 });
       place('crossing_signal', -5.4, track - 3.3);
       const poles = [-34, -20, -7.5, 7.5, 20, 34];
       for (const x of poles) place('utility_pole', x, track - 5.4);
@@ -2453,7 +2458,7 @@ const LOCATIONS = {
         const at = (t) => [lerp(poles[i - 1], poles[i], t) + dx, 9.7 - 2.6 * t * (1 - t), track - 5.4];
         for (let part = 0; part < 6; part += 1) k.rod(at(part / 6), at((part + 1) / 6), 0.022, DARK, { ink: 0, sides: 4, layer: 'wall' });
       }
-      place('stop_sign', -6.4, -2.4);
+      place('stop_sign', -6.3, -4.6);
       place('bench', 7.6, -3.4);
       setSeat(7.6, -3.4 + 1.15, 0);
       place('picket_fence', -19, -3.6, 0, { w: 10 });
@@ -2496,15 +2501,15 @@ const LOCATIONS = {
         windows: [{ x: -0.9, y: 3, w: 2, h: 2.2, curtains: p.c }],
       });
       place('iv_stand', -3.15, BACK + 0.7);
-      place('hospital_bed', 0.3, BACK, 0, { color: p.b });
-      setBed(0.3, BACK + 1.5);
+      place('hospital_bed', 0.9, BACK, 0, { color: p.b });
+      setBed(0.9, BACK + 1.5);
       place('red_cross', 2.1, BACK, 0, { y: 3.6 });
-      place('heart_monitor', 4, BACK + 0.7);
-      place('clock', 4, BACK, 0, { y: 4.6 });
+      place('heart_monitor', 4.6, BACK + 0.7);
+      place('clock', 4.6, BACK, 0, { y: 4.6 });
       place('medicine_cart', 6.3, BACK + 0.9, 0, { color: p.a });
       const turn = -0.35;
-      place('chair', 4.2, -3.1, turn, { color: p.a });
-      setSeat(4.2 + Math.sin(turn) * SEAT_DEPTH / 2, -3.1 + Math.cos(turn) * SEAT_DEPTH / 2, turn);
+      place('chair', 4.6, -2.5, turn, { color: p.a });
+      setSeat(4.6 + Math.sin(turn) * SEAT_DEPTH / 2, -2.5 + Math.cos(turn) * SEAT_DEPTH / 2, turn);
       place('privacy_curtain', 6.5, -3.3, Math.PI / 2, { color: p.d });
       place('plant', -5.5, -2.2, 0, { color: p.c });
       place('switches', -3.75, BACK);
