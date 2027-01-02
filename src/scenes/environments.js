@@ -1,29 +1,46 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { DOOR_ACTION, RIG } from '../engine/characterSystem/heroCharacter.js';
+import { actionPose, DOOR_ACTION, RIG } from '../engine/characterSystem/heroCharacter.js';
 import { OUTLINE_COLOR, toonMaterial } from '../engine/characterSystem/toon.js';
 
 /*
- * Sets for the stories: 14 American locations, standing on y = 0 around the origin, where
- * the characters act. Everything in a set follows from its location and the episode's seed,
- * so the parts of a video rendered on different days match exactly.
+ * Sets for the stories: 18 American locations, standing on y = 0. Everything in a set
+ * follows from its location and the episode's seed, so the parts of a video rendered on
+ * different days match exactly.
  *
- * Rooms are open towards the camera (+z), like a stage. The space in front of the back wall
- * and around the origin stays free for the characters.
+ * Rooms are 15 wide, 13 deep and 8 high, and open towards the camera (+z) like a stage. The
+ * characters stand at `characterAnchor`. The floor around it, and the way from there to the
+ * back (up to z = -3), stay free for them.
  */
 
 export const TIMES_OF_DAY = { day: 'Day', sunset: 'Sunset', night: 'Night' };
 export const DEFAULT_SEED = 'EP-1001';
 export const OPEN_FIELD = 'open_field';
+/** Where vehicles drive, whatever location is chosen. */
+export const VEHICLE_LOCATION = 'city_street';
 
-const INK = 0.02;
+const INK = { wall: 0.03, prop: 0.015 };
 const UP = new THREE.Vector3(0, 1, 0);
 const TAU = Math.PI * 2;
+const { clamp, lerp } = THREE.MathUtils;
 
+/** Sizes for a character 3.25 high. */
+const SEAT = 1.1;
+const SEAT_DEPTH = 1.85;
+const TABLE = 1.75;
+const TABLE_DEPTH = 2.2;
+const TALL = 5.2; // Shelves, lockers and fridges.
+const DOOR = { width: 2.3, height: 4.8, open: THREE.MathUtils.degToRad(85), handle: 2.05, grip: 0.24 };
+const ROOM = { left: -7.5, right: 7.5, back: -7, front: 6, height: 8, thick: 0.35, overlap: 0.1, door: -5.3 };
+
+/** Fewer sides for what is small, to keep phones fast. */
+const roundness = (size) => (size < 0.12 ? 8 : size < 0.3 ? 12 : 16);
 const mix = (from, to, amount) => `#${new THREE.Color(from).lerp(new THREE.Color(to), amount).getHexString()}`;
 const darker = (color, amount = 0.2) => mix(color, '#3A2E5C', amount);
 const lighter = (color, amount = 0.4) => mix(color, '#FFFFFF', amount);
+const easeInOut = (t) => t * t * (3 - 2 * t);
+const progress = (time, from, to) => easeInOut(clamp((time - from) / (to - from), 0, 1));
 
 /* ---------------------------------- Seeds --------------------------------- */
 
@@ -38,8 +55,7 @@ function createDice(text) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
   next();
-  const dice = {
-    next,
+  return {
     range: (from, to) => from + (to - from) * next(),
     pick: (list) => list[Math.floor(next() * list.length)],
     chance: (probability) => next() < probability,
@@ -52,7 +68,6 @@ function createDice(text) {
       return result;
     },
   };
-  return dice;
 }
 
 /** A seed for a brand-new episode. Only call this when the user asks for a new look. */
@@ -66,9 +81,9 @@ export function newEpisodeSeed(previous) {
 /* --------------------------------- Lighting ------------------------------- */
 
 /*
- * `shade` is what surfaces get out of the light, `sun` the main light, `fill` a softer one
- * from the other side and `lamp` a pool of light from above. They add up to about 1, which
- * shows colors unchanged and keeps white heads white.
+ * `shade` is what surfaces get out of the light and `sun` the main light. `lamp` is the
+ * strength of up to two warm lamps, which make pools of light around them. Together they
+ * stay near 1, which shows colors unchanged and keeps white heads white.
  */
 const LIGHTING = {
   field: {
@@ -77,73 +92,91 @@ const LIGHTING = {
     night: { shade: [0.4, 0.44, 0.68], sun: [0.25, 0.27, 0.27] },
   },
   sunny: {
-    day: { shade: [0.6, 0.61, 0.7], sun: [0.4, 0.38, 0.28] },
-    sunset: { shade: [0.58, 0.49, 0.56], sun: [0.38, 0.31, 0.2], fill: [0.04, 0.02, 0.04] },
-    night: { shade: [0.4, 0.44, 0.66], sun: [0.22, 0.24, 0.26], fill: [0.1, 0.07, 0.02] },
+    day: { shade: [0.6, 0.61, 0.7], sun: [0.4, 0.38, 0.29], lamp: 0 },
+    sunset: { shade: [0.6, 0.5, 0.57], sun: [0.38, 0.31, 0.2], lamp: 0.08 },
+    night: { shade: [0.38, 0.42, 0.64], sun: [0.22, 0.24, 0.26], lamp: 0.28 },
   },
   cozy: {
-    day: { shade: [0.72, 0.69, 0.67], sun: [0.24, 0.24, 0.21], fill: [0.04, 0.04, 0.05] },
-    sunset: { shade: [0.71, 0.63, 0.6], sun: [0.25, 0.23, 0.18], fill: [0.04, 0.03, 0.03] },
-    night: { shade: [0.68, 0.62, 0.61], sun: [0.27, 0.26, 0.2], fill: [0.03, 0.03, 0.03] },
+    day: { shade: [0.74, 0.71, 0.69], sun: [0.26, 0.26, 0.23], lamp: 0 },
+    sunset: { shade: [0.68, 0.59, 0.57], sun: [0.25, 0.22, 0.17], lamp: 0.12 },
+    night: { shade: [0.56, 0.52, 0.57], sun: [0.24, 0.23, 0.2], lamp: 0.24 },
   },
   crisp: {
-    day: { shade: [0.7, 0.72, 0.76], sun: [0.26, 0.25, 0.21], fill: [0.03, 0.03, 0.03] },
-    sunset: { shade: [0.71, 0.68, 0.69], sun: [0.26, 0.24, 0.2], fill: [0.03, 0.02, 0.02] },
-    night: { shade: [0.66, 0.69, 0.76], sun: [0.25, 0.24, 0.2], fill: [0.03, 0.03, 0.02] },
+    day: { shade: [0.72, 0.74, 0.78], sun: [0.27, 0.26, 0.22], lamp: 0 },
+    sunset: { shade: [0.71, 0.66, 0.67], sun: [0.26, 0.23, 0.19], lamp: 0.06 },
+    night: { shade: [0.62, 0.65, 0.74], sun: [0.25, 0.24, 0.21], lamp: 0.13 },
   },
   workshop: {
-    day: { shade: [0.5, 0.48, 0.53], sun: [0.18, 0.17, 0.16], lamp: [0.32, 0.31, 0.25] },
-    sunset: { shade: [0.49, 0.43, 0.47], sun: [0.18, 0.16, 0.13], lamp: [0.33, 0.31, 0.23] },
-    night: { shade: [0.4, 0.39, 0.5], sun: [0.16, 0.16, 0.17], lamp: [0.42, 0.39, 0.28] },
+    day: { shade: [0.57, 0.55, 0.6], sun: [0.22, 0.21, 0.2], lamp: 0.22 },
+    sunset: { shade: [0.54, 0.47, 0.51], sun: [0.22, 0.19, 0.16], lamp: 0.26 },
+    night: { shade: [0.43, 0.43, 0.54], sun: [0.2, 0.2, 0.2], lamp: 0.36 },
+  },
+  cinema: {
+    day: { shade: [0.6, 0.57, 0.68], sun: [0.24, 0.24, 0.25], lamp: 0.14 },
+    sunset: { shade: [0.58, 0.53, 0.64], sun: [0.24, 0.22, 0.22], lamp: 0.16 },
+    night: { shade: [0.5, 0.5, 0.64], sun: [0.24, 0.24, 0.26], lamp: 0.18 },
   },
 };
+const LAMP_COLOR = [1, 0.84, 0.5];
 
 const SKIES = {
-  day: { top: '#6FC3F2', low: '#D6F0FB', cloud: '#FFFFFF', window: '#A9DFF7', hill: '#A9D9B0', city: '#BCD5EC' },
-  sunset: { top: '#8E7CC9', low: '#FFC59A', cloud: '#FFE0D2', window: '#FFB98A', hill: '#B79CB0', city: '#C79DBB' },
-  night: { top: '#16204F', low: '#3A4A8C', cloud: '#55649F', window: '#2C3A78', hill: '#2A3A6C', city: '#2B3670' },
+  day: { top: '#6FC3F2', low: '#D6F0FB', cloud: '#FFFFFF', hill: '#A9D9B0', city: '#BCD5EC', tree: '#7CC58A', roof: '#E39A84', wall: '#F3DDB8' },
+  sunset: { top: '#8E7CC9', low: '#FFC59A', cloud: '#FFE0D2', hill: '#C6A3A8', city: '#D3A5B5', tree: '#9A9A7C', roof: '#B5708A', wall: '#F2BE9C' },
+  night: { top: '#16204F', low: '#3A4A8C', cloud: '#55649F', hill: '#2F3F76', city: '#303C7A', tree: '#2E4A6E', roof: '#3C3A70', wall: '#4A5292' },
 };
 const FIELD = {
   day: { sky: '#b9dcf2', ground: '#a9dba0' },
   sunset: { sky: '#FFC9A3', ground: '#B9CF8E' },
   night: { sky: '#2C3A78', ground: '#7FB49A' },
 };
-
-const SUN = {
-  field: [-3.2, 6.5, 5.5],
-  sunny: [-8, 16, 13.5],
-  cozy: [-7, 17, 13],
-  crisp: [-5, 18, 13],
-  workshop: [-3, 20, 9],
-};
-const WIDE_SHADOW = [-12, 12, 12, -10, 1, 50];
+/** High up, so that shadows are short and stay on the floor. */
+const SUN = { indoor: [-5, 20, 8], outdoor: [-7, 19, 10] };
+const WIDE_SHADOW = [-11, 11, 11, -9, 1, 48];
+const HORIZON = 120;
 
 /* ------------------------------ Building blocks --------------------------- */
 
-/** 3 × 5 pixel letters, one octal digit per row. Drawn, so they never depend on a font. */
-const LETTERS = {
+/** Pixel letters, five rows each. Drawn, so they never depend on a font. */
+const LETTERS = Object.fromEntries(Object.entries({
   A: '25755', B: '65656', C: '34443', D: '65556', E: '74647', F: '74644', G: '34553', H: '55755', I: '72227',
-  K: '55655', L: '44447', M: '57755', N: '65555', O: '25552', P: '65644', R: '65655', S: '34216', T: '72222',
-  U: '55557', V: '55552', W: '55775', X: '55255', Y: '55222', Z: '71247', 1: '26227', 2: '61247', 3: '61216',
-};
+  J: '11152', K: '55655', L: '44447', O: '25552', P: '65644', R: '65655', S: '34216', T: '72222', U: '55557',
+  V: '55552', X: '55255', Y: '55222', Z: '71247', 0: '25552', 1: '26227', 2: '61247', 3: '61216', 4: '55711',
+  '+': '02720', '=': '07070', ' ': '00000',
+}).map(([letter, rows]) => [letter, [...rows].map((digit) => Number(digit).toString(2).padStart(3, '0'))]));
+// These need more room to read well.
+Object.assign(LETTERS, {
+  M: ['10001', '11011', '10101', '10001', '10001'],
+  N: ['1001', '1101', '1011', '1001', '1001'],
+  W: ['10001', '10001', '10101', '11011', '10001'],
+});
+const glyph = (letter) => LETTERS[letter] ?? LETTERS[' '];
+/** The width of a text in pixels. */
+const textWidth = (words) => [...words].reduce((sum, letter) => sum + glyph(letter)[0].length + 1, -1);
 
 /**
  * Collects the parts of a set and bakes them into a few meshes: a whole location then
  * takes no more draw calls than one character. Boxes and cylinders are placed by the
  * middle of their bottom, balls by their middle.
+ *
+ * Layers: 'solid' casts shadows, 'floor' receives them, 'wall' does neither, 'glow' shines
+ * by itself, 'haze' is see-through and 'ink' holds the outlines.
  */
 class Kit {
   constructor() {
     this.matrix = new THREE.Matrix4();
-    this.parts = { solid: [], still: [], ink: [], glow: [], haze: [] };
+    this.parts = { solid: [], floor: [], wall: [], ink: [], glow: [], haze: [] };
+  }
+
+  within(matrix, build) {
+    const outer = this.matrix;
+    this.matrix = outer.clone().multiply(matrix);
+    build();
+    this.matrix = outer;
   }
 
   /** Runs `build` with everything it adds moved to x, y, z and turned around there. */
   at(x, y, z, turn, build) {
-    const outer = this.matrix;
-    this.matrix = outer.clone().multiply(new THREE.Matrix4().makeRotationY(turn).setPosition(x, y, z));
-    build();
-    this.matrix = outer;
+    this.within(new THREE.Matrix4().makeRotationY(turn).setPosition(x, y, z), build);
   }
 
   push(layer, source, matrix, color) {
@@ -161,11 +194,8 @@ class Kit {
     this.parts[layer].push(geometry);
   }
 
-  /**
-   * `layer` is 'solid', 'still' (casts no shadow) or 'glow' (shines by itself). `r` rounds
-   * the edges, `ink` is the width of the outline and `tilt` turns it around its middle.
-   */
-  box([w, h, d], [x, y, z], color, { r = 0.04, ink = INK, tilt, layer = 'solid' } = {}) {
+  /** `r` rounds the edges, `ink` is the outline's width and `tilt` turns it around its middle. */
+  box([w, h, d], [x, y, z], color, { r = 0.04, ink = INK.prop, tilt, layer = 'solid' } = {}) {
     const matrix = new THREE.Matrix4();
     if (tilt) matrix.makeRotationFromEuler(new THREE.Euler(...tilt));
     matrix.setPosition(x, y + h / 2, z);
@@ -177,7 +207,7 @@ class Kit {
     if (ink) this.push('ink', shape(ink), matrix);
   }
 
-  cyl([top, bottom, h], [x, y, z], color, { ink = INK, tilt, layer = 'solid', sides = 18 } = {}) {
+  cyl([top, bottom, h], [x, y, z], color, { ink = INK.prop, tilt, layer = 'solid', sides = 18 } = {}) {
     const matrix = new THREE.Matrix4();
     if (tilt) matrix.makeRotationFromEuler(new THREE.Euler(...tilt));
     matrix.setPosition(x, y + h / 2, z);
@@ -185,14 +215,14 @@ class Kit {
     if (ink) this.push('ink', new THREE.CylinderGeometry(top + ink, bottom + ink, h + 2 * ink, sides), matrix);
   }
 
-  ball([rx, ry, rz], [x, y, z], color, { ink = INK, layer = 'solid' } = {}) {
+  ball([rx, ry, rz], [x, y, z], color, { ink = INK.prop, layer = 'solid', sides = roundness(Math.max(rx, ry, rz)) } = {}) {
     const matrix = new THREE.Matrix4().setPosition(x, y, z);
-    const shape = (grow) => new THREE.SphereGeometry(1, 18, 12).scale(rx + grow, ry + grow, rz + grow);
+    const shape = (grow) => new THREE.SphereGeometry(1, sides, Math.ceil(sides * 0.6)).scale(rx + grow, ry + grow, rz + grow);
     this.push(layer, shape(0), matrix, color);
     if (ink) this.push('ink', shape(ink), matrix);
   }
 
-  rod(from, to, radius, color, { ink = INK * 0.7, layer = 'solid', sides = 10 } = {}) {
+  rod(from, to, radius, color, { ink = INK.prop, layer = 'solid', sides = 10 } = {}) {
     const start = new THREE.Vector3(...from);
     const along = new THREE.Vector3(...to).sub(start);
     const length = along.length();
@@ -205,20 +235,24 @@ class Kit {
     if (ink) this.push('ink', new THREE.CylinderGeometry(radius + ink, radius + ink, length + 2 * ink, sides), matrix);
   }
 
-  /** A patch on the floor. Higher levels cover lower ones. */
-  flat([w, d], [x, z], color, level = 1) {
-    const matrix = new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(x, 0.005 * level, z);
-    this.push('still', new THREE.PlaneGeometry(w, d), matrix, color);
+  /** A flat disc that faces +z, like a wheel or a dial. */
+  dial(radius, thick, [x, y, z], color, options = {}) {
+    this.cyl([radius, radius, thick], [x, y - thick / 2, z], color, { tilt: [Math.PI / 2, 0, 0], sides: 24, ...options });
   }
 
-  disc(radius, [x, z], color, level = 1, stretch = 1) {
-    const matrix = new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(x, 0.005 * level, z);
-    this.push('still', new THREE.CircleGeometry(radius, 48).scale(1, stretch, 1), matrix, color);
+  /** A patch on the floor. Higher levels, up to 5, cover lower ones, and contact shadows cover all. */
+  flat([w, d], [x, z], color, level = 2) {
+    const matrix = new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(x, 0.0008 * level, z);
+    this.push('floor', new THREE.PlaneGeometry(w, d), matrix, color);
+  }
+
+  disc(radius, [x, z], color, level = 2, stretch = 1) {
+    const matrix = new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(x, 0.0008 * level, z);
+    this.push('floor', new THREE.CircleGeometry(radius, 48).scale(1, stretch, 1), matrix, color);
   }
 
   /** A strip between two edges, counterclockwise, fading from one color to another. */
-  fade(corners, from, to) {
-    const [a, b, c, d] = corners;
+  fade([a, b, c, d], from, to, layer = 'wall') {
     const start = new THREE.Color(from).toArray();
     const end = new THREE.Color(to).toArray();
     const geometry = new THREE.BufferGeometry();
@@ -226,24 +260,7 @@ class Kit {
     geometry.setAttribute('position', attribute([a, b, c, a, c, d]));
     geometry.computeVertexNormals();
     geometry.setAttribute('color', attribute([start, start, end, start, end, end]));
-    this.push('still', geometry);
-  }
-
-  /** See-through glass. */
-  pane(size, [x, y, z], color, alpha) {
-    this.haze(new THREE.BoxGeometry(...size), new THREE.Matrix4().setPosition(x, y + size[1] / 2, z), color, () => alpha);
-  }
-
-  /** A soft pool of light on the ground. */
-  pool(radius, [x, z], color, alpha = 0.4) {
-    const matrix = new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(x, 0.045, z);
-    this.haze(new THREE.CircleGeometry(radius, 32), matrix, color, (i) => (i === 0 ? alpha : 0));
-  }
-
-  /** The glow around a lamp, facing the camera. */
-  halo(radius, [x, y, z], color, alpha = 0.55) {
-    const matrix = new THREE.Matrix4().setPosition(x, y, z);
-    this.haze(new THREE.CircleGeometry(radius, 32), matrix, color, (i) => (i === 0 ? alpha : 0));
+    this.push(layer, geometry);
   }
 
   haze(geometry, matrix, color, alphaAt) {
@@ -255,25 +272,76 @@ class Kit {
     this.push('haze', geometry, matrix);
   }
 
+  /** The soft dark shadow right under a piece of furniture. */
+  shadow(w, d, z = 0, x = 0) {
+    const geometry = new THREE.PlaneGeometry(1, 1, 3, 3);
+    const { position } = geometry.attributes;
+    const edge = 0.16;
+    const spread = (size) => [-size / 2 - edge, -size / 2 + edge, size / 2 - edge, size / 2 + edge];
+    for (let i = 0; i < 16; i += 1) position.setXYZ(i, x + spread(w)[i % 4], 0.005, z + spread(d)[Math.floor(i / 4)]);
+    const inside = (i) => i === 1 || i === 2;
+    this.haze(geometry, null, '#2B1B48', (i) => (inside(i % 4) && inside(Math.floor(i / 4)) ? 0.34 : 0));
+  }
+
+  /** See-through glass. */
+  pane(size, [x, y, z], color, alpha, tilt = 0) {
+    const matrix = new THREE.Matrix4().makeRotationZ(tilt).setPosition(x, y + size[1] / 2, z);
+    this.haze(new THREE.BoxGeometry(...size), matrix, color, () => alpha);
+  }
+
+  /** A soft pool of light on the ground. */
+  pool(radius, [x, z], color, alpha = 0.4, y = 0.03) {
+    const matrix = new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(x, y, z);
+    this.haze(new THREE.CircleGeometry(radius, 32), matrix, color, (i) => (i === 0 ? alpha : 0));
+  }
+
+  /** The glow around a lamp, facing the camera. */
+  halo(radius, [x, y, z], color, alpha = 0.55) {
+    this.haze(new THREE.CircleGeometry(radius, 32), new THREE.Matrix4().setPosition(x, y, z), color, (i) => (i === 0 ? alpha : 0));
+  }
+
   /** Block letters facing +z, centered on x, with their bottom at y. `size` is one pixel. */
   text(words, [x, y, z], size, color, options = {}) {
-    const left = x - ((words.length * 4 - 1) * size) / 2;
-    [...words].forEach((letter, index) => {
-      [...(LETTERS[letter] ?? '00000')].forEach((digit, row) => {
-        const bits = Number(digit);
-        for (let column = 0; column < 3; column += 1) {
-          let run = 0;
-          while (column + run < 3 && bits & (4 >> (column + run))) run += 1;
-          if (!run) continue;
+    let left = x - (textWidth(words) * size) / 2;
+    for (const letter of words) {
+      const rows = glyph(letter);
+      rows.forEach((bits, row) => {
+        for (const { 0: run, index } of bits.matchAll(/1+/g)) {
           this.box(
-            [run * size, size, 0.03],
-            [left + (index * 4 + column + run / 2) * size, y + (4 - row) * size, z],
-            color, { r: 0, ink: 0, layer: 'still', ...options },
+            [run.length * size, size, 0.02],
+            [left + (index + run.length / 2) * size, y + (4 - row) * size, z],
+            color, { r: 0, ink: 0, layer: 'wall', ...options },
           );
-          column += run;
         }
       });
-    });
+      left += (rows[0].length + 1) * size;
+    }
+  }
+
+  /**
+   * A wall along x from the origin with its front at z = 0. It is one piece, with holes for
+   * a `door`, [from, to, top], and `windows`, [from, to, bottom, top], so that its outline
+   * has no breaks.
+   */
+  wall(length, height, color, { door, windows = [], thick = ROOM.thick, ink = INK.wall } = {}) {
+    const build = (grow) => {
+      const shape = new THREE.Shape();
+      const points = [[-grow, -grow]];
+      if (door) {
+        const [from, to, top] = [door[0] + grow, door[1] - grow, door[2] - grow];
+        points.push([from, -grow], [from, top], [to, top], [to, -grow]);
+      }
+      points.push([length + grow, -grow], [length + grow, height + grow], [-grow, height + grow]);
+      shape.setFromPoints(points.map(([x, y]) => new THREE.Vector2(x, y)));
+      for (const [from, to, bottom, top] of windows) {
+        const hole = [[from + grow, bottom + grow], [from + grow, top - grow], [to - grow, top - grow], [to - grow, bottom + grow]];
+        shape.holes.push(new THREE.Path(hole.map(([x, y]) => new THREE.Vector2(x, y))));
+      }
+      const geometry = new THREE.ExtrudeGeometry(shape, { depth: thick + 2 * grow, bevelEnabled: false });
+      return geometry.translate(0, 0, -thick - grow);
+    };
+    this.push('wall', build(0), null, color);
+    if (ink) this.push('ink', build(ink), null);
   }
 
   bake(materials) {
@@ -282,19 +350,22 @@ class Kit {
       if (!parts.length) continue;
       const mesh = new THREE.Mesh(mergeGeometries(parts), materials[layer]);
       mesh.castShadow = layer === 'solid';
-      mesh.receiveShadow = layer === 'solid' || layer === 'still';
+      mesh.receiveShadow = layer === 'floor';
       group.add(mesh);
+      for (const part of parts) part.dispose();
     }
     return group;
   }
 }
 
+/** One of each for all sets, so switching locations compiles nothing again. */
 function createMaterials(options = {}) {
   const basic = (settings) => new THREE.MeshBasicMaterial({ toneMapped: false, ...options, ...settings });
   const toon = toonMaterial('#FFFFFF', { vertexColors: true, ...options });
   return {
     solid: toon,
-    still: toon,
+    floor: toon,
+    wall: toon,
     ink: basic({ color: OUTLINE_COLOR, side: THREE.BackSide }),
     glow: basic({ vertexColors: true }),
     haze: basic({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
@@ -305,1223 +376,2170 @@ function createMaterials(options = {}) {
 
 // Never near white: the characters' white heads have to stand out.
 const WALLS = {
-  cozy: ['#F6C9A0', '#F2B3A2', '#B5D9BA', '#A9CFE4', '#CDBAE6', '#F3D484', '#EFB5C3', '#9FD1C9'],
-  crisp: ['#AFD3E5', '#B4DBC0', '#F0D793', '#C5C3E8', '#EBBFA6', '#A6D2CD'],
-  workshop: ['#AEBBC9', '#C7B59E', '#9DBCC4', '#B8AFC9'],
+  cozy: ['#F4BE8E', '#F0A594', '#A5D0AC', '#97C4DF', '#C2ABE2', '#F0CB70', '#ECA5B8', '#8DC9C0'],
+  crisp: ['#9DC9E0', '#A3D2B2', '#ECCB7C', '#B8B5E4', '#E8B094', '#94C9C3'],
+  workshop: ['#A2B1C2', '#C0AB90', '#90B3BC', '#ADA3C2'],
+  cinema: ['#7D6BA8', '#8A5F8F', '#5F78AC', '#A0627A'],
   sunny: ['#F2A98F', '#8FC7E0', '#F3CF7A', '#A5D3A0', '#C3ABE0', '#EFA6BA', '#8ED0C4'],
 };
 const FLOORS = {
   cozy: ['#DDA96E', '#CF965F', '#E4B988', '#C98E63'],
-  crisp: ['#D3DDE4', '#E2D9C6', '#CBDDD5', '#D9D3E4'],
+  crisp: ['#CBD6DE', '#DCD2BC', '#C2D6CD', '#D1CADF'],
   workshop: ['#B9BECB', '#C2BBB4', '#AEBBBF'],
+  cinema: ['#6A5A8C', '#7A5474', '#566A94'],
 };
 const ACCENTS = ['#FF6B6B', '#4D96FF', '#FFC93C', '#5CC26E', '#9B5DE5', '#FF9F45', '#2EC4B6', '#F06BA8'];
 const WOODS = ['#C98B54', '#B5764A', '#D9A066', '#A9745B'];
 const METAL = '#B9C2D0';
+const STEEL = '#8C97AB';
 const DARK = '#4A3F63';
 const PAPER = '#F4F1E8';
 const LEAF = '#5DB56B';
 const GOLD = '#FFD766';
+const RED = '#E8453C';
+const GLASS = '#CDEBFA';
 const LAMPLIGHT = '#FFE9A8';
+const SCREEN = '#8FD3F7';
+
+/** Keeps a chosen wall color dark enough for white heads. */
+function wallTint(color) {
+  const { r, g, b } = new THREE.Color(color);
+  return Math.min(r, g, b) > 0.72 ? mix(color, '#9DC9E0', 0.5) : color;
+}
 
 function createPalette(dice, kind, wallColor) {
-  const [a, b, c, d, e] = dice.shuffle(ACCENTS);
+  const accents = dice.shuffle(ACCENTS).slice(0, 5);
+  const [a, b, c, d, e] = accents;
   const wall = dice.pick(WALLS[kind] ?? WALLS.sunny);
   const floor = dice.pick(FLOORS[kind] ?? FLOORS.crisp);
   const wood = dice.pick(WOODS);
-  return { a, b, c, d, e, accents: [a, b, c, d, e], wall: wallColor ?? wall, floor, wood, trim: '#FBF6EC' };
+  return { a, b, c, d, e, accents, wall: wallColor ? wallTint(wallColor) : wall, floor, wood, trim: '#FBF6EC' };
 }
 
 /* ----------------------------------- Props -------------------------------- */
 
 /*
- * Every prop faces +z. Those marked (wall) have their back at the origin, and the others
- * their middle. `k` is the kit, `p` the palette, `dice` the prop's own, and `color` its main
- * color. Sizes suit the characters: a seat is 0.5 high, a table 0.95 and a counter 1.25.
+ * Every prop faces +z and stands on y = 0. Those marked (wall) have their back at the
+ * origin, and the others their middle. `k` is the kit, `p` the palette, `dice` the prop's
+ * own, and `color` its main color.
  */
 
-const legs = (k, w, d, h, color, radius = 0.045) => {
+const legs = (k, w, d, h, color, radius = 0.07) => {
   for (const x of [-w / 2, w / 2]) for (const z of [-d / 2, d / 2]) k.rod([x, 0, z], [x, h, z], radius, color);
 };
-
-/** Small things on shelves. They fill the width from -w / 2 to w / 2. */
-function stock(k, dice, colors, w, y, z, tallest = 0.5) {
-  for (let x = -w / 2 + 0.16; x < w / 2 - 0.1; x += 0.3) {
-    const color = dice.pick(colors);
-    const h = tallest * dice.range(0.65, 1);
-    if (dice.chance(0.35)) k.cyl([0.11, 0.11, h], [x, y, z], color, { ink: 0.012, sides: 12 });
-    else k.box([0.24, h, 0.26], [x, y, z], color, { ink: 0.012, r: 0.02 });
-  }
-}
+const mug = (k, [x, y, z], color) => {
+  k.cyl([0.12, 0.1, 0.24], [x, y, z], color, { sides: 12 });
+  k.rod([x + 0.11, y + 0.06, z], [x + 0.11, y + 0.19, z], 0.025, color, { ink: 0.01 });
+};
+const books = (k, [x, y, z], colors) => colors.forEach((color, i) => {
+  k.box([0.62 - i * 0.06, 0.1, 0.44], [x + (i % 2) * 0.03, y + i * 0.11, z], color, { r: 0.01 });
+});
+const monitor = (k, [x, y, z], accent, turn = 0) => k.at(x, y, z, turn, () => {
+  k.box([0.6, 0.05, 0.4], [0, 0, 0], DARK);
+  k.rod([0, 0, -0.03], [0, 0.35, -0.03], 0.05, DARK);
+  k.box([1.45, 0.9, 0.09], [0, 0.28, 0.02], DARK);
+  k.box([1.33, 0.78, 0.02], [0, 0.34, 0.075], SCREEN, { ink: 0, r: 0, layer: 'glow' });
+  for (const [dy, w, c] of [[0.86, 0.7, '#FFFFFF'], [0.7, 0.95, accent], [0.54, 0.5, '#FFFFFF']]) k.box([w, 0.06, 0.01], [-0.1, dy, 0.09], c, { ink: 0, r: 0, layer: 'glow' });
+});
+/** Slanted white lines that make a surface look like glass. */
+const shine = (k, w, h, [x, y, z], alpha = 0.55) => {
+  const size = Math.min(w, h);
+  for (const [at, thick] of [[-0.16, 0.09], [0.04, 0.04]]) k.pane([size * thick, size * 0.6, 0.006], [x + at * w, y + h * 0.5 - size * 0.3, z], '#FFFFFF', alpha, -0.5);
+};
+/** A board with room around its text, so nothing is ever cut off. */
+const signSize = (words, size) => [(textWidth(words) + 8) * size, 11 * size];
 
 const PROPS = {
   /* Anywhere */
-  rug({ k, color, w = 4.4, d = 2.6, round = false }) {
+  rug({ k, color, p, w = 6, d = 3.6, round = false }) {
+    const light = lighter(color, 0.45);
     if (round) {
-      k.disc(w / 2, [0, 0], OUTLINE_COLOR, 2);
-      k.disc(w / 2 - 0.03, [0, 0], color, 3);
-      k.disc(w / 2 - 0.3, [0, 0], lighter(color, 0.45), 4);
+      [[0, OUTLINE_COLOR], [0.03, color], [0.35, light], [0.8, color], [0.95, light]].forEach(([less, paint], i) => {
+        k.disc(w / 2 - less, [0, 0], paint, 2 + i, d / w);
+      });
       return;
     }
     k.flat([w, d], [0, 0], OUTLINE_COLOR, 2);
     k.flat([w - 0.06, d - 0.06], [0, 0], color, 3);
-    k.flat([w - 0.5, d - 0.5], [0, 0], lighter(color, 0.45), 4);
+    k.flat([w - 0.6, d - 0.6], [0, 0], light, 4);
+    for (const x of [-0.3, 0, 0.3]) k.at(x * w, 0, 0, Math.PI / 4, () => k.flat([0.75, 0.75], [0, 0], x ? color : p.c, 5));
   },
   plant({ k, dice, color }) {
-    k.cyl([0.3, 0.22, 0.5], [0, 0, 0], color);
-    const tall = dice.chance(0.5);
-    if (tall) {
-      k.rod([0, 0.5, 0], [0, 1.3, 0], 0.05, '#9C7250');
-      for (const [x, y, z, r] of [[0, 1.9, 0, 0.5], [-0.3, 1.5, 0.05, 0.34], [0.32, 1.55, 0.05, 0.36]]) k.ball([r, r, r], [x, y, z], LEAF);
+    k.shadow(0.9, 0.9);
+    k.cyl([0.46, 0.34, 0.8], [0, 0, 0], color);
+    k.cyl([0.5, 0.5, 0.14], [0, 0.72, 0], color);
+    k.cyl([0.42, 0.42, 0.04], [0, 0.85, 0], '#7A5236', { ink: 0 });
+    if (dice.chance(0.5)) {
+      k.rod([0, 0.85, 0], [0, 2, 0], 0.07, '#9C7250');
+      for (const [x, y, r] of [[0, 2.9, 0.62], [-0.38, 2.3, 0.42], [0.4, 2.4, 0.44]]) k.ball([r, r, r * 0.9], [x, y, 0.05], LEAF);
     } else {
-      for (let i = 0; i < 6; i += 1) {
-        const angle = (i / 6) * TAU;
-        k.ball([0.17, 0.5, 0.17], [Math.cos(angle) * 0.2, 0.95 + (i % 2) * 0.2, Math.sin(angle) * 0.2], LEAF, { ink: 0.015 });
+      for (let i = 0; i < 7; i += 1) {
+        const angle = (i / 7) * TAU;
+        k.ball([0.19, 0.75, 0.19], [Math.cos(angle) * 0.27, 1.5 + (i % 2) * 0.3, Math.sin(angle) * 0.27], i % 2 ? LEAF : darker(LEAF, 0.12));
       }
     }
   },
   trash_can({ k, color = '#8A93A8' }) {
-    k.cyl([0.3, 0.25, 0.85], [0, 0, 0], color);
-    k.cyl([0.33, 0.33, 0.1], [0, 0.85, 0], darker(color));
+    k.shadow(0.8, 0.8);
+    k.cyl([0.42, 0.34, 1.35], [0, 0, 0], color);
+    k.cyl([0.46, 0.46, 0.14], [0, 1.35, 0], darker(color));
   },
   cardboard_boxes({ k, dice }) {
-    k.box([0.95, 0.7, 0.8], [0, 0, 0], '#D9A066');
-    k.box([0.14, 0.71, 0.81], [0, 0, 0], '#F0D49C', { ink: 0 });
-    k.at(dice.range(-0.12, 0.12), 0.72, 0, dice.range(-0.3, 0.3), () => {
-      k.box([0.7, 0.55, 0.6], [0, 0, 0], '#CF935A');
-      k.box([0.12, 0.56, 0.61], [0, 0, 0], '#F0D49C', { ink: 0 });
+    k.shadow(1.6, 1.3);
+    k.box([1.6, 1.15, 1.3], [0, 0, 0], '#D9A066');
+    k.box([0.2, 1.16, 1.31], [0, 0, 0], '#F0D49C', { ink: 0 });
+    k.at(dice.range(-0.15, 0.15), 1.16, 0, dice.range(-0.3, 0.3), () => {
+      k.box([1.15, 0.85, 1], [0, 0, 0], '#CF935A');
+      k.box([0.17, 0.86, 1.01], [0, 0, 0], '#F0D49C', { ink: 0 });
     });
   },
-  /** (wall) */
-  window({ k, sky, time, p, w = 2.2, h = 1.9, curtains, outside = false, color = p.trim }) {
-    k.box([w + 0.24, h + 0.24, 0.1], [0, -0.12, 0.03], color);
-    const pane = outside && time === 'night' ? GOLD : outside ? '#9FD3EA' : sky.window;
-    k.box([w, h, 0.04], [0, 0, 0.09], pane, { r: 0, ink: 0.012, layer: 'glow' });
-    if (!outside && time === 'night') {
-      k.ball([0.17, 0.17, 0.02], [w * 0.27, h * 0.74, 0.12], '#FFF3C4', { ink: 0, layer: 'glow' });
-      for (const [x, y] of [[-0.35, 0.8], [-0.15, 0.55], [-0.4, 0.35]]) k.ball([0.025, 0.025, 0.01], [x * w, y * h, 0.12], '#FFFFFF', { ink: 0, layer: 'glow' });
-    } else if (!outside) {
-      for (const [x, y, s] of [[-0.24, 0.66, 1], [0.24, 0.4, 0.75]]) {
-        for (const [dx, r] of [[-0.2, 0.13], [0, 0.19], [0.2, 0.13]]) k.ball([r * s, r * s * 0.8, 0.01], [x * w + dx * s, y * h, 0.12], sky.cloud, { ink: 0, layer: 'glow' });
+  /** (wall) The frame, glass, sill and curtains of a window `w` × `h`. */
+  window({ k, p, time, w = 2.2, h = 2.4, curtains, outside = false, flowers = false }) {
+    const t = 0.16;
+    for (const side of [-1, 1]) k.box([t, h + 2 * t, 0.16], [side * (w + t) / 2, -t, 0.02], p.trim, { ink: INK.wall });
+    for (const y of [-t, h]) k.box([w, t, 0.16], [0, y, 0.02], p.trim, { ink: INK.prop });
+    if (outside) k.box([w, h, 0.02], [0, 0, 0.005], time === 'night' ? GOLD : time === 'sunset' ? '#FFC98A' : '#8FC6DE', { ink: 0, r: 0, layer: 'glow' });
+    const glass = outside ? 0.03 : -0.14;
+    k.pane([w, h, 0.02], [0, 0, glass], GLASS, 0.32);
+    shine(k, w / 2, h / 2, [-w / 4, h / 2, glass + 0.02]);
+    shine(k, w / 2, h / 2, [w / 4, 0, glass + 0.02]);
+    k.box([0.08, h, 0.06], [0, 0, glass + 0.03], p.trim, { ink: 0.012, r: 0 });
+    k.box([w, 0.08, 0.06], [0, h / 2, glass + 0.03], p.trim, { ink: 0.012, r: 0 });
+    k.box([w + 0.7, 0.13, 0.46], [0, -t - 0.13, 0.18], p.trim);
+    if (flowers) {
+      k.box([w + 0.2, 0.42, 0.5], [0, -t - 0.55, 0.3], p.wood);
+      for (let x = -w / 2 + 0.15, i = 0; x < w / 2; x += 0.3, i += 1) {
+        k.ball([0.19, 0.16, 0.19], [x, -t - 0.08, 0.36], LEAF);
+        k.ball([0.1, 0.1, 0.1], [x, 0.03 - t, 0.46], ['#FF8FB1', GOLD, RED][i % 3]);
       }
     }
-    k.box([0.07, h, 0.05], [0, 0, 0.13], color, { ink: 0.01, r: 0 });
-    k.box([w, 0.07, 0.05], [0, h / 2, 0.13], color, { ink: 0.01, r: 0 });
-    k.box([w + 0.45, 0.1, 0.24], [0, -0.2, 0.1], color);
     if (!curtains) return;
-    k.rod([-w / 2 - 0.55, h + 0.3, 0.2], [w / 2 + 0.55, h + 0.3, 0.2], 0.035, DARK);
-    for (const side of [-1, 1]) for (const i of [0, 1, 2]) {
-      k.cyl([0.11, 0.13, h + 0.65], [side * (w / 2 + 0.02 + i * 0.18), -0.35, 0.2], i % 2 ? darker(curtains, 0.1) : curtains, { ink: 0.014, sides: 12 });
+    const rod = h + 0.5;
+    const reach = w / 2 + 0.62;
+    k.rod([-reach, rod, 0.34], [reach, rod, 0.34], 0.05, DARK);
+    for (const side of [-1, 1]) {
+      k.ball([0.1, 0.1, 0.1], [side * reach, rod, 0.34], DARK);
+      k.rod([side * (reach - 0.12), rod, 0], [side * (reach - 0.12), rod, 0.34], 0.035, DARK);
+      for (let i = 0; i < 4; i += 1) k.cyl([0.1, 0.13, h + 0.95], [side * (w / 2 - 0.06 + i * 0.17), -0.5, 0.24 + (i % 2) * 0.08], i % 2 ? darker(curtains, 0.1) : curtains, { sides: 10 });
+      k.box([0.68, 0.1, 0.3], [side * (w / 2 + 0.2), h * 0.3, 0.3], GOLD);
     }
   },
   /** (wall) */
-  picture({ k, dice, color, w = 1.1, h = 0.9 }) {
-    k.box([w + 0.14, h + 0.14, 0.07], [0, -0.07, 0.03], DARK);
-    k.box([w, h, 0.03], [0, 0, 0.07], lighter(color, 0.6), { r: 0, ink: 0 });
-    const kind = dice.pick(['hills', 'sun', 'star']);
+  picture({ k, dice, color, w = 1.6, h = 1.3 }) {
+    k.box([w + 0.2, h + 0.2, 0.08], [0, -0.1, 0.04], DARK);
+    k.box([w, h, 0.03], [0, 0, 0.08], lighter(color, 0.6), { r: 0, ink: 0 });
+    const kind = dice.pick(['hills', 'sun', 'shapes']);
     if (kind === 'hills') {
-      k.ball([w * 0.24, h * 0.22, 0.01], [-w * 0.2, h * 0.25, 0.09], LEAF, { ink: 0 });
-      k.ball([w * 0.2, h * 0.16, 0.01], [w * 0.2, h * 0.2, 0.09], darker(LEAF), { ink: 0 });
-    } else if (kind === 'sun') k.ball([h * 0.24, h * 0.24, 0.01], [0, h / 2, 0.09], GOLD, { ink: 0 });
-    else for (const x of [-0.25, 0, 0.25]) k.box([w * 0.16, h * (0.4 + x), 0.01], [x * w, h * 0.2, 0.09], color, { ink: 0, r: 0 });
+      k.ball([w * 0.24, h * 0.22, 0.01], [-w * 0.2, h * 0.25, 0.1], LEAF, { ink: 0 });
+      k.ball([w * 0.2, h * 0.16, 0.01], [w * 0.2, h * 0.2, 0.1], darker(LEAF), { ink: 0 });
+    } else if (kind === 'sun') k.ball([h * 0.24, h * 0.24, 0.01], [0, h / 2, 0.1], GOLD, { ink: 0 });
+    else for (const x of [-0.25, 0, 0.25]) k.box([w * 0.16, h * (0.4 + x), 0.01], [x * w, h * 0.2, 0.1], color, { ink: 0, r: 0 });
+  },
+  /** (wall) A light switch, and an outlet below it. */
+  switches({ k }) {
+    k.box([0.24, 0.36, 0.05], [0, 2.1, 0.02], PAPER);
+    k.box([0.08, 0.15, 0.05], [0, 2.22, 0.05], METAL, { ink: 0.008 });
+    k.box([0.26, 0.36, 0.05], [0, 0.62, 0.02], PAPER);
+    for (const y of [0.7, 0.85]) for (const x of [-0.045, 0.045]) k.box([0.025, 0.07, 0.01], [x, y, 0.05], DARK, { ink: 0, r: 0 });
   },
   /** (wall) */
-  clock({ k }) {
-    const tilt = [Math.PI / 2, 0, 0];
-    k.cyl([0.36, 0.36, 0.08], [0, 0, 0.05], DARK, { tilt });
-    k.cyl([0.3, 0.3, 0.02], [0, 0.03, 0.1], PAPER, { tilt, ink: 0 });
-    k.rod([0, 0.04, 0.13], [0, 0.24, 0.13], 0.018, DARK, { ink: 0 });
-    k.rod([0, 0.04, 0.13], [0.14, 0.1, 0.13], 0.018, DARK, { ink: 0 });
+  wall_ac({ k, p }) {
+    k.box([2.3, 0.72, 0.5], [0, 0, 0.26], PAPER, { r: 0.1 });
+    k.box([2, 0.1, 0.04], [0, 0.1, 0.5], STEEL, { ink: 0.008 });
+    for (const y of [0.32, 0.42, 0.52]) k.box([1.5, 0.025, 0.01], [-0.15, y, 0.515], METAL, { ink: 0, r: 0 });
+    k.ball([0.04, 0.04, 0.02], [0.92, 0.45, 0.52], p.d, { ink: 0, layer: 'glow' });
   },
-  /** Hangs from above. Its origin is the bottom of the shade. */
-  pendant_lamp({ k, color }) {
-    k.rod([0, 0.3, 0], [0, 5, 0], 0.02, DARK, { ink: 0 });
-    k.cyl([0.12, 0.42, 0.4], [0, 0, 0], color);
-    k.ball([0.2, 0.14, 0.2], [0, 0, 0], LAMPLIGHT, { ink: 0, layer: 'glow' });
+  /** (wall) Shows ten past ten. */
+  clock({ k }) {
+    k.dial(0.56, 0.1, [0, 0.56, 0.06], DARK);
+    k.dial(0.48, 0.03, [0, 0.56, 0.11], PAPER, { ink: 0 });
+    for (let i = 0; i < 12; i += 1) {
+      const angle = (i / 12) * TAU;
+      k.dial(i % 3 ? 0.018 : 0.035, 0.01, [Math.sin(angle) * 0.4, 0.56 + Math.cos(angle) * 0.4, 0.13], DARK, { ink: 0 });
+    }
+    k.rod([0, 0.56, 0.15], [-0.2, 0.7, 0.15], 0.03, DARK, { ink: 0 });
+    k.rod([0, 0.56, 0.15], [0.28, 0.76, 0.15], 0.022, DARK, { ink: 0 });
+    k.ball([0.05, 0.05, 0.03], [0, 0.56, 0.15], RED, { ink: 0 });
+  },
+  /** Hangs from the ceiling. Its origin is the bottom of the shade. */
+  pendant_lamp({ k, color, time, y }) {
+    k.rod([0, 0.5, 0], [0, ROOM.height - y, 0], 0.025, DARK, { ink: 0, layer: 'wall' });
+    k.cyl([0.18, 0.62, 0.55], [0, 0, 0], color, { layer: 'wall' });
+    k.ball([0.28, 0.18, 0.28], [0, 0.02, 0], LAMPLIGHT, { ink: 0, layer: 'glow' });
+    if (time !== 'day') k.halo(1.5, [0, -0.1, 0.7], LAMPLIGHT, 0.35);
   },
   floor_lamp({ k, time, color }) {
-    k.cyl([0.28, 0.32, 0.08], [0, 0, 0], DARK);
-    k.rod([0, 0.08, 0], [0, 2.5, 0], 0.035, DARK);
-    k.cyl([0.24, 0.42, 0.55], [0, 2.4, 0], time === 'day' ? lighter(color, 0.5) : LAMPLIGHT, { layer: time === 'day' ? 'solid' : 'glow' });
-    if (time !== 'day') k.halo(1.1, [0, 2.65, 0.45], LAMPLIGHT, 0.3);
+    k.shadow(0.8, 0.8);
+    k.cyl([0.4, 0.44, 0.1], [0, 0, 0], DARK);
+    k.rod([0, 0.1, 0], [0, 3.9, 0], 0.045, DARK);
+    k.cyl([0.28, 0.5, 0.75], [0, 3.7, 0], time === 'day' ? lighter(color, 0.5) : LAMPLIGHT, { layer: time === 'day' ? 'solid' : 'glow' });
+    if (time === 'day') return;
+    k.halo(1.8, [0, 4, 0.6], LAMPLIGHT, 0.35);
+    k.pool(1.8, [0, 0], LAMPLIGHT, 0.3);
   },
   /** (wall) */
-  bookshelf({ k, p, dice, color = p.wood, w = 1.9, h = 3.1 }) {
-    k.box([w, h, 0.12], [0, 0, 0.06], darker(color, 0.15));
-    for (const x of [-w / 2 + 0.05, w / 2 - 0.05]) k.box([0.1, h, 0.6], [x, 0, 0.3], color);
-    for (let i = 0; i < 5; i += 1) k.box([w, 0.09, 0.6], [0, (i * (h - 0.09)) / 4, 0.3], color);
-    for (let i = 0; i < 4; i += 1) {
-      let x = -w / 2 + 0.2;
+  bookshelf({ k, p, dice, color = p.wood, w = 1.7 }) {
+    k.shadow(w, 0.9, 0.45);
+    k.box([w, TALL, 0.12], [0, 0, 0.06], darker(color, 0.15));
+    for (const x of [-w / 2 + 0.06, w / 2 - 0.06]) k.box([0.12, TALL, 0.9], [x, 0, 0.45], color);
+    const step = (TALL - 0.12) / 5;
+    for (let i = 0; i <= 5; i += 1) k.box([w, 0.12, 0.9], [0, i * step, 0.45], color);
+    for (let i = 0; i < 5; i += 1) {
+      const y = i * step + 0.12;
+      let x = -w / 2 + 0.24;
       while (x < w / 2 - 0.25) {
-        const thick = dice.range(0.1, 0.18);
-        if (dice.chance(0.82)) k.box([thick, dice.range(0.4, 0.56), 0.34], [x, (i * (h - 0.09)) / 4 + 0.09, 0.32], dice.pick(p.accents), { ink: 0.012, r: 0.01 });
-        x += thick + 0.03;
+        const thick = dice.range(0.13, 0.22);
+        // Some stick out further than others.
+        if (dice.chance(0.85)) k.box([thick, dice.range(0.55, 0.8), dice.range(0.45, 0.66)], [x, y, 0.45], dice.pick(p.accents), { r: 0.015 });
+        x += thick + 0.04;
       }
     }
   },
   /** (wall) */
-  bench({ k, p, color = p.wood, w = 2.4 }) {
-    k.box([w, 0.12, 0.6], [0, 0.46, 0.34], color);
-    k.box([w, 0.5, 0.1], [0, 0.72, 0.06], color);
-    for (const x of [-w / 2 + 0.25, w / 2 - 0.25]) k.box([0.1, 0.46, 0.5], [x, 0, 0.34], DARK);
+  bench({ k, p, color = p.wood, w = 2.6 }) {
+    k.shadow(w, 1.2, 0.62);
+    for (const z of [0.3, 0.65, 1]) k.box([w, 0.1, 0.3], [0, SEAT - 0.1, z], color);
+    for (const y of [1.45, 1.85]) k.box([w, 0.3, 0.1], [0, y, 0.08], color);
+    for (const x of [-w / 2 + 0.3, w / 2 - 0.3]) {
+      k.box([0.12, SEAT - 0.1, 1], [x, 0, 0.62], DARK);
+      k.box([0.12, 1.2, 0.1], [x, 0.95, 0.02], DARK);
+    }
   },
+  /** 1.5 wide and as deep as every seat. */
   chair({ k, p, color = p.wood }) {
-    legs(k, 0.56, 0.5, 0.5, darker(color));
-    k.box([0.72, 0.1, 0.66], [0, 0.48, 0], color);
-    for (const x of [-0.28, 0.28]) k.rod([x, 0.55, -0.29], [x, 1.3, -0.33], 0.04, darker(color));
-    k.box([0.72, 0.36, 0.08], [0, 1, -0.32], color);
+    k.shadow(1.3, 1.6);
+    legs(k, 1.15, 1.5, SEAT - 0.14, darker(color));
+    k.box([1.4, 0.16, SEAT_DEPTH], [0, SEAT - 0.16, 0], color, { r: 0.07 });
+    for (const x of [-0.58, 0.58]) k.rod([x, SEAT, -0.84], [x, 2.55, -0.9], 0.06, darker(color));
+    k.box([1.4, 0.55, 0.1], [0, 2, -0.88], color, { r: 0.05 });
+    k.box([1.3, 0.14, 0.08], [0, 1.6, -0.87], color);
+  },
+  stool({ k, color }) {
+    k.shadow(0.8, 0.8);
+    k.cyl([0.35, 0.4, 0.08], [0, 0, 0], DARK);
+    k.rod([0, 0.08, 0], [0, 1, 0], 0.07, METAL);
+    k.cyl([0.5, 0.46, 0.18], [0, SEAT - 0.18, 0], color);
+  },
+  /** (wall) */
+  sign({ k, color, words = 'OPEN', size = 0.1 }) {
+    const [w, h] = signSize(words, size);
+    k.box([w, h, 0.12], [0, 0, 0.07], color, { layer: 'wall' });
+    k.text(words, [0, size * 3, 0.14], size, '#FFFFFF');
+  },
+  /** (wall) A door that only belongs to the picture. */
+  closed_door({ k, p, color, number }) {
+    const { width: w, height: h } = DOOR;
+    for (const side of [-1, 1]) k.box([0.2, h + 0.2, 0.14], [side * (w / 2 + 0.1), 0, 0.05], p.trim, { ink: INK.wall, layer: 'wall' });
+    k.box([w, 0.2, 0.14], [0, h, 0.05], p.trim, { ink: INK.wall, layer: 'wall' });
+    k.box([w, h, 0.08], [0, 0, 0.03], color, { layer: 'wall' });
+    k.box([0.55, 1.7, 0.02], [0.45, 2.5, 0.08], '#BFE6F5', { layer: 'wall', r: 0 });
+    k.rod([0.68, 2.1, 0.14], [1, 2.1, 0.14], 0.045, METAL);
+    if (!number) return;
+    const [sw, sh] = signSize(number, 0.055);
+    k.box([sw, sh, 0.04], [-0.42, 3.3, 0.08], DARK);
+    k.text(number, [-0.42, 3.3 + 0.165, 0.11], 0.055, PAPER);
   },
 
   /* Living room */
   /** (wall) */
-  sofa({ k, p, color, w = 3.4 }) {
-    k.box([w, 0.42, 1.25], [0, 0.12, 0.65], darker(color, 0.12), { r: 0.1 });
-    k.box([w, 1.15, 0.42], [0, 0.35, 0.22], color, { r: 0.16 });
-    const seats = w > 2 ? 2 : 1;
-    const wide = (w - 0.75) / seats;
-    for (let i = 0; i < seats; i += 1) k.box([wide, 0.26, 0.95], [(i - (seats - 1) / 2) * wide, 0.5, 0.78], lighter(color, 0.2), { r: 0.1 });
-    for (const side of [-1, 1]) k.box([0.42, 0.88, 1.3], [side * (w / 2 - 0.1), 0.08, 0.66], color, { r: 0.16 });
-    if (seats > 1) k.box([0.55, 0.5, 0.2], [-w / 2 + 0.72, 0.76, 0.56], p.c, { r: 0.1, tilt: [-0.25, 0, 0.12] });
+  sofa({ k, p, color, w = 4.6 }) {
+    k.shadow(w, SEAT_DEPTH, SEAT_DEPTH / 2);
+    for (const x of [-w / 2 + 0.3, w / 2 - 0.3]) for (const z of [0.25, 1.6]) k.cyl([0.08, 0.06, 0.16], [x, 0, z], p.wood);
+    k.box([w, 0.72, SEAT_DEPTH - 0.05], [0, 0.14, SEAT_DEPTH / 2], darker(color, 0.1), { r: 0.1 });
+    k.box([w - 0.2, 1.6, 0.46], [0, 0.9, 0.24], color, { r: 0.18 });
+    const seats = w > 3 ? 2 : 1;
+    const wide = (w - 1) / seats;
+    for (let i = 0; i < seats; i += 1) k.box([wide - 0.02, 0.28, 1.42], [(i - (seats - 1) / 2) * wide, SEAT - 0.28, 1.14], lighter(color, 0.2), { r: 0.1 });
+    for (const side of [-1, 1]) k.box([0.56, 1.2, SEAT_DEPTH], [side * (w / 2 - 0.22), 0.15, SEAT_DEPTH / 2], color, { r: 0.16 });
+    for (const [side, c] of [[-1, p.c], [1, p.d]]) k.box([0.8, 0.75, 0.26], [side * (w / 2 - 0.92), SEAT + 0.02, 0.6], c, { r: 0.12, tilt: [-0.25, 0, side * -0.12] });
   },
-  coffee_table({ k, p, color = p.wood, w = 1.6 }) {
-    legs(k, w - 0.25, 0.6, 0.5, darker(color));
-    k.box([w, 0.12, 0.9], [0, 0.5, 0], color);
-    k.cyl([0.09, 0.07, 0.17], [0.35, 0.62, 0], p.b, { ink: 0.014, sides: 12 });
-    k.box([0.4, 0.07, 0.3], [-0.3, 0.62, 0.05], p.d, { ink: 0.014, r: 0.01 });
+  side_table({ k, p, color = p.wood }) {
+    k.shadow(1, 1);
+    legs(k, 0.7, 0.7, SEAT - 0.1, darker(color), 0.05);
+    k.box([1, 0.1, 1], [0, SEAT - 0.1, 0], color);
+    mug(k, [-0.2, SEAT, 0.15], p.b);
+    books(k, [0.18, SEAT, -0.15], [p.a, p.d]);
+  },
+  coffee_table({ k, p, color = p.wood, w = 2.6 }) {
+    k.shadow(w, 1.4);
+    legs(k, w - 0.3, 1.1, SEAT - 0.12, darker(color));
+    k.box([w, 0.12, 1.4], [0, SEAT - 0.12, 0], color);
+    k.box([w - 0.5, 0.07, 1], [0, 0.4, 0], darker(color, 0.1));
+    // A magazine, the remote control and a mug.
+    k.box([0.62, 0.04, 0.8], [-0.7, SEAT, 0.05], p.a, { r: 0 });
+    k.box([0.45, 0.01, 0.3], [-0.7, SEAT + 0.04, -0.05], PAPER, { ink: 0, r: 0 });
+    k.at(0.15, SEAT, 0.2, 0.5, () => {
+      k.box([0.18, 0.08, 0.55], [0, 0, 0], DARK);
+      for (const z of [-0.12, 0, 0.12]) k.box([0.05, 0.02, 0.05], [0, 0.08, z], z < 0 ? RED : METAL, { ink: 0, r: 0 });
+    });
+    mug(k, [0.8, SEAT, -0.15], p.c);
   },
   /** (wall) */
   tv_stand({ k, p, color = p.wood }) {
-    k.box([2.7, 0.65, 0.6], [0, 0.1, 0.32], color);
-    for (const x of [-0.68, 0.68]) {
-      k.box([1.2, 0.45, 0.04], [x, 0.2, 0.63], lighter(color, 0.2), { ink: 0.012 });
-      k.ball([0.04, 0.04, 0.04], [x, 0.43, 0.67], DARK, { ink: 0 });
+    k.shadow(3.2, 0.9, 0.46);
+    k.box([3.2, 0.95, 0.9], [0, 0.15, 0.46], color);
+    for (const x of [-1.4, 1.4]) k.box([0.14, 0.15, 0.7], [x, 0, 0.46], DARK);
+    for (const x of [-0.8, 0.8]) {
+      k.box([1.4, 0.7, 0.04], [x, 0.28, 0.92], lighter(color, 0.2));
+      k.ball([0.05, 0.05, 0.05], [x, 0.63, 0.97], DARK, { ink: 0 });
     }
-    k.box([0.7, 0.08, 0.35], [0, 0.75, 0.3], DARK);
-    k.box([2.3, 1.35, 0.1], [0, 0.88, 0.3], DARK);
-    k.box([2.12, 1.17, 0.02], [0, 0.97, 0.36], '#6E8FC4', { ink: 0, r: 0 });
-    k.box([0.14, 1.3, 0.01], [0.5, 0.9, 0.375], '#8FAEDB', { ink: 0, r: 0, tilt: [0, 0, -0.35] });
+    k.box([0.9, 0.08, 0.45], [0, SEAT, 0.45], DARK);
+    k.box([0.3, 0.2, 0.12], [0, SEAT + 0.08, 0.42], DARK);
+    k.box([3, 1.75, 0.12], [0, SEAT + 0.22, 0.45], DARK);
+    k.box([2.82, 1.57, 0.02], [0, SEAT + 0.31, 0.52], '#7FB6F0', { ink: 0, r: 0, layer: 'glow' });
+    k.ball([0.5, 0.3, 0.005], [-0.6, SEAT + 0.75, 0.535], '#A8E08F', { ink: 0, layer: 'glow' });
+    k.ball([0.2, 0.2, 0.005], [0.8, SEAT + 1.4, 0.535], GOLD, { ink: 0, layer: 'glow' });
+    k.halo(2.3, [0, SEAT + 1.1, 0.7], '#BFE3FF', 0.22);
   },
 
   /* Kitchen */
   /** (wall) */
-  counter({ k, p, color, w = 1.3, drawers = false }) {
-    k.box([w, 0.14, 1], [0, 0, 0.5], DARK, { r: 0 });
-    k.box([w, 1, 1.05], [0, 0.14, 0.53], color, { r: 0.02 });
+  counter({ k, p, color, w = 1.5, drawers = false }) {
+    const d = TABLE_DEPTH;
+    k.shadow(w, d, d / 2);
+    k.box([w, 0.2, d - 0.3], [0, 0, d / 2 - 0.15], DARK, { r: 0 });
+    k.box([w, 1.4, d - 0.1], [0, 0.2, d / 2 - 0.05], color, { r: 0.02 });
     const panels = drawers ? 3 : 1;
     for (let i = 0; i < panels; i += 1) {
-      const h = (0.86 - (panels - 1) * 0.06) / panels;
-      const y = 0.21 + i * (h + 0.06);
-      k.box([w - 0.16, h, 0.04], [0, y, 1.07], lighter(color, 0.22), { ink: 0.012 });
-      k.rod([-0.14, y + h * 0.75, 1.12], [0.14, y + h * 0.75, 1.12], 0.025, METAL, { ink: 0.01 });
+      const h = (1.24 - (panels - 1) * 0.07) / panels;
+      const y = 0.28 + i * (h + 0.07);
+      k.box([w - 0.2, h, 0.05], [0, y, d - 0.08], lighter(color, 0.22));
+      k.rod([-0.2, y + h * 0.75, d], [0.2, y + h * 0.75, d], 0.035, METAL);
     }
-    k.box([w + 0.01, 0.12, 1.15], [0, 1.14, 0.56], p.trim, { r: 0.02 });
+    k.box([w + 0.01, 0.15, d + 0.05], [0, TABLE - 0.15, d / 2], p.trim, { r: 0.02 });
   },
   /** (wall) */
-  upper_cabinet({ k, color, w = 1.3, h = 1.25 }) {
-    k.box([w, h, 0.6], [0, 0, 0.3], color, { r: 0.02 });
+  upper_cabinet({ k, color, w = 1.5, h = 1.6 }) {
+    k.box([w, h, 0.95], [0, 0, 0.48], color, { r: 0.02 });
     for (const side of [-1, 1]) {
-      k.box([w / 2 - 0.1, h - 0.14, 0.04], [side * w * 0.25, 0.07, 0.62], lighter(color, 0.22), { ink: 0.012 });
-      k.ball([0.04, 0.04, 0.04], [side * 0.09, 0.2, 0.67], METAL, { ink: 0.01 });
+      k.box([w / 2 - 0.12, h - 0.18, 0.05], [side * w * 0.25, 0.09, 0.97], lighter(color, 0.22));
+      k.ball([0.05, 0.05, 0.05], [side * 0.11, 0.28, 1.03], METAL);
     }
   },
   /** (wall) */
-  kitchen_sink({ k, p, color, w = 1.6 }) {
+  kitchen_sink({ k, p, color, w = 2.4 }) {
     PROPS.counter({ k, p, color, w });
-    k.box([w * 0.65, 0.03, 0.66], [0, 1.255, 0.6], METAL, { ink: 0.014 });
-    k.box([w * 0.55, 0.02, 0.54], [0, 1.275, 0.6], '#8C97AB', { ink: 0 });
-    k.rod([0, 1.26, 0.18], [0, 1.72, 0.18], 0.04, METAL);
-    k.rod([0, 1.72, 0.18], [0, 1.66, 0.5], 0.04, METAL);
+    k.box([1.5, 0.03, 1.2], [0, TABLE, 1.25], METAL);
+    k.box([1.32, 0.02, 1.02], [0, TABLE + 0.025, 1.25], STEEL, { ink: 0 });
+    k.cyl([0.07, 0.09, 0.14], [0, TABLE, 0.4], METAL);
+    k.rod([0, TABLE + 0.1, 0.4], [0, TABLE + 0.75, 0.4], 0.055, METAL);
+    k.rod([0, TABLE + 0.75, 0.4], [0, TABLE + 0.68, 0.95], 0.055, METAL);
+    for (const x of [-0.3, 0.3]) k.ball([0.08, 0.08, 0.08], [x, TABLE + 0.08, 0.4], METAL);
+    k.cyl([0.1, 0.12, 0.36], [0.95, TABLE, 0.6], p.d);
+  },
+  /** (wall) With a frying pan on it. */
+  stove({ k, p, w = 1.8 }) {
+    const d = TABLE_DEPTH;
+    k.shadow(w, d, d / 2);
+    k.box([w, TABLE - 0.04, d - 0.02], [0, 0, d / 2], '#CFD8E3');
+    k.box([w - 0.3, 0.8, 0.04], [0, 0.35, d], DARK);
+    k.box([w - 0.6, 0.45, 0.02], [0, 0.5, d + 0.025], '#6B5A86', { ink: 0 });
+    k.rod([-w / 2 + 0.3, 1.28, d + 0.08], [w / 2 - 0.3, 1.28, d + 0.08], 0.045, METAL);
+    for (const x of [-0.6, -0.2, 0.2, 0.6]) k.ball([0.07, 0.07, 0.06], [x, 1.5, d + 0.02], p.a);
+    k.box([w, 0.04, d], [0, TABLE - 0.04, d / 2], DARK);
+    for (const x of [-0.42, 0.42]) for (const z of [0.65, 1.6]) k.cyl([0.3, 0.3, 0.03], [x, TABLE, z], STEEL, { ink: 0 });
+    k.box([w, 0.45, 0.14], [0, TABLE, 0.09], '#C3CBD8');
+    // The pan, with an egg.
+    k.cyl([0.4, 0.33, 0.12], [0.42, TABLE + 0.03, 1.6], DARK);
+    k.cyl([0.33, 0.33, 0.01], [0.42, TABLE + 0.15, 1.6], '#6A5E80', { ink: 0 });
+    k.cyl([0.2, 0.2, 0.015], [0.4, TABLE + 0.16, 1.62], '#FFFFFF', { ink: 0 });
+    k.ball([0.08, 0.05, 0.08], [0.4, TABLE + 0.18, 1.62], '#FFC93C', { ink: 0 });
+    k.rod([0.72, TABLE + 0.12, 1.75], [1.15, TABLE + 0.18, 2.05], 0.045, DARK);
+    k.cyl([0.34, 0.32, 0.42], [-0.42, TABLE + 0.03, 0.75], p.b);
+    k.cyl([0.36, 0.36, 0.05], [-0.42, TABLE + 0.45, 0.75], lighter(p.b, 0.3));
+    k.ball([0.06, 0.06, 0.06], [-0.42, TABLE + 0.55, 0.75], DARK);
+  },
+  /** (wall) The chimney goes up to the ceiling. */
+  range_hood({ k, y }) {
+    k.cyl([0.5, 1.22, 0.7], [0, 0, 0.85], METAL, { sides: 4, tilt: [0, Math.PI / 4, 0], layer: 'wall' });
+    k.box([1.72, 0.12, 1.72], [0, -0.12, 0.86], STEEL, { layer: 'wall' });
+    k.box([0.7, ROOM.height - y - 0.7, 0.7], [0, 0.7, 0.5], METAL, { layer: 'wall' });
+  },
+  /** (wall) A rail with a ladle, a spatula and a whisk. */
+  hanging_utensils({ k, p }) {
+    k.rod([-0.55, 1.1, 0.16], [0.55, 1.1, 0.16], 0.03, DARK);
+    for (const x of [-0.5, 0.5]) k.rod([x, 1.1, 0], [x, 1.1, 0.16], 0.025, DARK);
+    for (const x of [-0.36, 0, 0.36]) k.rod([x, 0.35, 0.2], [x, 1.08, 0.2], 0.022, METAL);
+    k.ball([0.13, 0.1, 0.1], [-0.36, 0.28, 0.22], METAL);
+    k.box([0.2, 0.32, 0.03], [0, 0.08, 0.2], p.a);
+    k.ball([0.1, 0.19, 0.1], [0.36, 0.24, 0.2], STEEL);
+  },
+  toaster({ k, color }) {
+    k.box([0.75, 0.5, 0.45], [0, 0, 0], color, { r: 0.1 });
+    for (const z of [-0.09, 0.09]) k.box([0.5, 0.22, 0.09], [0, 0.42, z], '#D9964E', { r: 0.03 });
+    k.box([0.07, 0.12, 0.1], [0.4, 0.26, 0], DARK);
+  },
+  coffee_maker({ k, p, color = DARK }) {
+    k.box([0.7, 0.12, 0.75], [0, 0, 0], color);
+    k.box([0.7, 1, 0.28], [0, 0.1, -0.24], color);
+    k.box([0.7, 0.3, 0.75], [0, 0.95, 0], color, { r: 0.07 });
+    k.cyl([0.2, 0.24, 0.42], [0, 0.14, 0.12], '#7A4A32');
+    k.cyl([0.21, 0.21, 0.06], [0, 0.56, 0.12], DARK);
+    k.ball([0.04, 0.04, 0.02], [0.2, 1.1, 0.38], p.a, { ink: 0, layer: 'glow' });
   },
   /** (wall) */
-  stove({ k, p, w = 1.4 }) {
-    k.box([w, 1.2, 1.08], [0, 0.02, 0.54], '#DCE2EA');
-    k.box([w - 0.25, 0.6, 0.04], [0, 0.24, 1.09], DARK);
-    k.rod([-w / 2 + 0.25, 0.95, 1.14], [w / 2 - 0.25, 0.95, 1.14], 0.03, METAL);
-    for (const x of [-0.42, -0.14, 0.14, 0.42]) k.ball([0.05, 0.05, 0.04], [x, 1.1, 1.1], p.a, { ink: 0.01 });
-    for (const x of [-0.33, 0.33]) for (const z of [0.3, 0.78]) k.cyl([0.2, 0.2, 0.03], [x, 1.22, z], DARK, { ink: 0 });
-    k.cyl([0.24, 0.22, 0.3], [0.33, 1.25, 0.78], p.b);
-    k.rod([0.55, 1.45, 0.78], [0.85, 1.45, 0.9], 0.03, DARK);
-    k.box([w, 0.3, 0.1], [0, 1.22, 0.06], '#C3CBD8');
+  fridge({ k, p, dice, color = '#C9D9E6' }) {
+    k.shadow(1.9, 1.95, 1);
+    k.box([1.85, TALL, 1.9], [0, 0, 0.97], color, { r: 0.1 });
+    k.box([1.8, 0.05, 0.03], [0, 3.35, 1.92], DARK, { ink: 0, r: 0 });
+    for (const [from, to] of [[1.9, 3.1], [3.6, 4.5]]) k.rod([-0.7, from, 2], [-0.7, to, 2], 0.05, METAL);
+    for (let i = 0; i < 6; i += 1) k.box([0.22, 0.22, 0.03], [dice.range(-0.35, 0.7), 2 + i * 0.42 + (i > 2 ? 0.2 : 0), 1.93], p.accents[i % 5], { r: 0.02 });
+    k.box([0.5, 0.65, 0.01], [0.3, 2.4, 1.925], PAPER, { ink: 0.008, r: 0 });
   },
-  /** (wall) */
-  range_hood({ k }) {
-    k.cyl([0.32, 0.9, 0.6], [0, 0, 0.5], METAL, { sides: 4, tilt: [0, Math.PI / 4, 0] });
-    k.box([0.45, 2.2, 0.45], [0, 0.6, 0.35], METAL);
-  },
-  /** (wall) */
-  fridge({ k, p, dice, color = '#DDE6EE' }) {
-    k.box([1.45, 3.3, 1.15], [0, 0.04, 0.58], color, { r: 0.1 });
-    k.box([1.4, 0.04, 0.03], [0, 2.1, 1.16], DARK, { ink: 0, r: 0 });
-    for (const [from, to] of [[1.2, 1.95], [2.25, 2.85]]) k.rod([-0.55, from, 1.22], [-0.55, to, 1.22], 0.035, METAL);
-    for (let i = 0; i < 4; i += 1) k.box([0.17, 0.17, 0.02], [dice.range(-0.2, 0.5), 2.35 + i * 0.18, 1.17], p.accents[i], { ink: 0, r: 0 });
-  },
-  dining_table({ k, p, color = p.wood, w = 1.9, round = false }) {
+  /** With a fruit bowl and a pitcher of water. */
+  dining_table({ k, p, color = p.wood, w = 2.8, d = TABLE_DEPTH, round = false }) {
+    k.shadow(w, d);
     if (round) {
-      k.cyl([0.32, 0.38, 0.08], [0, 0, 0], DARK);
-      k.cyl([0.07, 0.07, 0.85], [0, 0.06, 0], DARK);
-      k.cyl([w / 2, w / 2, 0.1], [0, 0.9, 0], color, { sides: 28 });
+      k.cyl([0.55, 0.65, 0.1], [0, 0, 0], DARK);
+      k.cyl([0.1, 0.1, TABLE - 0.2], [0, 0.08, 0], DARK);
+      k.cyl([w / 2, w / 2, 0.1], [0, TABLE - 0.1, 0], color, { sides: 32 });
     } else {
-      legs(k, w - 0.25, 0.85, 0.9, darker(color), 0.06);
-      k.box([w, 0.12, 1.15], [0, 0.88, 0], color);
+      legs(k, w - 0.35, d - 0.35, TABLE - 0.1, darker(color), 0.1);
+      k.box([w, 0.1, d], [0, TABLE - 0.1, 0], color);
     }
-    k.cyl([0.26, 0.14, 0.17], [0, 1, 0], p.b, { ink: 0.014 });
-    for (const [x, z, fruit] of [[-0.09, 0, '#FF6B6B'], [0.1, 0.03, '#FFC93C'], [0, -0.08, '#7CC84E']]) k.ball([0.1, 0.1, 0.1], [x, 1.2, z], fruit, { ink: 0.012 });
+    const side = w * 0.25;
+    k.cyl([0.4, 0.22, 0.26], [-side, TABLE, 0.4], p.b);
+    for (const [x, z, fruit] of [[-0.14, 0, RED], [0.15, 0.05, '#FFC93C'], [0, -0.13, '#7CC84E'], [0.02, 0.16, '#FF9F45']]) k.ball([0.15, 0.15, 0.15], [x - side, TABLE + 0.32, z + 0.4], fruit);
+    k.cyl([0.17, 0.2, 0.55], [side, TABLE, 0.4], '#9FDCF2');
+    k.cyl([0.19, 0.17, 0.1], [side, TABLE + 0.55, 0.4], GLASS);
+    k.rod([side + 0.24, TABLE + 0.15, 0.4], [side + 0.24, TABLE + 0.5, 0.4], 0.035, GLASS);
   },
 
   /* Bedroom */
-  /** (wall) Its head is against the wall. */
+  /** (wall) Along the wall, 5.6 wide and 3.2 deep, with its head at -x. */
   bed({ k, p, color }) {
-    k.box([2.3, 1.7, 0.16], [0, 0, 0.08], p.wood, { r: 0.07 });
-    k.box([2.2, 0.35, 3.2], [0, 0.12, 1.7], p.wood);
-    k.box([2.1, 0.3, 3.1], [0, 0.45, 1.68], PAPER, { r: 0.12 });
-    for (const x of [-0.5, 0.5]) k.box([0.82, 0.24, 0.52], [x, 0.74, 0.5], lighter(p.c, 0.65), { r: 0.1, tilt: [0.25, 0, 0] });
-    k.box([2.24, 0.42, 2.15], [0, 0.43, 2.2], color, { r: 0.12 });
-    k.box([2.26, 0.1, 0.4], [0, 0.79, 1.25], lighter(color, 0.5), { r: 0.04 });
+    const [l, w] = [5.6, 3.2];
+    k.shadow(l, w, w / 2);
+    k.box([0.2, 2.5, w], [-l / 2 + 0.1, 0, w / 2], p.wood, { r: 0.08 });
+    k.box([0.16, 1.35, w], [l / 2 - 0.08, 0, w / 2], p.wood, { r: 0.06 });
+    k.box([l - 0.3, 0.5, w - 0.1], [0, 0.18, w / 2], p.wood);
+    k.box([l - 0.35, 0.46, w - 0.16], [0, SEAT - 0.46, w / 2], lighter(color, 0.68), { r: 0.14 });
+    for (const z of [0.87, 2.33]) k.box([0.95, 0.24, 1.25], [-l / 2 + 0.85, SEAT, z], lighter(p.c, 0.5), { r: 0.11 });
+    // The blanket, folded at the foot.
+    k.box([1.15, 0.24, w], [l / 2 - 0.8, SEAT - 0.03, w / 2], color, { r: 0.1 });
+    k.box([1, 0.14, w - 0.1], [l / 2 - 0.85, SEAT + 0.2, w / 2], lighter(color, 0.3), { r: 0.06 });
   },
   /** (wall) */
   nightstand({ k, p, time, color = p.wood }) {
-    k.box([0.75, 0.75, 0.65], [0, 0, 0.35], color);
-    k.box([0.6, 0.26, 0.04], [0, 0.4, 0.68], lighter(color, 0.2), { ink: 0.012 });
-    k.ball([0.04, 0.04, 0.04], [0, 0.53, 0.72], DARK, { ink: 0 });
-    k.cyl([0.06, 0.13, 0.25], [0, 0.75, 0.32], p.b);
-    k.cyl([0.15, 0.26, 0.34], [0, 1, 0.32], time === 'day' ? PAPER : LAMPLIGHT, { layer: time === 'day' ? 'solid' : 'glow' });
-    if (time !== 'day') k.halo(0.9, [0, 1.17, 0.62], LAMPLIGHT, 0.3);
-  },
-  /** (wall) */
-  dresser({ k, p, color = p.wood, w = 1.9, mirror = true }) {
-    k.box([w, 1.25, 0.75], [0, 0.06, 0.4], color);
-    for (const y of [0.14, 0.52, 0.9]) for (const side of [-1, 1]) {
-      k.box([w / 2 - 0.12, 0.31, 0.04], [side * w * 0.245, y, 0.78], lighter(color, 0.2), { ink: 0.012 });
-      k.ball([0.04, 0.04, 0.04], [side * w * 0.245, y + 0.16, 0.82], DARK, { ink: 0 });
+    k.shadow(1, 1, 0.52);
+    k.box([1, SEAT, 1], [0, 0, 0.52], color);
+    for (const y of [0.14, 0.6]) {
+      k.box([0.8, 0.38, 0.05], [0, y, 1.03], lighter(color, 0.2));
+      k.ball([0.05, 0.05, 0.05], [0, y + 0.19, 1.08], DARK, { ink: 0 });
     }
-    if (!mirror) return;
-    k.box([1.3, 1.4, 0.09], [0, 1.5, 0.08], color, { r: 0.04 });
-    k.box([1.1, 1.2, 0.02], [0, 1.6, 0.14], '#BFE3F0', { ink: 0, r: 0 });
+    // An alarm clock with two bells, and a small lamp.
+    k.dial(0.17, 0.14, [0.25, SEAT + 0.2, 0.78], RED);
+    k.dial(0.13, 0.02, [0.25, SEAT + 0.2, 0.86], PAPER, { ink: 0 });
+    k.rod([0.25, SEAT + 0.2, 0.88], [0.25, SEAT + 0.29, 0.88], 0.012, DARK, { ink: 0 });
+    for (const x of [0.15, 0.35]) k.ball([0.06, 0.05, 0.06], [x, SEAT + 0.38, 0.78], GOLD);
+    k.cyl([0.08, 0.17, 0.35], [-0.22, SEAT, 0.4], p.b);
+    k.cyl([0.18, 0.32, 0.42], [-0.22, SEAT + 0.33, 0.4], time === 'day' ? PAPER : LAMPLIGHT, { layer: time === 'day' ? 'solid' : 'glow' });
+    if (time !== 'day') k.halo(1.2, [-0.22, SEAT + 0.55, 0.85], LAMPLIGHT, 0.35);
+  },
+  /** Its user sits on the -z side and looks over it. The middle stays free to write. */
+  study_desk({ k, p, time, color = p.wood, w = 4 }) {
+    k.shadow(w, TABLE_DEPTH);
+    for (const side of [-1, 1]) k.box([0.14, TABLE - 0.1, TABLE_DEPTH - 0.2], [side * (w / 2 - 0.12), 0, 0], darker(color, 0.1));
+    k.box([w, 0.1, TABLE_DEPTH], [0, TABLE - 0.1, 0], color);
+    k.box([w - 0.4, 0.7, 0.06], [0, 0.85, TABLE_DEPTH / 2 - 0.2], darker(color, 0.1));
+    monitor(k, [w / 2 - 0.75, TABLE, 0.3], p.a, Math.PI + 0.75);
+    books(k, [-w / 2 + 0.55, TABLE, 0.6], [p.a, p.b, p.c, p.d]);
+    k.cyl([0.2, 0.22, 0.06], [-w / 2 + 0.45, TABLE, -0.25], DARK);
+    k.rod([-w / 2 + 0.45, TABLE, -0.25], [-w / 2 + 0.3, TABLE + 0.7, -0.25], 0.03, DARK);
+    k.rod([-w / 2 + 0.3, TABLE + 0.7, -0.25], [-w / 2 + 0.65, TABLE + 1, -0.25], 0.03, DARK);
+    k.cyl([0.1, 0.24, 0.26], [-w / 2 + 0.7, TABLE + 0.78, -0.25], p.b);
+    k.ball([0.11, 0.07, 0.11], [-w / 2 + 0.7, TABLE + 0.78, -0.25], LAMPLIGHT, { ink: 0, layer: 'glow' });
+    if (time !== 'day') k.pool(0.6, [-w / 2 + 0.7, -0.25], LAMPLIGHT, 0.6, TABLE + 0.01);
   },
   /** (wall) */
   wardrobe({ k, p, color = p.wood }) {
-    k.box([1.7, 3.3, 0.85], [0, 0.05, 0.45], color);
+    k.shadow(2.3, 1.4, 0.72);
+    k.box([2.3, TALL, 1.4], [0, 0, 0.72], color);
     for (const side of [-1, 1]) {
-      k.box([0.72, 3, 0.04], [side * 0.4, 0.2, 0.89], lighter(color, 0.2), { ink: 0.012 });
-      k.rod([side * 0.1, 1.5, 0.95], [side * 0.1, 1.9, 0.95], 0.025, METAL);
+      k.box([1, 3.6, 0.05], [side * 0.54, 1.35, 1.44], lighter(color, 0.2));
+      k.box([1, 0.95, 0.05], [side * 0.54, 0.2, 1.44], lighter(color, 0.2));
+      k.rod([side * 0.14, 2.4, 1.52], [side * 0.14, 3.1, 1.52], 0.04, METAL);
+      k.rod([side * 0.54 - 0.15, 0.7, 1.52], [side * 0.54 + 0.15, 0.7, 1.52], 0.035, METAL);
     }
+  },
+  /** (wall) */
+  poster({ k, p, color }) {
+    k.box([1.5, 2, 0.03], [0, 0, 0.02], color);
+    k.ball([0.45, 0.45, 0.01], [0, 1.15, 0.045], GOLD, { ink: 0 });
+    k.box([0.24, 0.75, 0.02], [0, 0.72, 0.05], PAPER, { r: 0.1 });
+    for (const x of [-0.2, 0.2]) k.box([0.14, 0.3, 0.02], [x, 0.65, 0.05], p.a, { r: 0.04 });
+    k.text('GO', [0, 0.15, 0.045], 0.07, '#FFFFFF');
+  },
+
+  /* Garage */
+  /** (wall) Rolls up into the box above it. */
+  garage_door({ k, color = '#D8CDB8', w = 6 }) {
+    const h = TALL;
+    for (const side of [-1, 1]) k.box([0.22, h + 0.2, 0.2], [side * (w / 2 + 0.11), 0, 0.08], DARK, { layer: 'wall' });
+    k.box([w + 0.5, 0.55, 0.5], [0, h, 0.25], STEEL, { layer: 'wall' });
+    for (let i = 0; i < 8; i += 1) k.box([w, h / 8 - 0.02, 0.1], [0, (i * h) / 8, 0.06], i % 2 ? color : darker(color, 0.06), { layer: 'wall', r: 0.05 });
+    for (const x of [-0.36, -0.12, 0.12, 0.36]) k.box([w * 0.18, 0.5, 0.04], [x * w, h * 0.77, 0.12], '#BFE6F5', { layer: 'wall', r: 0 });
+    k.box([0.7, 0.12, 0.1], [0, 0.5, 0.16], DARK);
+  },
+  /** (wall) */
+  workbench({ k, p, color = p.wood, w = 3.4 }) {
+    k.shadow(w, TABLE_DEPTH, TABLE_DEPTH / 2);
+    for (const x of [-w / 2 + 0.16, w / 2 - 0.16]) for (const z of [0.18, TABLE_DEPTH - 0.18]) k.box([0.22, TABLE - 0.16, 0.22], [x, 0, z], darker(color));
+    k.box([w - 0.2, 0.1, TABLE_DEPTH - 0.2], [0, 0.5, TABLE_DEPTH / 2], color);
+    k.box([w, 0.16, TABLE_DEPTH], [0, TABLE - 0.16, TABLE_DEPTH / 2], color);
+    k.box([1.05, 0.6, 0.6], [-w * 0.27, TABLE, 1.1], p.a);
+    k.rod([-w * 0.27 - 0.3, TABLE + 0.7, 1.1], [-w * 0.27 + 0.3, TABLE + 0.7, 1.1], 0.045, DARK);
+    for (const [x, c] of [[0.3, p.b], [0.8, p.c]]) k.cyl([0.2, 0.2, 0.48], [x, TABLE, 0.8], c);
+    k.at(0.9, TABLE, 1.6, 0.5, () => {
+      k.rod([-0.35, 0.05, 0], [0.25, 0.05, 0], 0.045, p.wood);
+      k.box([0.14, 0.12, 0.4], [0.3, 0, 0], STEEL);
+    });
+    k.box([0.8, 0.65, 0.9], [w * 0.25, 0.6, 1.1], p.d);
+  },
+  /** (wall) */
+  tool_rack({ k, p, w = 3.2 }) {
+    k.box([w, 2, 0.08], [0, 0, 0.05], lighter(p.wood, 0.35), { layer: 'wall' });
+    for (let i = 0; i < 6; i += 1) {
+      const x = ((i - 2.5) * w) / 6.6;
+      k.rod([x, 0.35, 0.16], [x, 1, 0.16], 0.07, p.accents[i % 5]);
+      k.rod([x, 1, 0.16], [x, 1.55, 0.16], 0.035, METAL);
+      if (i % 3 === 0) k.box([0.44, 0.2, 0.14], [x, 1.5, 0.16], STEEL);
+      if (i % 3 === 1) k.dial(0.15, 0.08, [x, 1.6, 0.16], METAL);
+    }
+  },
+  /** (wall) */
+  tool_chest({ k, color = RED }) {
+    k.shadow(1.9, 1.3, 0.7);
+    k.box([1.9, 2.4, 1.3], [0, 0.2, 0.7], color);
+    for (let i = 0; i < 5; i += 1) {
+      k.box([1.65, 0.36, 0.05], [0, 0.32 + i * 0.44, 1.37], lighter(color, 0.15));
+      k.rod([-0.45, 0.58 + i * 0.44, 1.44], [0.45, 0.58 + i * 0.44, 1.44], 0.03, METAL);
+    }
+    for (const x of [-0.7, 0.7]) k.ball([0.13, 0.13, 0.13], [x, 0.13, 1.1], DARK, { ink: 0 });
+  },
+  tire_stack({ k, count = 3 }) {
+    k.shadow(1.6, 1.6);
+    for (let i = 0; i < count; i += 1) {
+      k.cyl([0.82, 0.82, 0.48], [0, i * 0.52, 0], '#5B5470', { sides: 24 });
+      k.cyl([0.42, 0.42, 0.5], [0, i * 0.52, 0], METAL, { ink: 0 });
+      k.cyl([0.14, 0.14, 0.52], [0, i * 0.52, 0], DARK, { ink: 0 });
+    }
+  },
+  /** Hangs from the ceiling. Its origin is the bottom of the shade. */
+  shop_lamp({ k, color = '#3F8F6B', y }) {
+    k.rod([0, 0.6, 0], [0, ROOM.height - y, 0], 0.03, DARK, { ink: 0, layer: 'wall' });
+    k.cyl([0.22, 1, 0.62], [0, 0, 0], color, { sides: 24, layer: 'wall' });
+    k.ball([0.42, 0.2, 0.42], [0, 0.02, 0], LAMPLIGHT, { ink: 0, layer: 'glow' });
+    k.halo(1.9, [0, -0.1, 1.05], LAMPLIGHT, 0.4);
+    k.pool(3, [0, 0], LAMPLIGHT, 0.3, 0.03 - y);
   },
 
   /* School */
-  /** (wall) */
-  whiteboard({ k, p, dice, w = 4.6 }) {
-    k.box([w + 0.2, 2.1, 0.08], [0, 0, 0.04], METAL);
-    k.box([w, 1.9, 0.03], [0, 0.1, 0.09], '#D3E5ED', { ink: 0, r: 0 });
-    const lesson = dice.pick(['ABC', '1 2 3', 'MATH', 'HELLO']);
-    k.text(lesson, [-w * 0.22, 1.05, 0.11], 0.11, p.a);
-    for (const [y, length] of [[0.75, 1.5], [0.5, 1.1]]) k.box([length, 0.045, 0.02], [-w * 0.24, y, 0.11], DARK, { ink: 0, r: 0 });
-    k.ball([0.3, 0.3, 0.01], [w * 0.3, 1.25, 0.11], p.b, { ink: 0 });
-    k.box([0.5, 0.45, 0.02], [w * 0.16, 0.45, 0.11], p.d, { ink: 0, r: 0 });
-    k.box([w * 0.6, 0.06, 0.2], [0, 0, 0.14], METAL);
+  /** (wall) With a diagram, sums, and a tray for the markers and the eraser. */
+  whiteboard({ k, p, dice, w = 6.2, h = 2.6 }) {
+    k.box([w + 0.24, h + 0.24, 0.1], [0, -0.12, 0.05], METAL, { layer: 'wall' });
+    k.box([w, h, 0.03], [0, 0, 0.1], '#C9DFEA', { ink: 0, r: 0, layer: 'wall' });
+    k.text(dice.pick(['2 + 2 = 4', '3 + 1 = 4', 'A + B = C']), [-w * 0.24, h * 0.66, 0.12], 0.085, p.a);
+    for (const [y, length] of [[0.44, 2], [0.3, 1.5]]) k.box([length, 0.06, 0.02], [-w * 0.25, h * y, 0.12], DARK, { ink: 0, r: 0 });
+    // A right triangle with its sides marked, a pie and a graph.
+    const line = (from, to, color = DARK) => k.rod([...from, 0.13], [...to, 0.13], 0.028, color, { ink: 0, layer: 'wall' });
+    const x = w * 0.14;
+    line([x, 0.6], [x, 1.9]);
+    line([x, 0.6], [x + 1.4, 0.6]);
+    line([x, 1.9], [x + 1.4, 0.6], p.b);
+    line([x, 0.8], [x + 0.2, 0.8]);
+    line([x + 0.2, 0.8], [x + 0.2, 0.6]);
+    k.dial(0.42, 0.02, [w * 0.41, h * 0.68, 0.12], p.c, { ink: 0.02, layer: 'wall' });
+    line([w * 0.41, h * 0.68], [w * 0.41, h * 0.68 + 0.42]);
+    line([w * 0.41, h * 0.68], [w * 0.41 + 0.36, h * 0.68 - 0.2]);
+    k.box([w * 0.7, 0.08, 0.34], [0, -0.16, 0.24], METAL);
+    [p.a, p.b, p.d].forEach((c, i) => k.rod([-0.9 + i * 0.45, -0.03, 0.27], [-0.6 + i * 0.45, -0.03, 0.27], 0.045, c));
+    k.box([0.5, 0.15, 0.2], [1, -0.08, 0.26], DARK);
+    k.box([0.5, 0.05, 0.2], [1, -0.08, 0.262], p.c, { ink: 0 });
   },
-  teacher_desk({ k, p, color = p.wood }) {
-    k.box([2.2, 0.85, 0.9], [0, 0, 0], color);
-    k.box([1.9, 0.6, 0.04], [0, 0.12, 0.46], lighter(color, 0.2), { ink: 0.012 });
-    k.box([2.4, 0.1, 1.05], [0, 0.86, 0], darker(color, 0.1));
-    k.box([0.5, 0.16, 0.36], [-0.65, 0.96, 0], p.a, { ink: 0.014 });
-    k.box([0.44, 0.12, 0.34], [-0.63, 1.12, 0], p.b, { ink: 0.014 });
-    k.ball([0.12, 0.12, 0.12], [0.75, 1.08, 0.1], '#FF6B6B', { ink: 0.014 });
-    k.rod([0.75, 1.19, 0.1], [0.79, 1.27, 0.1], 0.015, '#7A5236', { ink: 0 });
+  /** Its teacher sits on the -z side and looks at the class. */
+  teacher_desk({ k, p, color = p.wood, w = 3.4 }) {
+    k.shadow(w, TABLE_DEPTH);
+    for (const side of [-1, 1]) k.box([0.5, TABLE - 0.1, TABLE_DEPTH - 0.2], [side * (w / 2 - 0.35), 0, 0], color);
+    k.box([w - 0.3, 1.2, 0.08], [0, 0.35, TABLE_DEPTH / 2 - 0.16], lighter(color, 0.15));
+    k.box([w, 0.1, TABLE_DEPTH], [0, TABLE - 0.1, 0], darker(color, 0.1));
+    k.at(-w / 2 + 0.6, TABLE, 0.3, 0, () => {
+      k.cyl([0.28, 0.34, 0.08], [0, 0, 0], DARK);
+      k.rod([0, 0.08, 0], [0, 0.25, 0], 0.04, DARK);
+      k.ball([0.42, 0.42, 0.42], [0, 0.66, 0], '#5FB4E8');
+      for (const [x, y] of [[-0.14, 0.76], [0.16, 0.54]]) k.ball([0.17, 0.14, 0.07], [x, y, 0.35], LEAF, { ink: 0 });
+    });
+    k.ball([0.18, 0.17, 0.18], [w / 2 - 0.45, TABLE + 0.17, 0.55], RED);
+    k.rod([w / 2 - 0.45, TABLE + 0.33, 0.55], [w / 2 - 0.4, TABLE + 0.46, 0.55], 0.022, '#7A5236', { ink: 0 });
+    books(k, [w / 2 - 0.55, TABLE, -0.25], [p.a, p.b, p.c]);
   },
+  /** With its chair on the -z side. */
   student_desk({ k, p, color = p.b }) {
-    legs(k, 1, 0.55, 0.85, METAL);
-    k.box([1.2, 0.2, 0.78], [0, 0.78, 0], p.wood);
-    k.box([0.4, 0.05, 0.3], [0.1, 0.98, 0.05], color, { ink: 0.012, r: 0.01 });
-    k.at(0, 0, -0.85, 0, () => PROPS.chair({ k, p, color }));
-  },
-  globe({ k }) {
-    k.cyl([0.2, 0.24, 0.07], [0, 0, 0], DARK);
-    k.rod([0, 0.07, 0], [0, 0.2, 0], 0.03, DARK);
-    k.ball([0.3, 0.3, 0.3], [0, 0.48, 0], '#5FB4E8');
-    for (const [x, y] of [[-0.1, 0.55], [0.12, 0.4]]) k.ball([0.12, 0.1, 0.05], [x, y, 0.25], LEAF, { ink: 0 });
+    k.shadow(1.7, 1.2);
+    legs(k, 1.4, 0.9, TABLE - 0.25, METAL, 0.05);
+    k.box([1.7, 0.25, 1.2], [0, TABLE - 0.25, 0], p.wood);
+    k.box([0.55, 0.06, 0.42], [0.25, TABLE, 0], color, { r: 0.01 });
+    k.rod([-0.45, TABLE + 0.03, -0.15], [-0.25, TABLE + 0.03, 0.2], 0.025, GOLD);
+    k.at(0, 0, -1.72, 0, () => PROPS.chair({ k, p, color }));
   },
   /** (wall) The Stars and Stripes on an angled pole. */
   us_flag({ k }) {
-    k.rod([0, -0.1, 0.05], [0, 1.9, 0.22], 0.03, '#C98B54');
-    k.ball([0.06, 0.06, 0.06], [0, 1.95, 0.22], GOLD, { ink: 0.01 });
-    k.box([1.4, 0.91, 0.03], [0.72, 0.94, 0.2], '#F7F4EE', { r: 0 });
-    for (let i = 0; i < 7; i += 1) k.box([1.4, 0.07, 0.04], [0.72, 0.94 + i * 0.14, 0.2], '#DB4A50', { r: 0, ink: 0 });
-    k.box([0.58, 0.49, 0.05], [0.31, 1.36, 0.2], '#3E5BA9', { r: 0, ink: 0 });
-    for (let row = 0; row < 3; row += 1) for (let i = 0; i < 4; i += 1) k.ball([0.022, 0.022, 0.01], [0.11 + i * 0.13, 1.44 + row * 0.16, 0.23], '#FFFFFF', { ink: 0 });
+    k.rod([0, 0, 0.06], [0, 2.1, 0.24], 0.04, '#C98B54');
+    k.ball([0.08, 0.08, 0.08], [0, 2.16, 0.24], GOLD);
+    k.box([1.5, 0.98, 0.03], [0.78, 1.06, 0.22], '#F7F4EE', { r: 0 });
+    for (let i = 0; i < 7; i += 1) k.box([1.5, 0.075, 0.04], [0.78, 1.06 + i * 0.151, 0.22], '#DB4A50', { r: 0, ink: 0 });
+    k.box([0.62, 0.53, 0.05], [0.34, 1.51, 0.22], '#3E5BA9', { r: 0, ink: 0 });
+    for (let row = 0; row < 3; row += 1) for (let i = 0; i < 4; i += 1) k.ball([0.025, 0.025, 0.01], [0.12 + i * 0.145, 1.6 + row * 0.17, 0.25], '#FFFFFF', { ink: 0 });
+  },
+  /** (wall) A simple map of the world. */
+  wall_map({ k }) {
+    k.rod([-1.1, 1.5, 0.06], [1.1, 1.5, 0.06], 0.05, '#C98B54');
+    k.box([2, 1.4, 0.04], [0, 0.08, 0.03], '#8CCBEA', { layer: 'wall', r: 0 });
+    for (const [x, y, rx, ry] of [[-0.65, 1.02, 0.25, 0.18], [-0.45, 0.5, 0.13, 0.24], [0.1, 1.1, 0.16, 0.1], [0.14, 0.66, 0.17, 0.25], [0.58, 1.02, 0.31, 0.2], [0.74, 0.46, 0.14, 0.1]]) k.ball([rx, ry, 0.01], [x, y, 0.055], LEAF, { ink: 0.01, layer: 'wall' });
+    k.rod([-1.1, 0.06, 0.06], [1.1, 0.06, 0.06], 0.05, '#C98B54');
   },
   /** (wall) */
-  lockers({ k, dice, color, count = 5 }) {
-    const w = 0.85;
-    k.box([count * w + 0.1, 3.5, 0.7], [0, 0, 0.35], darker(color, 0.18));
+  calendar({ k, color }) {
+    k.box([0.9, 1.05, 0.04], [0, 0, 0.03], PAPER, { layer: 'wall' });
+    k.box([0.9, 0.26, 0.05], [0, 0.79, 0.03], color, { ink: 0, r: 0 });
+    for (let row = 0; row < 4; row += 1) for (let i = 0; i < 5; i += 1) k.box([0.1, 0.1, 0.01], [(i - 2) * 0.16, 0.1 + row * 0.16, 0.055], row === 2 && i === 3 ? RED : METAL, { ink: 0, r: 0 });
+  },
+  /** (wall) */
+  lockers({ k, dice, color, count = 4 }) {
+    const w = 0.96;
+    k.shadow(count * w, 1.1, 0.55);
+    k.box([count * w + 0.1, TALL, 1.1], [0, 0, 0.56], darker(color, 0.18));
     for (let i = 0; i < count; i += 1) {
       const x = (i - (count - 1) / 2) * w;
-      k.box([w - 0.08, 3.25, 0.05], [x, 0.14, 0.71], i % 2 ? color : lighter(color, 0.14), { ink: 0.014, r: 0.02 });
-      for (const y of [2.75, 2.88, 3.01]) k.box([0.4, 0.045, 0.02], [x, y, 0.74], darker(color, 0.4), { ink: 0, r: 0 });
-      k.box([0.07, 0.3, 0.06], [x + 0.25, 1.6, 0.76], METAL, { ink: 0.01 });
-      if (dice.chance(0.25)) k.box([0.22, 0.22, 0.02], [x - 0.08, 2.15, 0.74], dice.pick(ACCENTS), { ink: 0, r: 0 });
+      k.box([w - 0.08, TALL - 0.34, 0.06], [x, 0.2, 1.12], i % 2 ? color : lighter(color, 0.16), { r: 0.02 });
+      for (const y of [4.3, 4.48, 4.66]) k.box([0.5, 0.07, 0.02], [x, y, 1.155], darker(color, 0.4), { ink: 0, r: 0 });
+      k.box([0.1, 0.42, 0.08], [x + 0.28, 2.4, 1.18], METAL);
+      if (dice.chance(0.4)) k.box([0.28, 0.28, 0.02], [x - 0.1, dice.range(3, 3.6), 1.16], dice.pick(ACCENTS), { ink: 0.008, r: 0 });
     }
   },
   /** (wall) */
-  bulletin_board({ k, p, dice, w = 2.6, h = 1.6 }) {
-    k.box([w + 0.16, h + 0.16, 0.08], [0, -0.08, 0.04], p.wood);
-    k.box([w, h, 0.03], [0, 0, 0.08], '#E2B27C', { ink: 0, r: 0 });
-    const columns = Math.floor(w / 0.62);
-    for (let i = 0; i < columns; i += 1) for (const y of [0.14, h / 2 + 0.06]) {
-      const x = (i - (columns - 1) / 2) * 0.62 + dice.range(-0.05, 0.05);
-      k.box([0.42, dice.range(0.4, 0.58), 0.02], [x, y, 0.1], dice.pick([PAPER, p.a, p.b, p.c, p.d]), { ink: 0.008, r: 0 });
+  bulletin_board({ k, p, dice, w = 2.8, h = 2 }) {
+    k.box([w + 0.2, h + 0.2, 0.09], [0, -0.1, 0.05], p.wood, { layer: 'wall' });
+    k.box([w, h, 0.03], [0, 0, 0.09], '#DFAA70', { ink: 0, r: 0, layer: 'wall' });
+    const columns = Math.floor(w / 0.68);
+    for (let i = 0; i < columns; i += 1) for (const y of [0.16, h / 2 + 0.06]) {
+      const x = (i - (columns - 1) / 2) * 0.68 + dice.range(-0.04, 0.04);
+      const tall = dice.range(0.52, 0.74);
+      k.box([0.5, tall, 0.02], [x, y, 0.11], dice.pick([PAPER, p.a, p.b, p.c, p.d]), { ink: 0.01, r: 0 });
+      k.ball([0.04, 0.04, 0.03], [x, y + tall - 0.07, 0.14], RED, { ink: 0.008 });
     }
   },
   /** (wall) */
-  water_fountain({ k }) {
-    k.box([0.8, 0.9, 0.55], [0, 0.55, 0.3], METAL, { r: 0.1 });
-    k.box([0.6, 0.06, 0.4], [0, 1.44, 0.3], '#8FCBE8', { ink: 0.01 });
-    k.rod([0.22, 1.45, 0.15], [0.16, 1.62, 0.22], 0.03, DARK);
+  fire_extinguisher({ k }) {
+    k.box([0.5, 0.1, 0.06], [0, 2.75, 0.03], DARK);
+    k.cyl([0.2, 0.22, 0.95], [0, 1.65, 0.28], RED);
+    k.ball([0.2, 0.12, 0.2], [0, 2.6, 0.28], RED);
+    k.box([0.3, 0.1, 0.12], [0, 2.7, 0.28], DARK);
+    k.rod([0.14, 2.7, 0.28], [0.3, 2.1, 0.34], 0.035, DARK);
+    k.box([0.24, 0.32, 0.02], [0, 1.95, 0.5], PAPER, { ink: 0, r: 0 });
   },
   /** (wall) */
   exit_sign({ k }) {
-    k.box([1, 0.42, 0.12], [0, 0, 0.07], '#F7F4EE');
-    k.text('EXIT', [0, 0.085, 0.14], 0.05, '#E8453C', { layer: 'glow' });
+    const size = 0.07;
+    const [w, h] = signSize('EXIT', size);
+    k.box([w, h, 0.14], [0, 0, 0.08], '#F7F4EE', { layer: 'wall' });
+    k.text('EXIT', [0, size * 3, 0.16], size, RED, { layer: 'glow' });
   },
-  cafeteria_table({ k, p, color, w = 2.7 }) {
-    legs(k, w - 0.6, 0.5, 0.88, METAL);
-    k.box([w, 0.1, 0.95], [0, 0.88, 0], color);
-    for (const z of [-0.95, 0.95]) {
-      k.box([w, 0.09, 0.42], [0, 0.47, z], lighter(color, 0.3));
-      for (const x of [-w / 2 + 0.4, w / 2 - 0.4]) k.rod([x, 0, z], [x, 0.47, z], 0.05, METAL);
+  /** Long, with a bench on both sides. */
+  cafeteria_table({ k, p, color, w = 3.4 }) {
+    k.shadow(w, 4.4);
+    legs(k, w - 0.7, 1.4, TABLE - 0.1, METAL, 0.06);
+    k.box([w, 0.1, TABLE_DEPTH], [0, TABLE - 0.1, 0], color);
+    for (const z of [-1.85, 1.85]) {
+      k.box([w, 0.12, 0.95], [0, SEAT - 0.12, z], lighter(color, 0.3));
+      for (const x of [-w / 2 + 0.5, w / 2 - 0.5]) k.box([0.12, SEAT - 0.12, 0.7], [x, 0, z], METAL);
     }
-    k.box([0.65, 0.05, 0.45], [-0.6, 0.98, 0.1], p.b, { ink: 0.012 });
-    k.ball([0.1, 0.1, 0.1], [-0.72, 1.13, 0.1], '#FF6B6B', { ink: 0.012 });
-    k.box([0.17, 0.28, 0.17], [-0.45, 1.03, 0.1], PAPER, { ink: 0.012 });
+    for (const x of [-w * 0.27, w * 0.27]) k.at(x, TABLE, 0.25, 0, () => PROPS.food_tray({ k, p }));
+  },
+  food_tray({ k, p }) {
+    k.box([1.05, 0.06, 0.72], [0, 0, 0], p.b);
+    k.box([0.4, 0.05, 0.4], [-0.25, 0.06, 0], PAPER);
+    k.box([0.34, 0.15, 0.3], [-0.25, 0.1, 0], '#E0A05A', { r: 0.07 });
+    k.ball([0.14, 0.14, 0.14], [0.15, 0.2, 0.15], RED);
+    k.box([0.2, 0.36, 0.2], [0.36, 0.06, -0.1], '#8FCBE8');
   },
   /** (wall) */
-  serving_counter({ k, p, color, w = 4.6 }) {
-    k.box([w, 1.1, 1], [0, 0, 0.55], color);
-    k.box([w - 0.3, 0.5, 0.04], [0, 0.3, 1.06], lighter(color, 0.3), { ink: 0.012 });
-    k.box([w + 0.1, 0.1, 1.2], [0, 1.1, 0.55], METAL);
-    for (let x = -w / 2 + 0.6, i = 0; x < w / 2 - 0.3; x += 0.95, i += 1) {
-      k.box([0.75, 0.08, 0.6], [x, 1.2, 0.5], '#DFE5EC', { ink: 0.012 });
-      k.ball([0.3, 0.13, 0.22], [x, 1.28, 0.5], ['#F2C14E', '#7CC84E', '#E5743E', '#F6E3B4'][i % 4], { ink: 0.012 });
+  serving_counter({ k, p, color, w = 5.6 }) {
+    k.shadow(w, TABLE_DEPTH, TABLE_DEPTH / 2);
+    k.box([w, TABLE - 0.12, TABLE_DEPTH - 0.1], [0, 0, TABLE_DEPTH / 2], color);
+    for (let i = 0; i < 4; i += 1) k.box([w / 4 - 0.2, 1, 0.05], [(i - 1.5) * (w / 4), 0.35, TABLE_DEPTH - 0.04], lighter(color, 0.3));
+    k.box([w + 0.1, 0.12, TABLE_DEPTH + 0.1], [0, TABLE - 0.12, TABLE_DEPTH / 2], METAL);
+    const foods = ['#F2C14E', '#7CC84E', '#E5743E', '#F6E3B4'];
+    for (let i = 0; i < 4; i += 1) {
+      const x = -w / 2 + 0.65 + i * 1.1;
+      k.box([0.95, 0.12, 0.85], [x, TABLE, 0.8], '#D5DCE5');
+      for (const [dx, dz] of [[-0.2, 0], [0.2, 0.05], [0, -0.18], [0.02, 0.2]]) k.ball([0.2, 0.16, 0.18], [x + dx, TABLE + 0.16, 0.8 + dz], foods[i]);
     }
-    for (const x of [-w / 2 + 0.05, w / 2 - 0.05]) k.rod([x, 1.2, 0.9], [x, 2, 0.9], 0.03, METAL);
-    k.pane([w, 0.55, 0.03], [0, 1.45, 0.9], '#CDEBFA', 0.35);
-    k.rod([-w / 2, 2, 0.9], [w / 2, 2, 0.9], 0.03, METAL);
+    const glass = 4.5;
+    const middle = -w / 2 + glass / 2;
+    for (const x of [-w / 2 + 0.06, -w / 2 + glass]) k.rod([x, TABLE, 1.45], [x, TABLE + 1.1, 1.45], 0.045, METAL);
+    k.pane([glass, 0.75, 0.03], [middle, TABLE + 0.3, 1.45], GLASS, 0.32);
+    shine(k, glass, 0.75, [middle, TABLE + 0.3, 1.47]);
+    k.rod([-w / 2, TABLE + 1.1, 1.45], [-w / 2 + glass, TABLE + 1.1, 1.45], 0.045, METAL);
+    for (let i = 0; i < 3; i += 1) k.box([0.9, 0.05, 0.6], [w / 2 - 1.7, TABLE + i * 0.07, 1.85], p.b);
+  },
+  juice_dispenser({ k, p }) {
+    k.box([1, 0.16, 0.85], [0, 0, 0], DARK);
+    for (const [x, c] of [[-0.25, '#FF9F45'], [0.25, '#E8556D']]) {
+      k.box([0.42, 0.85, 0.5], [x, 0.5, -0.1], c, { r: 0.05 });
+      k.box([0.44, 0.1, 0.52], [x, 1.35, -0.1], PAPER);
+      k.box([0.12, 0.16, 0.16], [x, 0.44, 0.2], DARK);
+    }
+    k.box([0.95, 0.4, 0.3], [0, 0.14, -0.2], METAL);
+    k.cyl([0.1, 0.08, 0.22], [-0.25, 0.16, 0.25], p.c, { sides: 12 });
   },
   /** (wall) */
-  menu_board({ k, p, w = 3.6, title = 'MENU' }) {
-    k.box([w, 1.25, 0.09], [0, 0, 0.05], DARK);
-    k.text(title, [0, 0.82, 0.11], 0.06, GOLD);
-    for (const column of [-1, 0, 1]) for (const y of [0.18, 0.36, 0.54]) {
-      k.box([w * 0.17, 0.05, 0.02], [column * w * 0.31 - w * 0.03, y, 0.1], PAPER, { ink: 0, r: 0 });
-      k.box([w * 0.04, 0.05, 0.02], [column * w * 0.31 + w * 0.1, y, 0.1], p.c, { ink: 0, r: 0 });
+  menu_board({ k, p, w = 4.6, title = 'MENU' }) {
+    const h = 1.7;
+    k.box([w, h, 0.1], [0, 0, 0.06], DARK, { layer: 'wall' });
+    k.text(title, [0, h - 0.66, 0.12], 0.08, GOLD);
+    for (const column of [-1, 0, 1]) for (const y of [0.22, 0.46, 0.7]) {
+      k.box([w * 0.17, 0.07, 0.02], [column * w * 0.3 - w * 0.03, y, 0.12], PAPER, { ink: 0, r: 0, layer: 'wall' });
+      k.box([w * 0.04, 0.07, 0.02], [column * w * 0.3 + w * 0.1, y, 0.12], p.c, { ink: 0, r: 0, layer: 'wall' });
     }
   },
   /** (wall) */
   vending_machine({ k, dice, color }) {
-    k.box([1.5, 3.2, 1], [0, 0.04, 0.52], color, { r: 0.07 });
-    k.box([1, 2.1, 0.03], [-0.15, 0.85, 1.03], '#DDF1FA', { ink: 0.014, r: 0, layer: 'glow' });
-    for (let row = 0; row < 4; row += 1) for (let i = 0; i < 3; i += 1) k.box([0.2, 0.34, 0.03], [-0.45 + i * 0.3, 0.95 + row * 0.5, 1.06], dice.pick(ACCENTS), { ink: 0.01, r: 0 });
-    k.box([0.24, 0.6, 0.04], [0.55, 1.5, 1.03], DARK);
-    k.box([1, 0.3, 0.04], [-0.15, 0.3, 1.03], DARK);
+    k.shadow(2.1, 1.6, 0.82);
+    k.box([2.1, TALL, 1.6], [0, 0, 0.82], color, { r: 0.08 });
+    k.box([1.45, 3.3, 0.03], [-0.2, 1.5, 1.63], '#CDE9F5', { r: 0, layer: 'glow' });
+    for (let row = 0; row < 5; row += 1) {
+      for (let i = 0; i < 4; i += 1) k.box([0.24, 0.45, 0.05], [-0.71 + i * 0.34, 1.6 + row * 0.64, 1.67], dice.pick(ACCENTS), { r: 0.02 });
+      k.box([1.4, 0.05, 0.03], [-0.2, 1.54 + row * 0.64, 1.66], METAL, { ink: 0, r: 0 });
+    }
+    k.box([0.34, 0.9, 0.05], [0.8, 2.6, 1.63], DARK);
+    k.box([1.45, 0.5, 0.05], [-0.2, 0.5, 1.63], DARK);
   },
 
-  /* Supermarket */
-  grocery_shelf({ k, p, dice, color, w = 2.9 }) {
-    k.box([w, 2.5, 0.12], [0, 0, 0], lighter(color, 0.3));
-    for (const x of [-w / 2, w / 2]) k.box([0.09, 2.6, 0.9], [x, 0, 0], color);
-    for (let i = 0; i < 4; i += 1) {
-      const y = 0.12 + i * 0.6;
-      k.box([w, 0.07, 0.86], [0, y, 0], PAPER);
-      if (i < 4) stock(k, dice, [...p.accents, PAPER], w - 0.1, y + 0.07, 0.24, 0.44);
-      k.box([w, 0.1, 0.03], [0, y - 0.015, 0.445], color, { ink: 0, r: 0 });
-    }
-  },
-  /** (wall) */
-  fridge_case({ k, p, dice, w = 4.4 }) {
-    k.box([w, 3.3, 0.9], [0, 0, 0.45], '#8FA6BF');
-    const doors = Math.round(w / 1.1);
-    const wide = (w - 0.1) / doors;
-    for (let i = 0; i < doors; i += 1) {
-      const x = (i - (doors - 1) / 2) * wide;
-      k.box([wide - 0.12, 2.55, 0.03], [x, 0.3, 0.91], '#D6EEF7', { ink: 0.014, r: 0, layer: 'glow' });
-      for (const y of [0.35, 0.98, 1.61, 2.24]) {
-        for (const dx of [-0.28, 0, 0.28]) k.box([0.2, 0.42, 0.03], [x + dx * wide, y, 0.94], dice.pick([...p.accents, PAPER]), { ink: 0.01, r: 0 });
-        k.box([wide - 0.14, 0.05, 0.02], [x, y - 0.06, 0.94], METAL, { ink: 0, r: 0 });
-      }
-      k.rod([x + wide * 0.4, 1.2, 1], [x + wide * 0.4, 1.9, 1], 0.025, DARK, { ink: 0 });
-    }
-    k.box([w, 0.34, 0.95], [0, 2.98, 0.48], p.a);
-  },
-  /** (wall) A hanging sign. */
-  sign({ k, color, words = 'OPEN', size = 0.09 }) {
-    const w = (words.length * 4 + 3) * size;
-    k.box([w, size * 8, 0.1], [0, 0, 0.06], color);
-    k.text(words, [0, size * 1.5, 0.12], size, '#FFFFFF');
-  },
-  checkout({ k, p, color }) {
-    k.box([2.1, 1.05, 0.85], [0, 0, 0], color);
-    k.box([2.2, 0.09, 0.95], [0, 1.05, 0], METAL);
-    k.box([1.3, 0.04, 0.6], [-0.35, 1.14, 0], DARK, { ink: 0 });
-    for (const [x, c, h] of [[-0.75, p.c, 0.34], [-0.4, p.d, 0.24], [-0.05, p.b, 0.4]]) k.box([0.26, h, 0.24], [x, 1.18, 0.02], c, { ink: 0.012 });
-    k.box([0.5, 0.2, 0.45], [0.75, 1.14, 0], DARK);
-    k.box([0.45, 0.36, 0.06], [0.75, 1.36, 0], '#8FD3F7');
-    k.rod([0.98, 1.1, -0.35], [0.98, 3, -0.35], 0.035, METAL);
-    k.box([0.42, 0.42, 0.14], [0.98, 2.9, -0.35], GOLD, { layer: 'glow' });
-    k.text('1', [0.98, 2.985, -0.27], 0.05, DARK);
-  },
-  fruit_stand({ k, p, color = p.wood }) {
-    k.box([2.3, 0.8, 1], [0, 0, 0], color);
-    for (const [i, fruit] of ['#FF6B6B', '#FF9F45', '#7CC84E'].entries()) {
-      const x = (i - 1) * 0.74;
-      k.box([0.7, 0.22, 0.95], [x, 0.8, 0], lighter(color, 0.3), { ink: 0.014 });
-      for (const dx of [-0.2, 0, 0.2]) for (const z of [-0.28, 0, 0.28]) k.ball([0.13, 0.13, 0.13], [x + dx, 1.06, z], fruit, { ink: 0.012 });
-    }
-  },
-  shopping_cart({ k, color }) {
-    for (const x of [-0.3, 0.3]) for (const z of [-0.4, 0.4]) k.ball([0.08, 0.08, 0.08], [x, 0.08, z], DARK, { ink: 0 });
-    k.box([0.72, 0.06, 1], [0, 0.3, 0], METAL);
-    k.box([0.78, 0.5, 1.05], [0, 0.66, 0], lighter(METAL, 0.35));
-    for (const y of [0.78, 0.92, 1.06]) k.box([0.8, 0.03, 1.07], [0, y, 0], DARK, { ink: 0, r: 0 });
-    for (const x of [-0.34, 0.34]) k.rod([x, 0.1, -0.45], [x, 1.3, -0.68], 0.03, METAL);
-    k.rod([-0.38, 1.3, -0.68], [0.38, 1.3, -0.68], 0.045, color);
-  },
-
-  /* Office */
-  office_desk({ k, p, color = p.wood }) {
-    for (const x of [-0.95, 0.95]) k.box([0.1, 0.9, 0.9], [x, 0, 0], PAPER);
-    k.box([2.1, 0.1, 1.05], [0, 0.9, 0], color);
-    k.box([0.45, 0.6, 0.8], [0.66, 0.28, 0], PAPER);
-    k.box([0.36, 0.05, 0.26], [-0.15, 1, -0.22], DARK);
-    k.rod([-0.15, 1, -0.25], [-0.15, 1.3, -0.25], 0.04, DARK);
-    k.box([1.1, 0.68, 0.07], [-0.15, 1.22, -0.18], DARK);
-    k.box([1, 0.58, 0.02], [-0.15, 1.27, -0.135], '#8FD3F7', { ink: 0, r: 0, layer: 'glow' });
-    for (const [y, w, c] of [[1.62, 0.5, '#FFFFFF'], [1.5, 0.7, p.a], [1.38, 0.35, '#FFFFFF']]) k.box([w, 0.05, 0.01], [-0.15, y, -0.12], c, { ink: 0, r: 0, layer: 'glow' });
-    k.box([0.8, 0.04, 0.26], [-0.15, 1, 0.2], PAPER, { ink: 0.012 });
-    k.cyl([0.08, 0.07, 0.18], [0.65, 1, 0.1], p.c, { ink: 0.012, sides: 12 });
-  },
-  swivel_chair({ k, color }) {
-    for (let i = 0; i < 5; i += 1) {
-      const angle = (i / 5) * TAU;
-      k.rod([0, 0.12, 0], [Math.cos(angle) * 0.36, 0.07, Math.sin(angle) * 0.36], 0.035, DARK);
-    }
-    k.rod([0, 0.1, 0], [0, 0.48, 0], 0.05, METAL);
-    k.box([0.75, 0.14, 0.7], [0, 0.48, 0], color, { r: 0.06 });
-    k.box([0.68, 0.85, 0.12], [0, 0.72, -0.34], color, { r: 0.05 });
-  },
-  /** Stands along x. */
-  glass_partition({ k, w = 2.9, h = 3.6 }) {
-    k.box([w, 0.12, 0.12], [0, 0, 0], METAL);
-    k.box([w, 0.1, 0.12], [0, h, 0], METAL);
-    const panels = Math.round(w / 1.4);
-    for (let i = 0; i <= panels; i += 1) k.box([0.08, h, 0.12], [-w / 2 + (i * w) / panels, 0, 0], METAL);
-    k.pane([w, h - 0.12, 0.03], [0, 0.12, 0], '#CDEBFA', 0.32);
-    k.pane([w, 0.35, 0.035], [0, 1.5, 0], '#FFFFFF', 0.45);
-  },
-  /** (wall) */
-  filing_cabinet({ k, color = '#9AA6BD' }) {
-    k.box([0.9, 1.9, 0.85], [0, 0, 0.45], color);
-    for (const y of [0.1, 0.7, 1.3]) {
-      k.box([0.76, 0.52, 0.04], [0, y, 0.88], lighter(color, 0.25), { ink: 0.012 });
-      k.rod([-0.13, y + 0.34, 0.94], [0.13, y + 0.34, 0.94], 0.025, DARK, { ink: 0 });
-    }
-  },
-  /** (wall) */
-  water_cooler({ k }) {
-    k.box([0.65, 1.25, 0.6], [0, 0, 0.32], PAPER);
-    k.box([0.4, 0.3, 0.04], [0, 0.8, 0.62], DARK);
-    k.cyl([0.24, 0.27, 0.65], [0, 1.27, 0.32], '#8FCBE8');
-  },
-  /** (wall) */
-  chart({ k, p, dice, w = 1.7, h = 1.2 }) {
-    k.box([w, h, 0.07], [0, 0, 0.04], PAPER);
-    for (let i = 0; i < 5; i += 1) k.box([w * 0.11, h * dice.range(0.2, 0.7), 0.02], [(i - 2) * w * 0.17, h * 0.13, 0.08], p.accents[i], { ink: 0, r: 0 });
-  },
-
-  /* Restaurant */
-  /** (wall) */
-  cafe_counter({ k, p, dice, color, w = 4.2 }) {
-    k.box([w, 1.2, 0.95], [0, 0, 0.55], color);
-    for (let x = -w / 2 + 0.35; x < w / 2; x += 0.5) k.box([0.38, 0.9, 0.04], [x - 0.02, 0.15, 1.03], lighter(color, 0.2), { ink: 0.01 });
-    k.box([w + 0.15, 0.12, 1.15], [0, 1.2, 0.55], p.wood);
-    const side = dice.pick([-1, 1]);
-    // Coffee machine, cups and a case of pastries.
-    k.box([1, 0.8, 0.6], [side * w * 0.3, 1.32, 0.45], METAL, { r: 0.08 });
-    k.box([0.8, 0.28, 0.04], [side * w * 0.3, 1.42, 0.76], DARK);
-    k.box([0.8, 0.14, 0.04], [side * w * 0.3, 1.86, 0.76], p.a, { ink: 0.01 });
-    k.cyl([0.09, 0.07, 0.17], [side * w * 0.3, 1.42, 0.84], PAPER, { ink: 0.012, sides: 12 });
-    k.box([1.4, 0.08, 0.7], [-side * w * 0.22, 1.32, 0.5], p.wood);
-    for (let i = 0; i < 4; i += 1) k.ball([0.14, 0.1, 0.14], [-side * w * 0.22 + (i - 1.5) * 0.32, 1.48, 0.55], ['#E0A05A', '#F4A7B9'][i % 2], { ink: 0.012 });
-    k.pane([1.4, 0.5, 0.7], [-side * w * 0.22, 1.4, 0.5], '#CDEBFA', 0.25);
-  },
-  /** (wall) Two benches with a table between them, its end against the wall. */
-  booth({ k, p, color }) {
-    for (const side of [-1, 1]) {
-      k.box([0.6, 0.55, 1.7], [side * 1.05, 0, 0.9], darker(color, 0.15));
-      k.box([0.66, 0.18, 1.7], [side * 1.02, 0.5, 0.9], color, { r: 0.07 });
-      k.box([0.24, 1.7, 1.7], [side * 1.36, 0, 0.9], color, { r: 0.09 });
-    }
-    k.cyl([0.07, 0.07, 0.9], [0, 0, 0.9], METAL);
-    k.box([1.1, 0.1, 1.5], [0, 0.9, 0.8], p.wood);
-    k.cyl([0.06, 0.06, 0.28], [-0.12, 1, 0.3], '#E8453C', { ink: 0.012, sides: 10 });
-    k.cyl([0.06, 0.06, 0.28], [0.06, 1, 0.3], GOLD, { ink: 0.012, sides: 10 });
-  },
-
-  /* Hospital */
-  /** (wall) Its head is against the wall. */
-  hospital_bed({ k, p, color }) {
-    k.box([1.8, 1.45, 0.12], [0, 0.35, 0.12], PAPER, { r: 0.05 });
-    for (const x of [-0.75, 0.75]) for (const z of [0.4, 2.9]) {
-      k.rod([x, 0.1, z], [x, 0.55, z], 0.045, METAL);
-      k.ball([0.1, 0.1, 0.1], [x, 0.1, z], DARK, { ink: 0 });
-    }
-    k.box([1.75, 0.16, 3.05], [0, 0.52, 1.65], METAL);
-    k.box([1.65, 0.26, 2.95], [0, 0.68, 1.62], PAPER, { r: 0.1 });
-    k.box([1.1, 0.22, 0.55], [0, 0.95, 0.5], '#DCEAF5', { r: 0.1, tilt: [0.25, 0, 0] });
-    k.box([1.72, 0.34, 1.9], [0, 0.66, 2.1], color, { r: 0.1 });
-    k.box([1.74, 0.08, 0.32], [0, 0.95, 1.25], lighter(color, 0.5));
-    for (const side of [-1, 1]) {
-      k.rod([side * 0.92, 1.25, 1], [side * 0.92, 1.25, 2.3], 0.035, p.b);
-      for (const z of [1, 1.65, 2.3]) k.rod([side * 0.92, 0.6, z], [side * 0.92, 1.25, z], 0.025, METAL);
-    }
-    k.box([1.8, 0.85, 0.1], [0, 0.35, 3.15], PAPER, { r: 0.05 });
-  },
-  iv_stand({ k }) {
-    for (const angle of [0, TAU / 3, (2 * TAU) / 3]) k.rod([0, 0.15, 0], [Math.cos(angle) * 0.32, 0.05, Math.sin(angle) * 0.32], 0.025, METAL);
-    k.rod([0, 0.1, 0], [0, 2.8, 0], 0.028, METAL);
-    k.rod([-0.25, 2.8, 0], [0.25, 2.8, 0], 0.025, METAL);
-    k.box([0.32, 0.5, 0.12], [0.2, 2.22, 0], '#A8DCF0', { r: 0.05 });
-    k.rod([0.2, 2.2, 0], [0.08, 1.4, 0.05], 0.012, '#8FCBE8', { ink: 0 });
-  },
-  heart_monitor({ k }) {
-    k.cyl([0.26, 0.3, 0.08], [0, 0, 0], DARK);
-    k.rod([0, 0.08, 0], [0, 1.6, 0], 0.045, METAL);
-    k.box([0.95, 0.75, 0.25], [0, 1.6, 0], PAPER, { r: 0.05 });
-    k.box([0.8, 0.5, 0.02], [0, 1.75, 0.13], '#2F4858', { ink: 0, r: 0 });
-    const beat = [[-0.36, 0], [-0.16, 0], [-0.09, 0.16], [0, -0.13], [0.08, 0.06], [0.14, 0], [0.36, 0]];
-    for (let i = 1; i < beat.length; i += 1) {
-      k.rod([beat[i - 1][0], 2 + beat[i - 1][1], 0.15], [beat[i][0], 2 + beat[i][1], 0.15], 0.014, '#6BF08F', { ink: 0, layer: 'glow' });
-    }
-  },
-  /** Hangs from a rail along x. */
-  privacy_curtain({ k, color, w = 1.8 }) {
-    for (const x of [-w / 2, w / 2]) k.rod([x, 0, 0], [x, 3.7, 0], 0.035, METAL);
-    k.rod([-w / 2, 3.7, 0], [w / 2, 3.7, 0], 0.035, METAL);
-    for (let x = -w / 2 + 0.16, i = 0; x < w / 2; x += 0.22, i += 1) k.cyl([0.12, 0.13, 3.1], [x, 0.5, 0], i % 2 ? lighter(color, 0.45) : lighter(color, 0.3), { ink: 0.014, sides: 12 });
-  },
-  /** (wall) */
-  medical_cabinet({ k, color = '#A9BFD4' }) {
-    k.box([1.5, 1.2, 0.8], [0, 0, 0.42], color);
-    for (const side of [-1, 1]) k.box([0.64, 0.95, 0.04], [side * 0.36, 0.12, 0.83], lighter(color, 0.35), { ink: 0.012 });
-    k.box([1.55, 0.09, 0.88], [0, 1.2, 0.43], PAPER);
-    for (const [x, c] of [[-0.45, '#FF6B6B'], [-0.15, '#5FB4E8'], [0.15, '#FFC93C']]) k.cyl([0.1, 0.1, 0.32], [x, 1.29, 0.4], c, { ink: 0.012, sides: 12 });
-    k.box([0.45, 0.2, 0.3], [0.5, 1.29, 0.4], PAPER, { ink: 0.012 });
-  },
-  /** (wall) */
-  red_cross({ k }) {
-    k.box([1, 1, 0.08], [0, 0, 0.05], '#F7F4EE');
-    k.box([0.2, 0.66, 0.03], [0, 0.17, 0.1], '#E8453C', { ink: 0, r: 0 });
-    k.box([0.66, 0.2, 0.03], [0, 0.4, 0.1], '#E8453C', { ink: 0, r: 0 });
-  },
-
-  /* Garage */
-  /** (wall) */
-  garage_door({ k, sky, color = '#E6DDCB', w = 4.5 }) {
-    k.box([w + 0.3, 3.95, 0.14], [0, 0, 0.05], DARK);
-    for (let i = 0; i < 4; i += 1) {
-      k.box([w, 0.9, 0.08], [0, 0.03 + i * 0.95, 0.14], color);
-      for (let j = 0; j < 4; j += 1) {
-        const glass = i === 3;
-        k.box([w / 4 - 0.25, 0.54, 0.03], [(j - 1.5) * (w / 4), 0.2 + i * 0.95, 0.185], glass ? sky.window : darker(color, 0.1), { ink: 0.012, r: 0, layer: glass ? 'glow' : 'solid' });
-      }
-    }
-    k.box([0.5, 0.08, 0.08], [0, 0.5, 0.25], DARK);
-  },
-  /** (wall) */
-  workbench({ k, p, color = p.wood, w = 3.2 }) {
-    for (const x of [-w / 2 + 0.12, w / 2 - 0.12]) for (const z of [0.15, 0.9]) k.box([0.16, 1.05, 0.16], [x, 0, z], darker(color));
-    k.box([w - 0.2, 0.08, 0.85], [0, 0.35, 0.52], color);
-    k.box([w, 0.14, 1.1], [0, 1.05, 0.55], color);
-    k.box([0.7, 0.4, 0.45], [-w * 0.3, 1.19, 0.5], p.a);
-    k.rod([-w * 0.3 - 0.2, 1.66, 0.5], [-w * 0.3 + 0.2, 1.66, 0.5], 0.03, DARK);
-    for (const [x, c] of [[0.2, p.b], [0.55, p.c]]) k.cyl([0.14, 0.14, 0.32], [x, 1.19, 0.45], c, { ink: 0.014 });
-    k.box([0.5, 0.4, 0.5], [w * 0.28, 0.43, 0.5], p.d);
-  },
-  /** (wall) */
-  tool_board({ k, p, w = 2.8 }) {
-    k.box([w, 1.45, 0.07], [0, 0, 0.04], lighter(p.wood, 0.35));
-    const handles = [p.a, p.b, p.c, p.d];
-    for (let i = 0; i < 5; i += 1) {
-      const x = (i - 2) * w * 0.18;
-      k.rod([x, 0.25, 0.12], [x, 0.7, 0.12], 0.05, handles[i % 4], { ink: 0.012 });
-      k.rod([x, 0.7, 0.12], [x, 1.1, 0.12], 0.025, METAL, { ink: 0.01 });
-      if (i % 2 === 0) k.box([0.34, 0.15, 0.1], [x, 1.08, 0.12], '#8C97AB', { ink: 0.012 });
-    }
-  },
-  /** (wall) */
-  tool_chest({ k, color = '#E8453C' }) {
-    k.box([1.3, 1.6, 0.8], [0, 0.14, 0.45], color);
-    for (let i = 0; i < 5; i += 1) {
-      k.box([1.14, 0.24, 0.04], [0, 0.22 + i * 0.3, 0.86], lighter(color, 0.15), { ink: 0.012 });
-      k.rod([-0.3, 0.38 + i * 0.3, 0.91], [0.3, 0.38 + i * 0.3, 0.91], 0.022, METAL, { ink: 0 });
-    }
-    for (const x of [-0.5, 0.5]) k.ball([0.09, 0.09, 0.09], [x, 0.09, 0.7], DARK, { ink: 0 });
-  },
-  tire_stack({ k, count = 3 }) {
-    for (let i = 0; i < count; i += 1) {
-      k.cyl([0.55, 0.55, 0.32], [0, i * 0.35, 0], '#5B5470', { sides: 24 });
-      k.cyl([0.28, 0.28, 0.33], [0, i * 0.35, 0], METAL, { ink: 0 });
-    }
-  },
-  /** Hangs from above. Its origin is the bottom of the shade. */
-  shop_lamp({ k, color = '#3F8F6B' }) {
-    k.rod([0, 0.4, 0], [0, 5, 0], 0.025, DARK, { ink: 0 });
-    k.cyl([0.16, 0.7, 0.45], [0, 0, 0], color, { sides: 24 });
-    k.ball([0.3, 0.16, 0.3], [0, 0, 0], LAMPLIGHT, { ink: 0, layer: 'glow' });
-    k.halo(1.2, [0, -0.1, 0.4], LAMPLIGHT, 0.35);
-  },
-
-  /* Outdoors */
-  tree({ k, dice, size = 1, color }) {
-    const s = size * dice.range(0.9, 1.15);
-    const leaf = color ?? dice.pick(['#6CC07A', '#7DCB6F', '#5DB58A']);
-    k.cyl([0.2 * s, 0.28 * s, 2 * s], [0, 0, 0], '#A9745B');
-    for (const [x, y, z, r] of [[0, 3.1, 0, 1.15], [-0.8, 2.5, 0.1, 0.8], [0.8, 2.6, 0.1, 0.85]]) k.ball([r * s, r * s * 0.9, r * s], [x * s, y * s, z * s], leaf, { ink: 0.025 });
-  },
-  bush({ k, dice, color = '#6CC07A' }) {
-    for (const [x, r] of [[-0.45, 0.42], [0.45, 0.4], [0, 0.55]]) k.ball([r, r * 0.9, r], [x, r * 0.6, x ? 0 : 0.1], color);
-    if (dice.chance(0.5)) for (const [x, y, z] of [[-0.4, 0.5, 0.36], [0.05, 0.6, 0.55], [0.42, 0.42, 0.34]]) k.ball([0.08, 0.08, 0.08], [x, y, z], '#FF8FB1', { ink: 0.01 });
-  },
-  /** Runs along x from the origin. */
-  picket_fence({ k, w = 6, color = '#F7F3EA' }) {
-    for (const y of [0.28, 0.7]) k.box([w, 0.1, 0.05], [w / 2, y, -0.05], color);
-    const count = Math.round(w / 0.36);
-    for (let i = 0; i <= count; i += 1) {
-      const x = (i * w) / count;
-      k.box([0.2, 0.92, 0.06], [x, 0, 0], color, { ink: 0.016, r: 0.01 });
-      k.cyl([0, 0.13, 0.15], [x, 0.92, 0], color, { ink: 0.014, sides: 4, tilt: [0, Math.PI / 4, 0] });
-    }
-  },
-  mailbox({ k, color }) {
-    k.box([0.14, 1.15, 0.14], [0, 0, 0], '#C98B54');
-    k.box([0.42, 0.3, 0.75], [0, 1.15, 0], color);
-    k.cyl([0.21, 0.21, 0.75], [0, 1.075, 0], color, { tilt: [Math.PI / 2, 0, 0] });
-    k.box([0.05, 0.3, 0.05], [0.25, 1.35, 0.1], '#E8453C', { ink: 0.01 });
-    k.box([0.05, 0.13, 0.22], [0.25, 1.56, 0.02], '#E8453C', { ink: 0.01 });
-  },
-  streetlight({ k, time, h = 4.6, reach = 1 }) {
-    k.cyl([0.14, 0.2, 0.35], [0, 0, 0], DARK);
-    k.rod([0, 0.3, 0], [0, h, 0], 0.07, DARK);
-    k.rod([0, h, 0], [0, h + 0.1, reach], 0.06, DARK);
-    k.box([0.36, 0.14, 0.7], [0, h + 0.05, reach], DARK);
-    const on = time !== 'day';
-    k.box([0.28, 0.08, 0.58], [0, h - 0.03, reach], on ? LAMPLIGHT : PAPER, { ink: 0, layer: on ? 'glow' : 'still' });
-    if (!on) return;
-    k.halo(1.3, [0, h - 0.05, reach + 0.36], LAMPLIGHT, time === 'night' ? 0.6 : 0.3);
-    k.pool(2.6, [0, reach], LAMPLIGHT, time === 'night' ? 0.45 : 0.15);
-  },
-  fire_hydrant({ k, color = '#E8453C' }) {
-    k.cyl([0.26, 0.26, 0.1], [0, 0, 0], color);
-    k.cyl([0.19, 0.19, 0.7], [0, 0.1, 0], color);
-    k.ball([0.22, 0.18, 0.22], [0, 0.82, 0], color);
-    k.rod([-0.32, 0.55, 0], [0.32, 0.55, 0], 0.09, GOLD);
+  /* Playground */
+  basketball_hoop({ k }) {
+    k.shadow(0.6, 0.6);
+    k.rod([0, 0, 0], [0, 5.6, 0], 0.13, DARK);
+    k.rod([0, 5.4, 0], [0, 5.9, 0.9], 0.08, DARK);
+    k.box([3, 2, 0.12], [0, 5, 0.95], PAPER);
+    k.box([1.1, 0.8, 0.02], [0, 5.35, 1.02], RED, { ink: 0, r: 0 });
+    k.box([0.88, 0.58, 0.03], [0, 5.46, 1.02], PAPER, { ink: 0, r: 0 });
+    k.cyl([0.48, 0.48, 0.08], [0, 5.2, 1.55], '#FF7B3E');
+    k.cyl([0.45, 0.28, 0.7], [0, 4.5, 1.55], '#E3E8EF', { sides: 10 });
   },
   swing_set({ k, p, color }) {
-    for (const x of [-1.7, 1.7]) for (const z of [-0.8, 0.8]) k.rod([x, 0, z], [x, 2.9, 0], 0.07, color);
-    k.rod([-1.85, 2.9, 0], [1.85, 2.9, 0], 0.08, color);
-    for (const [x, seat] of [[-0.8, p.b], [0.8, p.c]]) {
-      for (const dx of [-0.28, 0.28]) k.rod([x + dx, 0.68, 0], [x + dx, 2.9, 0], 0.018, DARK, { ink: 0 });
-      k.box([0.7, 0.09, 0.32], [x, 0.6, 0], seat);
+    k.shadow(4.4, 2.4);
+    for (const x of [-2.2, 2.2]) for (const z of [-1.2, 1.2]) k.rod([x, 0, z], [x, 4.6, 0], 0.1, color);
+    k.rod([-2.4, 4.6, 0], [2.4, 4.6, 0], 0.11, color);
+    for (const [x, seat] of [[-1.05, p.b], [1.05, p.c]]) {
+      for (const dx of [-0.42, 0.42]) k.rod([x + dx, SEAT, 0], [x + dx, 4.6, 0], 0.028, DARK, { ink: 0 });
+      k.box([1.05, 0.12, 0.55], [x, SEAT - 0.12, 0], seat);
     }
   },
   /** Runs down towards +z. */
   slide({ k, p, color }) {
-    for (const x of [-0.45, 0.45]) for (const z of [-1.9, -1]) k.rod([x, 0, z], [x, 2.9, z], 0.06, p.b);
-    k.box([1.05, 0.12, 1.05], [0, 1.95, -1.45], p.c);
-    for (const y of [0.45, 0.9, 1.35, 1.8]) k.rod([-0.45, y, -1.95], [0.45, y, -1.95], 0.045, p.b);
-    k.cyl([0, 0.95, 0.75], [0, 2.9, -1.45], color, { sides: 4, tilt: [0, Math.PI / 4, 0] });
-    const length = Math.hypot(1.8, 2.5);
-    const tilt = [Math.atan2(1.8, 2.5), 0, 0];
-    k.box([0.95, 0.09, length], [0, 1.08, 0.32], color, { tilt });
-    for (const x of [-0.5, 0.5]) k.box([0.1, 0.3, length], [x, 1.05, 0.32], lighter(color, 0.25), { tilt });
+    k.shadow(1.6, 5);
+    for (const x of [-0.7, 0.7]) for (const z of [-2.4, -1]) k.rod([x, 0, z], [x, 4.7, z], 0.09, p.b);
+    k.box([1.6, 0.16, 1.6], [0, 3, -1.7], p.c);
+    for (const y of [0.6, 1.2, 1.8, 2.4]) k.rod([-0.7, y, -2.45], [0.7, y, -2.45], 0.06, p.b);
+    k.cyl([0, 1.45, 1.1], [0, 4.7, -1.7], color, { sides: 4, tilt: [0, Math.PI / 4, 0] });
+    const length = Math.hypot(2.85, 3.5);
+    const tilt = [Math.atan2(2.85, 3.5), 0, 0];
+    k.box([1.4, 0.12, length], [0, 1.62, 0.8], color, { tilt });
+    for (const x of [-0.72, 0.72]) k.box([0.14, 0.45, length], [x, 1.6, 0.8], lighter(color, 0.25), { tilt });
   },
-  seesaw({ k, p, color }) {
-    k.cyl([0.12, 0.32, 0.6], [0, 0, 0], p.b);
-    k.box([3, 0.12, 0.36], [0, 0.56, 0], color, { tilt: [0, 0, 0.16] });
-    for (const side of [-1, 1]) k.rod([side * 1.05, 0.62 + side * 0.17, -0.14], [side * 1.05, 1.02 + side * 0.17, -0.14], 0.04, DARK);
+  /** (wall) */
+  drinking_fountain({ k, p }) {
+    k.shadow(1, 1, 0.5);
+    k.cyl([0.3, 0.38, 1.35], [0, 0, 0.5], p.b);
+    k.cyl([0.55, 0.36, 0.35], [0, 1.35, 0.5], METAL);
+    k.cyl([0.44, 0.44, 0.03], [0, 1.69, 0.5], '#8FCBE8', { ink: 0 });
+    k.rod([0.28, 1.68, 0.5], [0.2, 1.95, 0.5], 0.05, DARK);
+    k.rod([0.18, 1.95, 0.5], [-0.12, 1.72, 0.5], 0.025, '#BFE6F5', { ink: 0 });
   },
-  sandbox({ k, p, color }) {
-    k.box([2.5, 0.16, 1.5], [0, 0, 0], '#F6DDA0', { ink: 0 });
-    for (const z of [-0.8, 0.8]) k.box([2.8, 0.3, 0.18], [0, 0, z], color);
-    for (const x of [-1.32, 1.32]) k.box([0.18, 0.3, 1.6], [x, 0, 0], color);
-    k.cyl([0.24, 0.18, 0.36], [-0.5, 0.16, 0.1], p.b);
-    k.cyl([0.12, 0.32, 0.36], [0.35, 0.16, 0], '#EBC97F');
+
+  /* Restroom */
+  /** (wall) Sinks with faucets, soap dispensers and a mirror above each. */
+  sink_row({ k, p, color, w = 5.2, count = 3 }) {
+    const d = TABLE_DEPTH - 0.4;
+    k.shadow(w, d, d / 2);
+    k.box([w, TABLE - 0.5, d - 0.2], [0, 0.35, d / 2], color);
+    k.box([w + 0.05, 0.16, d], [0, TABLE - 0.16, d / 2], p.trim);
+    for (let i = 0; i < count; i += 1) {
+      const x = (i - (count - 1) / 2) * (w / count);
+      k.ball([0.58, 0.05, 0.48], [x, TABLE, 1.05], '#FFFFFF');
+      k.ball([0.47, 0.03, 0.38], [x, TABLE + 0.035, 1.05], '#A9D9EC', { ink: 0 });
+      k.cyl([0.08, 0.1, 0.12], [x, TABLE, 0.36], METAL);
+      k.rod([x, TABLE + 0.1, 0.36], [x, TABLE + 0.5, 0.36], 0.05, METAL);
+      k.rod([x, TABLE + 0.5, 0.36], [x, TABLE + 0.42, 0.78], 0.05, METAL);
+      for (const dx of [-0.25, 0.25]) k.ball([0.08, 0.07, 0.08], [x + dx, TABLE + 0.07, 0.36], METAL);
+      PROPS.mirror({ k, w: w / count - 0.35, h: 2.3, x, bottom: 2.75 });
+    }
+    for (let i = 1; i < count; i += 1) {
+      const x = (i - count / 2) * (w / count);
+      k.cyl([0.12, 0.14, 0.34], [x, TABLE, 0.6], p.c);
+      k.rod([x, TABLE + 0.34, 0.6], [x, TABLE + 0.46, 0.6], 0.025, DARK);
+      k.rod([x, TABLE + 0.46, 0.6], [x, TABLE + 0.45, 0.76], 0.03, DARK);
+    }
   },
-  monkey_bars({ k, color }) {
-    for (const x of [-1.4, 1.4]) for (const z of [-0.45, 0.45]) k.rod([x, 0, z], [x, 2.7, z], 0.065, color);
-    for (const z of [-0.45, 0.45]) k.rod([-1.4, 2.7, z], [1.4, 2.7, z], 0.065, color);
-    for (let x = -1.05; x < 1.1; x += 0.35) k.rod([x, 2.7, -0.45], [x, 2.7, 0.45], 0.04, lighter(color, 0.3));
+  /** (wall) */
+  mirror({ k, w = 5.6, h = 4, x = 0, bottom: y = 0 }) {
+    k.box([w + 0.14, h + 0.14, 0.08], [x, y - 0.07, 0.04], STEEL, { layer: 'wall' });
+    k.fade([[x - w / 2, y, 0.09], [x + w / 2, y, 0.09], [x + w / 2, y + h, 0.09], [x - w / 2, y + h, 0.09]], '#9CC8DC', '#CDE8F2');
+    shine(k, w, h, [x, y, 0.1], 0.5);
   },
-  basketball_hoop({ k }) {
-    k.rod([0, 0, 0], [0, 3.4, 0], 0.08, DARK);
-    k.box([1.7, 1.15, 0.1], [0, 3.1, 0.2], PAPER);
-    k.box([0.6, 0.45, 0.02], [0, 3.3, 0.26], '#E8453C', { ink: 0, r: 0 });
-    k.box([0.46, 0.33, 0.03], [0, 3.36, 0.26], PAPER, { ink: 0, r: 0 });
-    k.cyl([0.3, 0.3, 0.05], [0, 3.2, 0.58], '#FF7B3E');
-    k.cyl([0.28, 0.18, 0.4], [0, 2.8, 0.58], '#E9EDF3', { ink: 0.01, sides: 10 });
+  /** (wall) Two stalls, one of them with its door ajar. */
+  toilet_stalls({ k, color, w = 4.2 }) {
+    const d = 2.6;
+    const h = 4.4;
+    const wide = w / 2;
+    k.shadow(w, d, d / 2);
+    for (const x of [-wide, 0, wide]) k.box([0.1, h - 0.4, d], [x, 0.4, d / 2], lighter(color, 0.15));
+    for (const x of [-wide, 0, wide]) k.box([0.14, h, 0.14], [x, 0, d], STEEL);
+    k.box([w + 0.14, 0.16, 0.14], [0, h, d], STEEL);
+    for (const [i, turn] of [0.95, 0].entries()) {
+      const left = (i - 1) * wide;
+      k.at(left + wide / 2, 0, 0, 0, () => {
+        k.box([0.85, 0.95, 0.42], [0, 1, 0.26], '#FFFFFF', { r: 0.07 });
+        k.cyl([0.3, 0.24, 0.8], [0, 0, 0.9], '#FFFFFF');
+        k.cyl([0.48, 0.38, 0.28], [0, 0.72, 0.95], '#FFFFFF');
+        k.cyl([0.5, 0.5, 0.08], [0, 1, 0.95], lighter(color, 0.5));
+        k.rod([0.22, 1.75, 0.5], [0.36, 1.75, 0.5], 0.04, METAL);
+      });
+      // Hangs on hinges at its left and opens inwards.
+      k.at(left + 0.08, 0, d, turn, () => {
+        k.box([wide - 0.2, h - 0.75, 0.08], [wide / 2 - 0.08, 0.5, 0], color);
+        for (const y of [1, 3.6]) k.cyl([0.05, 0.05, 0.25], [0, y, 0.04], METAL);
+        k.box([0.12, 0.3, 0.08], [wide - 0.42, 2.2, 0.07], turn ? LEAF : RED);
+      });
+    }
+  },
+  /** (wall) */
+  hand_dryer({ k }) {
+    k.box([0.8, 0.8, 0.5], [0, 2.3, 0.26], PAPER, { r: 0.12 });
+    k.box([0.4, 0.1, 0.25], [0, 2.24, 0.3], DARK);
+    k.ball([0.09, 0.09, 0.03], [0, 2.75, 0.52], METAL);
+  },
+
+  /* Supermarket */
+  /** Shelves with bottles, cans and boxes. */
+  grocery_shelf({ k, p, dice, color, w = 3.6 }) {
+    k.shadow(w, 1.2);
+    k.box([w, TALL, 0.12], [0, 0, -0.5], lighter(color, 0.3));
+    for (const x of [-w / 2, w / 2]) k.box([0.1, TALL, 1.15], [x, 0, 0], color);
+    const colors = [...p.accents, PAPER];
+    for (let i = 0; i < 5; i += 1) {
+      const y = 0.16 + i * 1.02;
+      k.box([w, 0.08, 1.1], [0, y, 0], PAPER);
+      k.box([w, 0.14, 0.03], [0, y - 0.03, 0.57], color, { ink: 0, r: 0 });
+      const kind = dice.pick(['bottle', 'box', 'can']);
+      for (let x = -w / 2 + 0.28; x < w / 2 - 0.15; x += 0.42) {
+        const c = dice.pick(colors);
+        if (kind === 'bottle') {
+          k.cyl([0.14, 0.14, 0.42], [x, y + 0.08, 0.25], c, { sides: 10 });
+          k.cyl([0.05, 0.13, 0.14], [x, y + 0.5, 0.25], c, { sides: 10, ink: 0.01 });
+          k.cyl([0.07, 0.07, 0.07], [x, y + 0.64, 0.25], DARK, { sides: 8, ink: 0 });
+        } else if (kind === 'can') {
+          for (const dy of [0.08, 0.42]) k.cyl([0.15, 0.15, 0.32], [x, y + dy, 0.25], c, { sides: 12, ink: 0.01 });
+        } else {
+          k.box([0.34, dice.range(0.55, 0.75), 0.4], [x, y + 0.08, 0.22], c, { r: 0.01 });
+          k.box([0.2, 0.16, 0.01], [x, y + 0.3, 0.425], PAPER, { ink: 0, r: 0 });
+        }
+      }
+    }
+  },
+  /** Bins of fruit and vegetables on a slant. */
+  produce_bins({ k, p, color = p.wood, w = 3 }) {
+    k.shadow(w, 1.8);
+    k.box([w, SEAT, 1.8], [0, 0, 0], color);
+    for (const [i, fruit] of [RED, '#FF9F45', '#7CC84E'].entries()) {
+      const x = ((i - 1) * w) / 3;
+      k.box([w / 3 - 0.06, 0.35, 1.7], [x, SEAT, 0], lighter(color, 0.3));
+      for (const dx of [-0.27, 0, 0.27]) for (const z of [-0.55, -0.18, 0.19, 0.56]) k.ball([0.19, 0.19, 0.19], [x + dx, SEAT + 0.38 - z * 0.12, z], fruit);
+      k.box([0.5, 0.32, 0.03], [x, SEAT + 0.05, 0.88], PAPER);
+    }
+  },
+  /** (wall) */
+  fridge_case({ k, p, dice, w = 4.4 }) {
+    const h = 4.2;
+    k.shadow(w, 1.4, 0.7);
+    k.box([w, h, 1.4], [0, 0, 0.72], STEEL);
+    const doors = Math.round(w / 1.4);
+    const wide = (w - 0.1) / doors;
+    for (let i = 0; i < doors; i += 1) {
+      const x = (i - (doors - 1) / 2) * wide;
+      k.box([wide - 0.14, 3.2, 0.03], [x, 0.4, 1.43], '#CDE9F5', { r: 0, layer: 'glow' });
+      for (let row = 0; row < 4; row += 1) {
+        for (const dx of [-0.3, 0, 0.3]) k.box([0.27, 0.55, 0.04], [x + dx * wide * 0.9, 0.5 + row * 0.79, 1.47], dice.pick([...p.accents, PAPER]), { r: 0.02 });
+        k.box([wide - 0.16, 0.06, 0.03], [x, 0.43 + row * 0.79, 1.465], METAL, { ink: 0, r: 0 });
+      }
+      k.rod([x + wide * 0.42, 1.5, 1.56], [x + wide * 0.42, 2.5, 1.56], 0.04, DARK);
+    }
+    k.box([w, 0.42, 1.46], [0, h - 0.42, 0.74], p.a);
+  },
+  /** Hangs from the ceiling. Its origin is the bottom of the board. */
+  aisle_sign({ k, color, words = 'AISLE 1', y }) {
+    const size = 0.075;
+    const [w, h] = signSize(words, size);
+    for (const x of [-w / 2 + 0.2, w / 2 - 0.2]) k.rod([x, h, 0], [x, ROOM.height - y, 0], 0.02, DARK, { ink: 0, layer: 'wall' });
+    k.box([w, h, 0.1], [0, 0, 0], color, { layer: 'wall' });
+    k.text(words, [0, size * 3, 0.07], size, '#FFFFFF');
+  },
+  /** The register, with its conveyor belt along x. */
+  checkout({ k, p, color, w = 3.6 }) {
+    k.shadow(w, 1.5);
+    k.box([w, TABLE - 0.12, 1.5], [0, 0, 0], color);
+    k.box([w - 0.4, 0.7, 0.05], [0, 0.5, 0.76], lighter(color, 0.25));
+    k.box([w + 0.1, 0.12, 1.6], [0, TABLE - 0.12, 0], METAL);
+    k.box([w * 0.58, 0.05, 1.1], [-w * 0.18, TABLE, 0], DARK);
+    for (let i = 0; i < 6; i += 1) k.box([0.03, 0.01, 1.08], [-w * 0.43 + i * w * 0.1, TABLE + 0.05, 0], STEEL, { ink: 0, r: 0 });
+    for (const [x, c, h] of [[-1.25, p.c, 0.5], [-0.75, p.d, 0.34], [-0.25, p.b, 0.6]]) k.box([0.36, h, 0.34], [x, TABLE + 0.05, 0.1], c);
+    k.at(w * 0.33, TABLE, 0, 0, () => {
+      k.box([0.9, 0.3, 0.8], [0, 0, 0], DARK);
+      k.box([0.75, 0.55, 0.1], [0, 0.36, -0.15], DARK, { tilt: [-0.2, 0, 0] });
+      k.box([0.62, 0.4, 0.02], [0, 0.43, -0.085], SCREEN, { ink: 0, r: 0, layer: 'glow', tilt: [-0.2, 0, 0] });
+      for (let row = 0; row < 3; row += 1) for (const x of [-0.2, 0, 0.2]) k.box([0.13, 0.04, 0.1], [x, 0.3, 0.02 + row * 0.13], row ? PAPER : p.a, { ink: 0, r: 0 });
+    });
+    k.rod([w / 2 - 0.1, TABLE, -0.6], [w / 2 - 0.1, 4, -0.6], 0.05, METAL);
+    k.box([0.75, 0.75, 0.2], [w / 2 - 0.1, 3.9, -0.6], GOLD, { layer: 'glow' });
+    k.text('1', [w / 2 - 0.1, 4.06, -0.48], 0.085, DARK);
+  },
+  shopping_cart({ k, color }) {
+    k.shadow(1.2, 1.7);
+    for (const x of [-0.5, 0.5]) for (const z of [-0.65, 0.65]) k.ball([0.13, 0.13, 0.13], [x, 0.13, z], DARK, { ink: 0 });
+    k.box([1.2, 0.08, 1.65], [0, 0.4, 0], METAL);
+    k.box([1.25, 0.08, 1.75], [0, 1, 0], METAL);
+    for (const y of [1.2, 1.45, 1.7, 1.95]) {
+      for (const x of [-0.62, 0.62]) k.rod([x, y, -0.87], [x, y, 0.87], 0.03, METAL, { ink: 0.01 });
+      for (const z of [-0.87, 0.87]) k.rod([-0.62, y, z], [0.62, y, z], 0.03, METAL, { ink: 0.01 });
+    }
+    for (const x of [-0.62, 0, 0.62]) for (const z of [-0.87, 0.87]) k.rod([x, 1, z], [x, 1.95, z], 0.03, METAL, { ink: 0.01 });
+    for (const x of [-0.55, 0.55]) k.rod([x, 0.4, -0.75], [x, 2.15, -1.1], 0.045, METAL);
+    k.rod([-0.62, 2.15, -1.1], [0.62, 2.15, -1.1], 0.075, color);
+    k.box([0.45, 0.65, 0.4], [-0.25, 1.08, 0.2], '#FFC93C');
+    k.ball([0.25, 0.25, 0.25], [0.3, 1.33, 0.1], LEAF);
+  },
+
+  /* Office */
+  /** Its user sits on the -z side and looks over it. The middle stays free to write. */
+  office_desk({ k, p, color = p.wood, w = 4 }) {
+    k.shadow(w, TABLE_DEPTH);
+    for (const side of [-1, 1]) k.box([0.12, TABLE - 0.1, TABLE_DEPTH - 0.1], [side * (w / 2 - 0.1), 0, 0], METAL);
+    k.box([w - 0.3, 1, 0.06], [0, 0.55, TABLE_DEPTH / 2 - 0.2], lighter(p.a, 0.35));
+    k.box([w, 0.1, TABLE_DEPTH], [0, TABLE - 0.1, 0], color);
+    monitor(k, [w / 2 - 0.8, TABLE, 0.25], p.a, Math.PI + 0.75);
+    k.box([0.85, 0.05, 0.3], [w / 2 - 0.95, TABLE, -0.55], PAPER);
+    // Folders in a stand, and a mug.
+    k.box([1, 0.12, 0.6], [-w / 2 + 0.7, TABLE, 0.55], DARK);
+    [p.a, p.b, p.c, p.d].forEach((c, i) => k.box([0.16, 0.75, 0.5], [-w / 2 + 0.38 + i * 0.21, TABLE + 0.1, 0.55], c, { r: 0.01 }));
+    mug(k, [-w / 2 + 0.45, TABLE, -0.25], p.c);
+  },
+  swivel_chair({ k, color }) {
+    k.shadow(1.3, 1.3);
+    for (let i = 0; i < 5; i += 1) {
+      const angle = (i / 5) * TAU;
+      k.rod([0, 0.2, 0], [Math.cos(angle) * 0.68, 0.13, Math.sin(angle) * 0.68], 0.055, DARK);
+      k.ball([0.1, 0.1, 0.1], [Math.cos(angle) * 0.68, 0.1, Math.sin(angle) * 0.68], DARK, { ink: 0 });
+    }
+    k.rod([0, 0.2, 0], [0, SEAT - 0.15, 0], 0.08, METAL);
+    k.box([1.45, 0.22, 1.6], [0, SEAT - 0.22, 0.12], color, { r: 0.09 });
+    k.box([1.3, 1.5, 0.2], [0, SEAT + 0.25, -0.78], color, { r: 0.09 });
+    for (const x of [-0.78, 0.78]) k.box([0.14, 0.1, 0.9], [x, 1.35, 0], DARK);
+  },
+  /** Stands along x. */
+  glass_partition({ k, w = 2.8, h = 5.2 }) {
+    k.box([w, 0.16, 0.16], [0, 0, 0], STEEL);
+    k.box([w, 0.16, 0.16], [0, h, 0], STEEL);
+    const panels = Math.round(w / 1.4);
+    for (let i = 0; i <= panels; i += 1) k.box([0.12, h, 0.16], [-w / 2 + (i * w) / panels, 0, 0], STEEL);
+    k.pane([w, h - 0.16, 0.03], [0, 0.16, 0], GLASS, 0.32);
+    k.pane([w, 0.5, 0.035], [0, 2.2, 0], '#FFFFFF', 0.45);
+  },
+  /** (wall) */
+  water_cooler({ k }) {
+    k.shadow(1, 1, 0.52);
+    k.box([1, 2.3, 1], [0, 0, 0.52], PAPER);
+    k.box([0.7, 0.55, 0.05], [0, 1.35, 1.02], DARK);
+    for (const [x, c] of [[-0.15, '#5FB4E8'], [0.15, RED]]) k.box([0.12, 0.14, 0.12], [x, 1.68, 1.07], c);
+    k.cyl([0.2, 0.3, 0.15], [0, 2.3, 0.52], GLASS);
+    k.cyl([0.4, 0.42, 1], [0, 2.42, 0.52], '#8FCBE8');
+  },
+  /** (wall) On a cabinet of its own. */
+  printer({ k, p }) {
+    k.shadow(1.5, 1.3, 0.67);
+    k.box([1.5, SEAT, 1.3], [0, 0, 0.67], STEEL);
+    for (const y of [0.1, 0.58]) {
+      k.box([1.3, 0.42, 0.05], [0, y, 1.33], lighter(STEEL, 0.25));
+      k.rod([-0.2, y + 0.28, 1.4], [0.2, y + 0.28, 1.4], 0.03, DARK);
+    }
+    k.box([1.3, 0.65, 1.05], [0, SEAT, 0.62], PAPER, { r: 0.07 });
+    k.box([0.9, 0.12, 0.05], [0, SEAT + 0.2, 1.15], DARK);
+    k.box([0.75, 0.03, 0.45], [0, SEAT + 0.2, 1.3], '#FFFFFF', { ink: 0.01, r: 0 });
+    k.box([0.3, 0.14, 0.02], [0.4, SEAT + 0.44, 1.16], SCREEN, { ink: 0.01, r: 0, layer: 'glow' });
+    k.ball([0.04, 0.04, 0.02], [-0.45, SEAT + 0.5, 1.16], p.d, { ink: 0, layer: 'glow' });
+  },
+  /** (wall) */
+  chart({ k, p, dice, w = 2.4, h = 1.7 }) {
+    k.box([w, h, 0.08], [0, 0, 0.05], PAPER, { layer: 'wall' });
+    for (let i = 0; i < 5; i += 1) k.box([w * 0.11, h * dice.range(0.2, 0.7), 0.02], [(i - 2) * w * 0.17, h * 0.13, 0.1], p.accents[i], { ink: 0, r: 0 });
+  },
+
+  /* City */
+  streetlight({ k, time, h = 7.2, reach = 1.5 }) {
+    k.shadow(0.5, 0.5);
+    k.cyl([0.2, 0.3, 0.55], [0, 0, 0], DARK);
+    k.rod([0, 0.5, 0], [0, h, 0], 0.1, DARK);
+    k.rod([0, h, 0], [0, h + 0.15, reach], 0.08, DARK);
+    k.box([0.55, 0.2, 1.05], [0, h + 0.08, reach], DARK);
+    const on = time !== 'day';
+    k.box([0.42, 0.1, 0.85], [0, h - 0.02, reach], on ? LAMPLIGHT : PAPER, { ink: 0, layer: on ? 'glow' : 'solid' });
+    if (!on) return;
+    k.halo(2.2, [0, h - 0.05, reach + 0.55], LAMPLIGHT, time === 'night' ? 0.6 : 0.3);
+    k.pool(4, [0, reach], LAMPLIGHT, time === 'night' ? 0.45 : 0.15, 0.06);
+  },
+  /** Hangs over the road from a pole. */
+  traffic_light({ k, dice, arm = 2.4 }) {
+    k.shadow(0.5, 0.5);
+    k.cyl([0.2, 0.26, 0.4], [0, 0, 0], DARK);
+    k.rod([0, 0.4, 0], [0, 6.2, 0], 0.11, DARK);
+    k.rod([0, 6, 0], [arm, 6, 0], 0.08, DARK);
+    const lit = dice.pick([0, 1, 2]);
+    for (const [x, y] of [[arm, 4.4], [0, 3.6]]) {
+      k.box([0.62, 1.65, 0.45], [x, y, 0.15], '#3A3346');
+      [LEAF, GOLD, RED].forEach((c, i) => {
+        const on = i === lit;
+        k.dial(0.19, 0.05, [x, y + 0.3 + i * 0.52, 0.4], on ? c : darker(c, 0.6), { ink: 0, layer: on ? 'glow' : 'solid' });
+        if (on) k.halo(0.7, [x, y + 0.3 + i * 0.52, 0.5], c, 0.5);
+      });
+    }
+  },
+  stop_sign({ k }) {
+    k.shadow(0.3, 0.3);
+    k.rod([0, 0, 0], [0, 4.2, 0], 0.07, METAL);
+    const octagon = (radius, thick, z, color, ink) => k.cyl([radius, radius, thick], [0, 4 - thick / 2, z], color, { tilt: [Math.PI / 2, Math.PI / 8, 0], sides: 8, ink });
+    octagon(0.95, 0.08, 0.1, PAPER, INK.prop);
+    octagon(0.85, 0.1, 0.105, RED, 0);
+    k.text('STOP', [0, 3.79, 0.17], 0.085, '#FFFFFF');
+  },
+  fire_hydrant({ k, color = RED }) {
+    k.shadow(0.8, 0.8);
+    k.cyl([0.4, 0.4, 0.15], [0, 0, 0], color);
+    k.cyl([0.3, 0.3, 1.05], [0, 0.15, 0], color);
+    k.cyl([0.36, 0.36, 0.1], [0, 1.15, 0], color);
+    k.ball([0.32, 0.26, 0.32], [0, 1.25, 0], color);
+    k.rod([-0.48, 0.8, 0], [0.48, 0.8, 0], 0.14, GOLD);
+  },
+  /** (wall) A bench under a roof, with its sign. */
+  bus_stop({ k, p, color }) {
+    for (const x of [-1.9, 1.9]) k.rod([x, 0, 0.1], [x, 4.8, 0.1], 0.09, DARK);
+    k.box([4.4, 0.16, 2], [0, 4.8, 0.85], color);
+    k.pane([3.7, 3.4, 0.03], [0, 1, 0.08], GLASS, 0.32);
+    shine(k, 3.7, 3.4, [0, 1, 0.1], 0.4);
+    PROPS.bench({ k, p, w: 2.8 });
+    k.rod([2.5, 0, 0.3], [2.5, 5, 0.3], 0.07, METAL);
+    const size = 0.07;
+    const [w, h] = signSize('BUS', size);
+    k.box([w, h, 0.08], [2.5, 4.3, 0.36], '#3E7BD6');
+    k.text('BUS', [2.5, 4.3 + size * 3, 0.42], size, '#FFFFFF');
+  },
+  tree({ k, dice, size = 1, color }) {
+    const s = size * dice.range(0.92, 1.12);
+    const leaf = color ?? dice.pick(['#6CC07A', '#7DCB6F', '#5DB58A']);
+    k.shadow(1, 1);
+    k.cyl([0.3 * s, 0.42 * s, 3.2 * s], [0, 0, 0], '#A9745B');
+    for (const [x, y, z, r] of [[0, 5.2, 0, 1.8], [-1.3, 4.2, 0.15, 1.25], [1.3, 4.4, 0.15, 1.3]]) k.ball([r * s, r * s * 0.9, r * s], [x * s, y * s, z * s], leaf);
+  },
+  bush({ k, dice, color = '#6CC07A' }) {
+    k.shadow(1.8, 1);
+    for (const [x, r] of [[-0.7, 0.62], [0.7, 0.6], [0, 0.82]]) k.ball([r, r * 0.9, r], [x, r * 0.62, x ? 0 : 0.1], color);
+    if (dice.chance(0.5)) for (const [x, y, z] of [[-0.6, 0.75, 0.52], [0.05, 0.9, 0.82], [0.65, 0.65, 0.5]]) k.ball([0.12, 0.12, 0.12], [x, y, z], '#FF8FB1');
+  },
+  /** Runs along x from the origin. */
+  picket_fence({ k, w = 8, color = '#F7F3EA' }) {
+    for (const y of [0.4, 1.05]) k.box([w, 0.15, 0.07], [w / 2, y, -0.07], color);
+    const count = Math.round(w / 0.55);
+    for (let i = 0; i <= count; i += 1) {
+      const x = (i * w) / count;
+      k.box([0.32, 1.35, 0.09], [x, 0, 0], color, { r: 0.01 });
+      k.cyl([0, 0.21, 0.24], [x, 1.35, 0], color, { sides: 4, tilt: [0, Math.PI / 4, 0] });
+    }
+  },
+  mailbox({ k, color }) {
+    k.shadow(0.5, 0.5);
+    k.box([0.2, 1.75, 0.2], [0, 0, 0], '#C98B54');
+    k.box([0.66, 0.42, 1.1], [0, 1.75, 0], color);
+    k.cyl([0.33, 0.33, 1.1], [0, 1.62, 0], color, { tilt: [Math.PI / 2, 0, 0] });
+    k.box([0.07, 0.48, 0.07], [0.38, 2, 0.15], RED);
+    k.box([0.07, 0.2, 0.32], [0.38, 2.4, 0.03], RED);
+  },
+
+  /* Restaurant */
+  /** (wall) With an espresso machine and a case of pastries. */
+  cafe_counter({ k, p, color, w = 5.6 }) {
+    const d = TABLE_DEPTH;
+    k.shadow(w, d, d / 2);
+    k.box([w, TABLE - 0.14, d - 0.15], [0, 0, d / 2], color);
+    const panels = Math.round(w / 0.75);
+    for (let i = 0; i < panels; i += 1) k.box([w / panels - 0.16, 1.25, 0.05], [(i - (panels - 1) / 2) * (w / panels), 0.18, d - 0.06], lighter(color, 0.2));
+    k.box([w + 0.15, 0.14, d + 0.1], [0, TABLE - 0.14, d / 2], p.wood);
+    k.at(w * 0.27, TABLE, 1, 0, () => {
+      k.box([1.7, 0.16, 1], [0, 0, 0], STEEL);
+      k.box([1.7, 1, 0.5], [0, 0.14, -0.25], METAL, { r: 0.08 });
+      k.box([1.7, 0.4, 1], [0, 0.85, 0], METAL, { r: 0.1 });
+      k.box([1.5, 0.16, 0.04], [0, 0.98, 0.5], p.a);
+      for (const x of [-0.42, 0.42]) {
+        k.cyl([0.14, 0.12, 0.16], [x, 0.7, 0.25], DARK);
+        k.rod([x, 0.76, 0.3], [x, 0.74, 0.72], 0.045, DARK);
+        mug(k, [x, 0.17, 0.25], PAPER);
+      }
+      k.rod([0.72, 0.85, 0.4], [0.8, 0.35, 0.45], 0.03, STEEL);
+      for (const x of [-0.5, -0.15, 0.2]) k.cyl([0.13, 0.11, 0.2], [x, 1.25, 0], PAPER, { sides: 12 });
+    });
+    k.at(-w * 0.2, TABLE, 1.05, 0, () => {
+      k.box([2.2, 0.12, 1.3], [0, 0, 0], p.wood);
+      for (const y of [0.12, 0.62]) {
+        k.box([2.1, 0.04, 1.1], [0, y, 0], PAPER);
+        for (let i = 0; i < 5; i += 1) {
+          const x = (i - 2) * 0.4;
+          if (i % 2) {
+            k.cyl([0.13, 0.1, 0.16], [x, y + 0.04, 0.25], '#C98B54', { sides: 10 });
+            k.ball([0.16, 0.12, 0.16], [x, y + 0.22, 0.25], p.c);
+          } else k.ball([0.18, 0.11, 0.15], [x, y + 0.14, 0.25], '#E0A05A');
+        }
+      }
+      k.pane([2.15, 1.05, 1.2], [0, 0.12, 0], GLASS, 0.2);
+      shine(k, 2.15, 1.05, [0, 0.12, 0.62], 0.5);
+      for (const x of [-1.07, 1.07]) k.rod([x, 0.1, 0.6], [x, 1.2, 0.6], 0.035, METAL);
+      k.box([2.25, 0.1, 1.3], [0, 1.17, 0], p.wood);
+    });
+  },
+  /** (wall) A padded bench along the wall, with a table in front. */
+  booth({ k, p, color, w = 3.4 }) {
+    k.shadow(w, SEAT_DEPTH, SEAT_DEPTH / 2);
+    k.box([w, 0.82, SEAT_DEPTH - 0.1], [0, 0, SEAT_DEPTH / 2], darker(color, 0.15));
+    k.box([w, 0.3, SEAT_DEPTH - 0.4], [0, SEAT - 0.3, 1.1], color, { r: 0.1 });
+    for (let i = 0; i < 4; i += 1) k.box([w / 4, 1.75, 0.45], [(i - 1.5) * (w / 4), SEAT - 0.1, 0.24], color, { r: 0.13 });
+    k.at(0, 0, SEAT_DEPTH + 0.2 + TABLE_DEPTH / 2, 0, () => {
+      k.shadow(1.1, 1.1);
+      k.cyl([0.5, 0.6, 0.1], [0, 0, 0], DARK);
+      k.cyl([0.1, 0.1, TABLE - 0.18], [0, 0.08, 0], METAL);
+      k.box([w - 0.5, 0.1, TABLE_DEPTH], [0, TABLE - 0.1, 0], p.wood);
+      k.cyl([0.1, 0.1, 0.45], [0.95, TABLE, 0.3], RED, { sides: 10 });
+      k.cyl([0.1, 0.1, 0.45], [1.22, TABLE, 0.3], GOLD, { sides: 10 });
+      k.cyl([0.35, 0.28, 0.06], [-0.9, TABLE, 0.2], PAPER);
+      k.ball([0.24, 0.14, 0.24], [-0.9, TABLE + 0.14, 0.2], '#E0A05A');
+    });
+  },
+
+  /* Hospital */
+  /** (wall) Along the wall like the other bed, with its head at -x, raised rails and wheels. */
+  hospital_bed({ k, p, color }) {
+    const [l, w] = [5.6, 3];
+    k.shadow(l, w, w / 2);
+    for (const x of [-l / 2 + 0.5, l / 2 - 0.5]) for (const z of [0.3, w - 0.3]) {
+      k.rod([x, 0.15, z], [x, 0.5, z], 0.07, METAL);
+      k.ball([0.15, 0.15, 0.15], [x, 0.15, z], DARK);
+    }
+    k.box([l - 0.2, 0.2, w - 0.1], [0, 0.45, w / 2], METAL);
+    k.box([l - 0.3, 0.46, w - 0.14], [0, SEAT - 0.46, w / 2], '#DCEAF5', { r: 0.13 });
+    k.box([0.16, 2.1, w], [-l / 2 + 0.08, 0.4, w / 2], PAPER, { r: 0.07 });
+    k.box([0.16, 1.15, w], [l / 2 - 0.08, 0.4, w / 2], PAPER, { r: 0.07 });
+    k.box([0.95, 0.24, 1.6], [-l / 2 + 0.8, SEAT, w / 2], '#FFFFFF', { r: 0.11 });
+    k.box([1.2, 0.26, w], [l / 2 - 0.8, SEAT - 0.03, w / 2], color, { r: 0.1 });
+    // Rails: low in front, so that whoever lies there stays in view.
+    for (const [z, y] of [[0.08, 1.75], [w - 0.02, 1.3]]) {
+      k.rod([-1.5, y, z], [1, y, z], 0.05, p.b);
+      for (const x of [-1.5, -0.25, 1]) k.rod([x, 0.6, z], [x, y, z], 0.04, METAL);
+    }
+  },
+  iv_stand({ k }) {
+    k.shadow(0.9, 0.9);
+    for (let i = 0; i < 5; i += 1) k.rod([0, 0.22, 0], [Math.cos((i / 5) * TAU) * 0.45, 0.07, Math.sin((i / 5) * TAU) * 0.45], 0.04, METAL);
+    k.rod([0, 0.1, 0], [0, 4.5, 0], 0.045, METAL);
+    k.rod([-0.38, 4.5, 0], [0.38, 4.5, 0], 0.04, METAL);
+    k.box([0.5, 0.8, 0.18], [0.3, 3.6, 0], '#A8DCF0', { r: 0.07 });
+    k.rod([0.3, 3.6, 0], [0.1, 2.2, 0.08], 0.02, '#6FB4D6', { ink: 0 });
+  },
+  heart_monitor({ k }) {
+    k.shadow(0.9, 0.9);
+    k.cyl([0.42, 0.48, 0.12], [0, 0, 0], DARK);
+    k.rod([0, 0.1, 0], [0, 2.5, 0], 0.07, METAL);
+    k.box([1.45, 1.15, 0.38], [0, 2.5, 0], PAPER, { r: 0.07 });
+    k.box([1.22, 0.78, 0.02], [0, 2.74, 0.2], '#2F4858', { ink: 0, r: 0 });
+    const beat = [[-0.55, 0], [-0.25, 0], [-0.14, 0.25], [0, -0.2], [0.12, 0.1], [0.22, 0], [0.55, 0]];
+    for (let i = 1; i < beat.length; i += 1) k.rod([beat[i - 1][0], 3.1 + beat[i - 1][1], 0.225], [beat[i][0], 3.1 + beat[i][1], 0.225], 0.022, '#6BF08F', { ink: 0, layer: 'glow' });
+    for (const [x, c] of [[-0.4, RED], [-0.2, GOLD], [0, LEAF]]) k.ball([0.05, 0.05, 0.03], [x, 2.62, 0.2], c, { ink: 0 });
+  },
+  medicine_cart({ k, p, color }) {
+    k.shadow(1.6, 1.1);
+    for (const x of [-0.65, 0.65]) for (const z of [-0.4, 0.4]) k.ball([0.12, 0.12, 0.12], [x, 0.12, z], DARK, { ink: 0 });
+    k.box([1.6, 1.4, 1.1], [0, 0.22, 0], PAPER);
+    for (let i = 0; i < 3; i += 1) {
+      k.box([1.42, 0.38, 0.05], [0, 0.3 + i * 0.44, 0.56], lighter(color, 0.3));
+      k.rod([-0.25, 0.53 + i * 0.44, 0.63], [0.25, 0.53 + i * 0.44, 0.63], 0.03, METAL);
+    }
+    k.box([1.7, 0.12, 1.2], [0, TABLE - 0.12, 0], METAL);
+    for (const [x, c] of [[-0.55, RED], [-0.22, '#5FB4E8'], [0.1, '#FFC93C']]) {
+      k.cyl([0.13, 0.13, 0.34], [x, TABLE, 0.1], c, { sides: 12 });
+      k.cyl([0.14, 0.14, 0.1], [x, TABLE + 0.34, 0.1], PAPER, { sides: 12 });
+    }
+    k.box([0.5, 0.25, 0.4], [0.5, TABLE, 0], p.b);
+  },
+  /** Hangs from a rail along x. */
+  privacy_curtain({ k, color, w = 2.8 }) {
+    for (const x of [-w / 2, w / 2]) k.rod([x, 0, 0], [x, 5.4, 0], 0.05, METAL);
+    k.rod([-w / 2, 5.4, 0], [w / 2, 5.4, 0], 0.05, METAL);
+    for (let x = -w / 2 + 0.2, i = 0; x < w / 2; x += 0.27, i += 1) k.cyl([0.15, 0.17, 4.6], [x, 0.7, (i % 2) * 0.07], i % 2 ? lighter(color, 0.45) : lighter(color, 0.3), { sides: 10 });
+  },
+  /** (wall) */
+  red_cross({ k }) {
+    k.box([1.4, 1.4, 0.1], [0, 0, 0.06], '#F7F4EE', { layer: 'wall' });
+    k.box([0.3, 0.95, 0.03], [0, 0.22, 0.12], RED, { ink: 0, r: 0 });
+    k.box([0.95, 0.3, 0.03], [0, 0.55, 0.12], RED, { ink: 0, r: 0 });
+  },
+
+  /* Gym */
+  /** Runs along z. Its bar is over the -z end. */
+  bench_press({ k, p, color }) {
+    k.shadow(1.8, 3.4);
+    for (const z of [-1.3, 1.2]) {
+      k.box([1, 0.1, 0.16], [0, 0, z], DARK);
+      k.box([0.16, SEAT - 0.25, 0.16], [0, 0.05, z], DARK);
+    }
+    k.box([1.05, 0.26, 3.2], [0, SEAT - 0.26, 0], color, { r: 0.1 });
+    for (const x of [-0.85, 0.85]) {
+      k.box([0.14, 2.6, 0.14], [x, 0, -1.5], STEEL);
+      k.box([0.16, 0.14, 0.34], [x, 2.55, -1.4], STEEL);
+    }
+    k.at(0, 2.78, -1.4, 0, () => PROPS.barbell({ k, p }));
+  },
+  barbell({ k, p, w = 3.4 }) {
+    k.rod([-w / 2, 0, 0], [w / 2, 0, 0], 0.05, METAL);
+    const tilt = [0, 0, Math.PI / 2];
+    for (const side of [-1, 1]) {
+      k.cyl([0.55, 0.55, 0.14], [side * (w / 2 - 0.35), -0.07, 0], p.b, { tilt, sides: 24 });
+      k.cyl([0.4, 0.4, 0.14], [side * (w / 2 - 0.18), -0.07, 0], p.a, { tilt, sides: 24 });
+    }
+  },
+  /** (wall) */
+  barbell_rack({ k, p }) {
+    k.shadow(3, 1.4, 0.7);
+    for (const x of [-1.1, 1.1]) {
+      k.box([0.16, 4.2, 0.16], [x, 0, 0.3], DARK);
+      k.box([0.16, 0.12, 1.4], [x, 0, 0.7], DARK);
+      for (const y of [1, 2.2, 3.4]) k.box([0.14, 0.14, 0.4], [x, y, 0.5], DARK);
+    }
+    for (const y of [1.2, 2.4, 3.6]) k.at(0, y, 0.55, 0, () => PROPS.barbell({ k, p, w: 3 }));
+  },
+  /** (wall) */
+  dumbbell_rack({ k, p, w = 3.8 }) {
+    k.shadow(w, 1.3, 0.66);
+    for (const x of [-w / 2 + 0.1, w / 2 - 0.1]) k.box([0.16, 1.9, 1.2], [x, 0, 0.66], DARK);
+    for (const [row, [y, z]] of [[0.5, 0.9], [1.25, 0.65], [1.9, 0.4]].entries()) {
+      k.box([w, 0.1, 0.55], [0, y, z], STEEL);
+      for (let x = -w / 2 + 0.5; x < w / 2 - 0.3; x += 0.62) {
+        k.rod([x, y + 0.25, z - 0.2], [x, y + 0.25, z + 0.2], 0.05, METAL);
+        for (const dz of [-0.2, 0.2]) k.dial(0.17, 0.16, [x, y + 0.25, z + dz], p.accents[row]);
+      }
+    }
+  },
+  gym_mat({ k, color, w = 2.2, d = 3.6 }) {
+    k.box([w, 0.07, d], [0, 0, 0], color, { r: 0.02 });
+    k.box([w - 0.4, 0.01, 0.1], [0, 0.07, d / 2 - 0.3], lighter(color, 0.4), { ink: 0, r: 0 });
+    k.box([w - 0.4, 0.01, 0.1], [0, 0.07, -d / 2 + 0.3], lighter(color, 0.4), { ink: 0, r: 0 });
+  },
+
+  /* Cinema */
+  /** (wall) */
+  cinema_screen({ k, time, dice, w = 9.6, h = 4 }) {
+    k.box([w + 0.5, h + 0.5, 0.14], [0, -0.25, 0.08], '#3A2E5C', { ink: INK.wall, layer: 'wall' });
+    const sky = SKIES[time];
+    k.fade([[-w / 2, 0, 0.17], [w / 2, 0, 0.17], [w / 2, h, 0.17], [-w / 2, h, 0.17]], lighter(sky.low, 0.15), sky.top, 'glow');
+    // The film: a sun over some hills, with a rocket.
+    const glow = { ink: 0, layer: 'glow' };
+    k.ball([0.6, 0.6, 0.005], [w * dice.pick([-0.3, 0.3]), h * 0.68, 0.18], GOLD, glow);
+    k.cyl([2.3, 2.3, 0.01], [w * 0.2, 0, 0.18], sky.hill, { ...glow, tilt: [Math.PI / 2, 0, 0], sides: 3 });
+    k.box([w, h * 0.17, 0.01], [0, 0, 0.2], sky.tree, { ...glow, r: 0 });
+    k.at(-w * 0.1, h * 0.34, 0.2, 0, () => {
+      k.ball([0.28, 0.75, 0.01], [0, 0.6, 0], '#FFFFFF', { ink: 0.02, layer: 'glow' });
+      k.ball([0.13, 0.13, 0.01], [0, 0.75, 0.01], SCREEN, glow);
+      for (const x of [-0.25, 0.25]) k.box([0.2, 0.35, 0.01], [x, 0, 0], RED, { ...glow, r: 0 });
+      k.ball([0.13, 0.3, 0.01], [0, -0.25, 0], '#FF9F45', glow);
+    });
+    k.halo(w * 0.75, [0, h / 2, 0.6], '#CFE6FF', 0.16);
+    for (const side of [-1, 1]) for (let i = 0; i < 4; i += 1) k.cyl([0.17, 0.2, h + 1.9], [side * (w / 2 + 0.38 + i * 0.27), -1.2, 0.3 + (i % 2) * 0.08], i % 2 ? '#B8323A' : RED, { sides: 10, layer: 'wall' });
+  },
+  /** A row of red seats on a step `rise` high. */
+  theater_row({ k, count = 3, rise = 0, color = '#D9363E' }) {
+    const wide = 1.55;
+    const w = count * wide + 0.2;
+    k.shadow(w, 2.3);
+    if (rise) k.box([w + 0.1, rise, 2.4], [0, 0, 0], '#5B4A7C');
+    k.at(0, rise, 0, 0, () => {
+      for (let i = 0; i < count; i += 1) {
+        const x = (i - (count - 1) / 2) * wide;
+        k.box([1.2, 0.6, 1.3], [x, 0.2, 0.05], darker(color, 0.25));
+        k.box([1.25, 0.3, 1.5], [x, SEAT - 0.3, 0.17], color, { r: 0.12 });
+        k.box([1.3, 1.8, 0.35], [x, SEAT - 0.25, -0.75], color, { r: 0.15 });
+      }
+      for (let i = 0; i <= count; i += 1) {
+        const x = (i - count / 2) * wide;
+        k.box([0.2, 1.35, 1.5], [x, 0, 0], DARK, { r: 0.07 });
+      }
+    });
+  },
+  /** Small lights along the floor, `w` long on x. */
+  aisle_lights({ k, w = 6 }) {
+    k.box([w, 0.05, 0.1], [0, 0, 0], DARK, { r: 0.01 });
+    for (let x = -w / 2 + 0.25; x < w / 2; x += 0.6) {
+      k.ball([0.08, 0.06, 0.08], [x, 0.07, 0], GOLD, { ink: 0, layer: 'glow' });
+      k.pool(0.5, [x, 0], LAMPLIGHT, 0.5);
+    }
+  },
+
+  /* Railway */
+  /** With an arm `w` long towards +x, lifted by `angle`. */
+  crossing_gate({ k, w = 4.6, angle = 0 }) {
+    k.shadow(0.8, 0.8);
+    k.box([0.7, 1.5, 0.7], [0, 0, 0], STEEL);
+    k.box([0.5, 0.6, 0.5], [0, 1.4, 0.1], DARK);
+    k.within(new THREE.Matrix4().makeRotationZ(angle).setPosition(0, 1.75, 0.42), () => {
+      const parts = 8;
+      for (let i = 0; i < parts; i += 1) k.box([w / parts, 0.26, 0.1], [((i + 0.5) * w) / parts, -0.13, 0], i % 2 ? PAPER : RED, { r: 0 });
+      k.box([0.9, 0.45, 0.2], [-0.5, -0.22, 0], DARK);
+      for (const at of [0.35, 0.68, 0.98]) k.ball([0.09, 0.09, 0.09], [at * w, 0.2, 0], RED, { layer: 'glow' });
+    });
+  },
+  /** The X, with two red lights that take turns to blink. */
+  crossing_signal({ k, blink }) {
+    k.shadow(0.5, 0.5);
+    k.cyl([0.24, 0.3, 0.4], [0, 0, 0], STEEL);
+    k.rod([0, 0.4, 0], [0, 5.9, 0], 0.1, METAL);
+    for (const turn of [Math.PI / 4, -Math.PI / 4]) k.box([2.5, 0.46, 0.07], [0, 4.97, turn > 0 ? 0.14 : 0.2], '#FFFFFF', { r: 0.01, tilt: [0, 0, turn] });
+    k.box([1.7, 0.16, 0.14], [0, 3.55, 0.1], DARK);
+    [-0.65, 0.65].forEach((x, i) => {
+      k.dial(0.42, 0.1, [x, 3.63, 0.2], DARK);
+      k.dial(0.25, 0.1, [x, 3.63, 0.24], '#8C3A48', { ink: 0 });
+      blink[i].within(k.matrix, () => {
+        blink[i].dial(0.27, 0.1, [x, 3.63, 0.26], '#FF3B3B', { ink: 0, layer: 'glow' });
+        blink[i].halo(1, [x, 3.63, 0.4], '#FF4A4A', 0.6);
+      });
+    });
+  },
+  utility_pole({ k }) {
+    k.shadow(0.5, 0.5);
+    k.cyl([0.16, 0.22, 10], [0, 0, 0], '#9C7250');
+    for (const y of [9.3, 8.5]) {
+      k.box([3, 0.18, 0.18], [0, y, 0], '#8A6247');
+      for (const x of [-1.3, -0.6, 0.6, 1.3]) k.cyl([0.07, 0.09, 0.22], [x, y + 0.18, 0], '#8FCBE8');
+    }
   },
 };
 
 export const PROP_TYPES = Object.keys(PROPS);
 
-/* ------------------------------- Walls and doors -------------------------- */
+/** Props that come in a color of their own, like wood. Accents go to all the others. */
+const OWN_COLOR = new Set([
+  'trash_can', 'bookshelf', 'bench', 'chair', 'side_table', 'coffee_table', 'tv_stand', 'coffee_maker', 'fridge',
+  'dining_table', 'nightstand', 'study_desk', 'wardrobe', 'garage_door', 'workbench', 'tool_chest', 'shop_lamp',
+  'teacher_desk', 'student_desk', 'produce_bins', 'office_desk', 'fire_hydrant', 'tree', 'bush', 'picket_fence', 'theater_row',
+]);
 
-const WALL_HEIGHT = 5.8;
-const DOOR_SCALE = RIG.scale * 1.1; // Fits an adult.
-const DOOR_TOP = 2.95 * DOOR_SCALE;
-const DOOR_BEFORE = 0.05 * DOOR_SCALE; // How far the opening goes past the hinge...
-const DOOR_AFTER = 1.13 * DOOR_SCALE; // ...and the other way.
+/* ------------------------------ Rooms and doors --------------------------- */
 
-/** Turns a wall's own axes, x along it and z into the room, into a position. */
-function wallFrame(x, z, turn) {
-  return (along, out) => [
-    x + along * Math.cos(turn) + out * Math.sin(turn),
-    z - along * Math.sin(turn) + out * Math.cos(turn),
-  ];
+/** A crescent moon facing +z. */
+function crescent(k, radius, [x, y, z]) {
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, radius, 0.5, TAU - 0.5, false);
+  shape.absarc(radius * 0.55, 0, radius * 0.58, TAU - 1, 1, true);
+  const matrix = new THREE.Matrix4().makeRotationZ(0.5).setPosition(x, y, z);
+  k.push('glow', new THREE.ShapeGeometry(shape, 24), matrix, '#FFF3C4');
 }
 
-/**
- * A wall along x from the origin, facing +z, with an opening where a door hangs at `hinge`.
- * `lift` keeps the shadows of neighboring walls from flickering where they overlap.
- */
-function buildWall(k, length, {
-  color, floor, panel, height = WALL_HEIGHT, thick = 0.2, hinge = null, trim = '#FBF6EC', shade = 0.16, lift = 0,
-}) {
-  const block = (from, to, bottom, top) => {
-    k.box([to - from, top - bottom, thick], [(from + to) / 2, bottom, -thick / 2], color, { r: 0, ink: 0, layer: 'still' });
-  };
-  const pieces = hinge === null ? [[0, length]] : [[0, hinge - DOOR_BEFORE], [hinge + DOOR_AFTER, length]];
-  for (const [from, to] of pieces) {
-    block(from, to, 0, height);
-    const middle = (from + to) / 2;
-    if (panel) {
-      k.box([to - from, 1.35, 0.03], [middle, 0, 0.015], panel, { r: 0, ink: 0, layer: 'still' });
-      k.box([to - from, 0.09, 0.07], [middle, 1.35, 0.03], trim, { ink: 0.012 });
+/** What shows outside the windows of a room: trees, rooftops and clouds, or the moon and stars. */
+function buildOutside({ k, diceFor, time, sky }, windows) {
+  const dice = diceFor('outside');
+  const stars = diceFor('outside at night');
+  const glow = { ink: 0, r: 0, layer: 'glow' };
+  const far = ROOM.back - 7;
+  k.fade([[-24, -1, far], [24, -1, far], [24, 11, far], [-24, 11, far]], sky.low, sky.top, 'glow');
+  for (let i = 0; i < 12; i += 1) {
+    const x = (i - 5.5) * 3 + dice.range(-0.5, 0.5);
+    const h = dice.range(3, 4.1);
+    if (i % 2) {
+      k.box([2.3, h, 1], [x, 0, far + 1.5], sky.wall, glow);
+      k.cyl([0, 1.8, 1.1], [x, h, far + 1.5], sky.roof, { ...glow, sides: 4, tilt: [0, Math.PI / 4, 0] });
+      k.box([0.5, 0.6, 0.1], [x, h - 1, far + 2.05], time === 'day' ? '#8FC6DE' : GOLD, glow);
+    } else {
+      k.box([0.35, 3, 0.35], [x, 0, far + 2], darker(sky.tree, 0.3), glow);
+      k.ball([1.15, 1.35, 0.6], [x, h + 0.2, far + 2], sky.tree, glow);
+      k.ball([0.8, 0.9, 0.5], [x + 0.6, h - 0.5, far + 2.1], darker(sky.tree, 0.1), glow);
     }
-    k.box([to - from, 0.24, 0.07], [middle, 0, 0.03], trim, { ink: 0.014 });
-    if (!shade) continue;
-    // Soft shadows where walls meet the floor.
-    const low = panel ?? color;
-    k.fade([[from, 0.24, 0.032], [to, 0.24, 0.032], [to, 0.85, 0.032], [from, 0.85, 0.032]], darker(low, shade), low);
-    const y = 0.003 + lift * 0.001;
-    k.fade([[to, y, 0.06], [from, y, 0.06], [from, y, 1.1], [to, y, 1.1]], darker(floor, shade), floor);
   }
-  if (hinge !== null) block(hinge - DOOR_BEFORE, hinge + DOOR_AFTER, DOOR_TOP, height);
-  k.box([length, 0.16, thick + 0.12], [length / 2, height, -thick / 2], trim, { layer: 'still' });
+  windows.forEach(({ x, y, h }, i) => {
+    // Seen from the camera, this far out is behind the window.
+    const at = x * 1.38 + (i % 2 ? -0.5 : 0.5);
+    const top = 2.1 + (y + h - 2.1) * 1.38;
+    if (time === 'night') {
+      if (!i) crescent(k, 0.5, [at, top - 0.9, far + 0.4]);
+      for (let j = 0; j < 9; j += 1) {
+        const r = stars.range(0.03, 0.06);
+        k.ball([r, r, 0.02], [at + stars.range(-2.4, 2.4), top - stars.range(0.1, 2), far + 0.3], '#FFFFFF', glow);
+      }
+    } else for (const [dx, dy, r] of [[0, 0, 0.5], [-0.55, -0.1, 0.34], [0.55, -0.08, 0.38]]) k.ball([r * 1.2, r * 0.8, 0.05], [at + dx, top - 0.9 + dy, far + 0.4], sky.cloud, glow);
+  });
+}
+
+/** What shows behind an open door: a short hallway with a picture and a lamp. */
+function buildHallway(k, p, x, y = 0) {
+  const w = DOOR.width + 1.3;
+  const [front, back] = [ROOM.back - ROOM.thick, ROOM.back - 3.8];
+  const h = 5.5;
+  const color = mix(p.wall, '#6A5A8C', 0.25);
+  const wall = { ink: 0, r: 0, layer: 'wall' };
+  const middle = (front + back) / 2;
+  k.at(x, y, 0, 0, () => {
+    k.flat([w, front - back + ROOM.thick], [0, middle + ROOM.thick / 2], darker(p.floor, 0.12), 2);
+    k.box([w, h, 0.1], [0, 0, back], color, wall);
+    for (const side of [-1, 1]) k.box([0.1, h, front - back], [side * w / 2, 0, middle], darker(color, 0.12), wall);
+    k.box([w, 0.1, front - back], [0, h, middle], darker(color, 0.2), wall);
+    k.box([w, 0.28, 0.06], [0, 0, back + 0.08], p.trim, { layer: 'wall', r: 0 });
+    k.at(0.35, 2.5, back + 0.05, 0, () => {
+      k.box([1.1, 1.3, 0.08], [0, 0, 0.04], DARK, { layer: 'wall' });
+      k.box([0.9, 1.1, 0.02], [0, 0.1, 0.09], p.c, wall);
+    });
+    k.ball([0.3, 0.14, 0.3], [0, h - 0.1, middle], LAMPLIGHT, { ink: 0, layer: 'glow' });
+  });
 }
 
 /**
- * A door that open_door can open. `hinge` is where it hangs and `turn` the way someone who
- * opens it faces. All of it has the same proportions as the action's own door.
+ * A door that fills its opening in the back wall. Its hinges are on the inner edge of the
+ * left jamb, and it swings away from whoever stands in front of it. Everything turns
+ * around the hinge, with +z pointing away from the camera and the leaf along -x.
  */
-function buildDoor(k, materials, p, { hinge: [x, y, z], turn, style = 'panel', color = p.a, orbit = 0 }) {
-  const s = DOOR_SCALE;
-  k.at(x, y, z, turn, () => {
-    for (const at of [0.07, -1.15]) k.box([0.1 * s, 2.98 * s, 0.3], [at * s, 0, 0], p.trim, { ink: 0.016 });
-    k.box([1.32 * s, 0.1 * s, 0.3], [-0.54 * s, 2.95 * s, 0], p.trim, { ink: 0.016 });
-  });
+function buildDoor(c, materials, { x = ROOM.door, y = 0, style = 'panel', color = c.p.a } = {}) {
+  const { k, p } = c;
+  const { width: w, height: h } = DOOR;
+  const thick = 0.12;
+  const left = x - w / 2;
+  const trim = { ink: INK.wall, layer: 'wall', r: 0.03 };
+  for (const side of [-1, 1]) k.box([0.2, h + 0.2, 0.12], [x + side * (w / 2 + 0.1), y, ROOM.back + 0.05], p.trim, trim);
+  k.box([w, 0.2, 0.12], [x, y + h, ROOM.back + 0.05], p.trim, trim);
+  buildHallway(k, p, x, y);
 
   const leaf = new Kit();
-  leaf.box([1.06 * s, 2.88 * s, 0.07 * s], [-0.54 * s, 0.03 * s, 0], color);
-  for (const side of [-1, 1]) {
-    const face = side * 0.04 * s;
-    const inset = (w, h, at, paint, layer = 'solid') => leaf.box([w * s, h * s, 0.02], [-0.53 * s, at * s, face], paint, { ink: 0.012, r: 0, layer });
-    if (style === 'glass') inset(0.76, 2.2, 0.45, '#BFE6F5');
-    else if (style === 'school') inset(0.3, 0.95, 1.6, '#BFE6F5');
-    else for (const at of [0.25, 1.65]) inset(0.72, 1.02, at, lighter(color, 0.25));
+  const flat = { layer: 'wall', r: 0 };
+  leaf.box([w - 0.04, h - 0.05, thick], [-w / 2, 0.03, -thick / 2], color, { layer: 'wall', ink: INK.wall * 0.6, r: 0.02 });
+  const inset = (width, height, at, bottom, paint) => leaf.box([width, height, thick + 0.04], [at, bottom, -thick / 2], paint, flat);
+  if (style === 'glass') {
+    inset(w - 0.7, 2.6, -w / 2, 1.75, GLASS);
+    inset(w - 0.7, 0.85, -w / 2, 0.35, darker(color, 0.15));
+  } else if (style === 'school') {
+    inset(0.6, 1.9, -0.65, 2.4, GLASS);
+    inset(w - 0.5, 0.5, -w / 2, 0.2, METAL);
+  } else for (const side of [0.29, 0.71]) {
+    inset(0.75, 1.9, -w * side, 2.5, lighter(color, 0.2));
+    inset(0.75, 1.5, -w * side, 0.45, lighter(color, 0.2));
   }
+  for (const at of [0.6, 2.4, 4.2]) leaf.cyl([0.05, 0.05, 0.3], [-0.03, at, -thick], METAL, { layer: 'wall' });
+
   const lever = new Kit();
-  for (const side of [-1, 1]) {
-    const out = side * DOOR_ACTION.handleZ * s;
-    lever.rod([0, 0, 0], [0, 0, out], 0.022 * s, METAL);
-    lever.rod([-0.01 * s, 0, out], [0.19 * s, 0, out], 0.024 * s, METAL);
-  }
+  lever.rod([0, 0, 0], [0, 0, DOOR.grip - thick], 0.035, METAL, { layer: 'wall' });
+  lever.rod([-0.02, 0, 0], [0.3, 0, 0], 0.04, METAL, { layer: 'wall' });
 
   const object = new THREE.Group();
-  object.position.set(x, y, z);
-  object.rotation.y = turn;
-  const swinging = new THREE.Group();
-  swinging.add(leaf.bake(materials));
+  object.position.set(left, y, ROOM.back - 0.05 - thick);
+  object.rotation.y = Math.PI;
+  const pivot = new THREE.Group();
+  pivot.name = 'doorPivot';
   const handle = lever.bake(materials);
-  handle.position.set(-DOOR_ACTION.handleX * s, DOOR_ACTION.handleY * s, 0);
-  swinging.add(handle);
-  object.add(swinging);
-  return { object, swinging, handle, hinge: new THREE.Vector3(x, y, z), turn, orbit };
+  handle.position.set(-DOOR.handle, DOOR_ACTION.handleY * RIG.scale, -DOOR.grip);
+  pivot.add(leaf.bake(materials), handle);
+  object.add(pivot);
+  return { object, pivot, handle };
+}
+
+/**
+ * Four-square walls with an unbroken outline, a ceiling with a trim, and a door on the left
+ * of the back wall. `windows` are [{ x, y, w, h, curtains }], also in the back wall.
+ */
+function buildRoom(c, { lines = 'planks', panel, tiled = false, windows = [], door = {} } = {}) {
+  const { k, p, place, setDoor } = c;
+  const { left, right, back, front, height, overlap, door: doorX } = ROOM;
+  const width = right - left;
+  const depth = front - back + overlap;
+  const start = left - overlap;
+  const doorway = [doorX - DOOR.width / 2, doorX + DOOR.width / 2];
+  const flat = { ink: 0, r: 0, layer: 'wall' };
+
+  k.at(start, 0, back, 0, () => k.wall(width + 2 * overlap, height, p.wall, {
+    door: [doorway[0] - start, doorway[1] - start, DOOR.height],
+    windows: windows.map(({ x, y, w, h }) => [x - w / 2 - start, x + w / 2 - start, y, y + h]),
+  }));
+  const side = mix(p.wall, '#FFFFFF', 0.08);
+  k.at(left, 0, front, Math.PI / 2, () => k.wall(depth, height, side));
+  k.at(right, 0, back - overlap, -Math.PI / 2, () => k.wall(depth, height, side));
+  k.box([width + 0.7, 0.3, depth + 0.35], [0, height, (front + back) / 2], lighter(p.wall, 0.55), { ...flat, ink: INK.wall });
+
+  // Strips along the walls, which leave the doorway free.
+  const strip = (h, d, y, color, ink, doors) => {
+    const parts = doors ? [[left, doorway[0] - 0.2], [doorway[1] + 0.2, right]] : [[left, right]];
+    for (const [from, to] of parts) k.box([to - from, h, d], [(from + to) / 2, y, back + d / 2], color, { ...flat, ink });
+    for (const edge of [-1, 1]) k.box([d, h, front - back], [edge * (right - d / 2), y, (front + back) / 2], color, { ...flat, ink });
+  };
+  if (panel) {
+    strip(1.5, 0.03, 0, panel, 0, true);
+    strip(0.1, 0.07, 1.5, p.trim, INK.prop, true);
+  }
+  strip(0.3, 0.08, 0, p.trim, INK.prop, true);
+  strip(0.28, 0.2, height - 0.28, p.trim, INK.prop, false);
+  strip(0.14, 0.1, height - 0.45, p.trim, INK.prop, false);
+  for (const x of [left, right]) k.rod([x, 0, back], [x, height, back], 0.03, OUTLINE_COLOR, { ink: 0, layer: 'wall', sides: 6 });
+
+  const tint = darker(p.wall, 0.14);
+  if (tiled) {
+    const free = (x, y) => (x < doorway[0] || x > doorway[1] || y > DOOR.height)
+      && windows.every((hole) => Math.abs(x - hole.x) > hole.w / 2 || y < hole.y || y > hole.y + hole.h);
+    for (let y = 0.3; y < 5; y += 0.75) for (let x = left; x < right; x += 0.75) {
+      if (free(x + 0.375, y + 0.01) && free(x + 0.74, y + 0.01)) k.box([0.75, 0.025, 0.01], [x + 0.375, y, back + 0.005], tint, flat);
+      if (free(x + 0.01, y + 0.37)) k.box([0.025, 0.75, 0.01], [x, y, back + 0.005], tint, flat);
+    }
+    k.box([right - doorway[1] - 0.2, 0.12, 0.05], [(right + doorway[1] + 0.2) / 2, 5.5, back + 0.02], p.a, flat);
+  }
+
+  const line = darker(p.floor, 0.14);
+  const middle = (front + back) / 2;
+  if (lines === 'planks') {
+    for (let z = back + 1, row = 0; z < front; z += 1, row += 1) {
+      k.flat([width, 0.035], [0, z], line, 1);
+      for (let x = left + 1.5 + (row % 2) * 2; x < right; x += 4) k.flat([0.035, 1], [x, z - 0.5], line, 1);
+    }
+  } else {
+    for (let z = back + 1.3; z < front; z += 1.3) k.flat([width, 0.035], [0, z], line, 1);
+    for (let x = left + 1.25; x < right; x += 1.25) k.flat([0.035, front - back], [x, middle], line, 1);
+  }
+
+  if (windows.length) buildOutside(c, windows);
+  for (const { x, ...details } of windows) place('window', x, back, 0, details);
+  setDoor({ x: doorX, ...door });
+}
+
+/** Trees, fences and pastel buildings all around, which the fog blends into the horizon. */
+function buildSurroundings({ k, front, sky, diceFor }, kind) {
+  const dice = diceFor('surroundings');
+  const glow = { ink: 0, r: 0, layer: 'glow', sides: 10 };
+  const count = 64;
+  for (let i = 0; i < count; i += 1) {
+    const angle = (i / count) * TAU;
+    const radius = [52, 66, 82][i % 3] + dice.range(-3, 3);
+    const [x, z] = [Math.cos(angle) * radius, Math.sin(angle) * radius];
+    const tree = i % 3 === 0 || (kind === 'rural' && i % 3 === 1);
+    const h = kind === 'city' ? dice.range(11, 26) : dice.range(5, 8);
+    const color = mix(dice.pick([sky.wall, sky.city, sky.roof]), dice.pick(ACCENTS), 0.12);
+    // What is behind the camera can go when it backs away from a vehicle.
+    (z > 8 ? front : k).at(x, 0, z, Math.PI / 2 - angle + Math.PI, () => {
+      const part = z > 8 ? front : k;
+      if (tree) {
+        const s = dice.range(1.2, 1.9);
+        part.cyl([0.4, 0.5, 3.2 * s], [0, 0, 0], darker(sky.tree, 0.3), { ...glow, sides: 8 });
+        part.ball([2.5 * s, 2.3 * s, 2.3 * s], [0, 4.3 * s, 0], sky.tree, glow);
+        part.ball([1.7 * s, 1.5 * s, 1.6 * s], [1.7 * s, 3.5 * s, 0.3], darker(sky.tree, 0.08), glow);
+        return;
+      }
+      const w = dice.range(6, 9);
+      part.box([w, h, 4], [0, 0, 0], color, glow);
+      if (kind !== 'city') part.cyl([0, w * 0.78, 3], [0, h, 0], sky.roof, { ...glow, sides: 4, tilt: [0, Math.PI / 4, 0] });
+      const lit = sky === SKIES.day ? lighter(sky.top, 0.45) : GOLD;
+      for (let y = 1.6; y < h - 1.6; y += 2.6) for (const at of [-0.28, 0, 0.28]) part.box([1, 1.2, 0.1], [at * w, y, 2.05], lit, glow);
+    });
+  }
+  // A low fence far out.
+  for (let i = 0; i < 48; i += 1) {
+    const angle = (i / 48) * TAU;
+    const [x, z] = [Math.cos(angle) * 44, Math.sin(angle) * 44];
+    if (kind === 'city') break;
+    const part = z > 8 ? front : k;
+    part.at(x, 0, z, Math.PI / 2 - angle, () => {
+      for (const y of [0.6, 1.3]) part.box([5.9, 0.2, 0.1], [0, y, 0], lighter(sky.wall, 0.3), glow);
+      for (let post = -2.5; post <= 2.5; post += 1.25) part.box([0.3, 1.8, 0.14], [post, 0, 0], lighter(sky.wall, 0.3), glow);
+    });
+  }
+}
+
+/**
+ * The sky: a dome with clouds, or the moon and stars. `details` are dice for what only
+ * shows at night, so that everything else stays where it is.
+ */
+function buildSky(dice, details, time) {
+  const sky = SKIES[time];
+  const k = new Kit();
+  const glow = { ink: 0, layer: 'glow' };
+  for (let i = 0; i < 16; i += 1) {
+    const angle = (i / 16) * TAU + dice.range(-0.12, 0.12);
+    const y = dice.range(21, 46);
+    const s = dice.range(2, 3.4);
+    k.at(Math.cos(angle) * 92, y, Math.sin(angle) * 92, Math.PI / 2 - angle + Math.PI, () => {
+      for (const [dx, dy, r] of [[0, 0, 1.5], [-1.6, -0.35, 1], [1.6, -0.3, 1.1], [0.6, 0.5, 1.1]]) k.ball([r * s * 1.15, r * s * 0.8, r], [dx * s, dy * s, 0], sky.cloud, glow);
+    });
+  }
+  if (time === 'night') {
+    crescent(k, 4.2, [25, 33, -84]);
+    for (let i = 0; i < 180; i += 1) {
+      const angle = details.range(0, TAU);
+      const up = details.range(0.16, 1.2);
+      const r = details.range(0.14, 0.32);
+      k.ball([r, r, r], [Math.cos(angle) * Math.cos(up) * 110, Math.sin(up) * 110, Math.sin(angle) * Math.cos(up) * 110], '#FFFFFF', { ...glow, sides: 5 });
+    }
+  }
+  const dome = new THREE.SphereGeometry(HORIZON, 32, 24);
+  const { position } = dome.attributes;
+  const colors = new Float32Array(position.count * 3);
+  const top = new THREE.Color(sky.top);
+  const low = new THREE.Color(sky.low);
+  const color = new THREE.Color();
+  for (let i = 0; i < position.count; i += 1) {
+    color.lerpColors(low, top, THREE.MathUtils.smoothstep(position.getY(i) / HORIZON, 0.02, 0.5)).toArray(colors, i * 3);
+  }
+  dome.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return { kit: k, dome };
 }
 
 /* --------------------------------- Locations ------------------------------ */
 
-/** Every room's outline. The door is in an angled corner, where its front can be seen. */
-const ROOM = { left: -6.2, back: -6, front: 2.6, corner: 3.7, doorTurn: 2.1, doorWall: 3.4 };
+const BACK = ROOM.back;
+const ROOM_LAMPS = [[-2.5, 5.2, -3], [3.5, 5.2, -3]];
+/** From the middle of a desk to the front of the seat behind it, and to the middle of its chair. */
+const DESK_SEAT = -(TABLE_DEPTH / 2 + 0.3);
+const DESK_CHAIR = DESK_SEAT - SEAT_DEPTH / 2;
+/** The street of city_street: two lanes between curbs, and the far one's middle. */
+const STREET = { near: -2.8, far: -13.2, lane: -10.6, curb: 0.15, shops: -16.4 };
 
-/** Walls, floor and door of a room. Locations furnish it. */
-function buildRoom({ k, p, setDoor }, { lines = 'tiles', panel, door = {} } = {}) {
-  const { left, back, front, corner, doorTurn, doorWall } = ROOM;
-  const turn = doorTurn - Math.PI;
-  const endX = corner + Math.cos(turn) * doorWall;
-  const endZ = back - Math.sin(turn) * doorWall;
-  const look = { color: p.wall, floor: p.floor, panel, trim: p.trim };
-  const hinge = (doorWall - 1.08 * DOOR_SCALE) / 2;
-
-  k.at(corner, 0, back, turn, () => buildWall(k, doorWall, { ...look, hinge, lift: 1 }));
-  k.at(left, 0, back, 0, () => buildWall(k, corner - left, look));
-  k.at(left, 0, front, Math.PI / 2, () => buildWall(k, front - back, { ...look, lift: 2 }));
-  k.at(endX, 0, endZ, -Math.PI / 2, () => buildWall(k, front - endZ, { ...look, lift: 3 }));
-  for (const [x, z] of [[left, back], [corner, back], [endX, endZ]]) {
-    k.rod([x, 0, z], [x, WALL_HEIGHT, z], 0.022, OUTLINE_COLOR, { ink: 0, layer: 'still', sides: 6 });
-  }
-
-  // A few quiet lines on the floor.
-  const line = darker(p.floor, 0.13);
-  for (let z = back + 1.1; z < 6; z += lines === 'planks' ? 0.9 : 1.3) k.flat([11.6, 0.025], [-0.4, z], line, 1.4);
-  if (lines === 'tiles') for (let x = left + 1.3; x < endX; x += 1.3) k.flat([0.025, 12], [x, 0], line, 1.4);
-
-  const at = wallFrame(corner, back, turn);
-  const [x, z] = at(hinge, -0.1);
-  setDoor({ hinge: [x, 0, z], turn: doorTurn, ...door });
-  const [signX, signZ] = at(doorWall / 2, 0.02);
-  return { backZ: back + 0.01, leftX: left + 0.01, sign: [signX, signZ, turn] };
+/** A desk whose user faces the camera, with a chair. */
+function workplace({ place, setSeat }, type, x, z, { chair = 'chair', color } = {}) {
+  place(type, x, z);
+  place(chair, x, z + DESK_CHAIR, 0, { color });
+  setSeat(x, z + DESK_SEAT, 0, { desk: true });
 }
 
-/** A building's front, `w` wide from x, with an opening if `door` is set. */
-function buildFacade(k, { x, z, w, h, color, door = null, trim = '#FBF6EC', time }) {
-  k.at(x, 0, z, 0, () => {
-    buildWall(k, w, { color, height: h, thick: 3, hinge: door, trim, shade: 0 });
-    for (const edge of [0, w]) k.rod([edge, 0, 0], [edge, h, 0], 0.025, OUTLINE_COLOR, { ink: 0, layer: 'still', sides: 6 });
-    // What shows behind the open door.
-    if (door === null) return;
-    k.box([2, 5, 0.1], [door + 0.5, 0, -1.7], time === 'night' ? GOLD : '#F7DDAE', { r: 0, ink: 0, layer: 'glow' });
-    k.box([2, 0.04, 1.7], [door + 0.5, -0.02, -0.85], '#D9A066', { r: 0, ink: 0, layer: 'still' });
-  });
-}
-
+/**
+ * `kind` picks the lights and wall colors. Outdoor locations have `far`, what is on the
+ * horizon, and the color of the `ground`. `lamps` are where up to two warm lights hang, and
+ * `camera` changes the default camera pose. Everything stays clear of the characters: see
+ * the top of this file.
+ */
 const LOCATIONS = {
-  /* Home & yard */
   living_room: {
-    label: 'Living room', kind: 'cozy',
+    label: 'Living room', kind: 'cozy', lamps: [[3.9, 4.2, -5.4], [-2.8, 4.5, -3]],
     build(c) {
-      const { p, place, dice } = c;
-      const { backZ, leftX } = buildRoom(c, { lines: 'planks' });
-      const [left, right] = dice.shuffle(['bookshelf', 'window']);
-      place('rug', 0, -1.4, 0, { color: p.b, round: dice.chance(0.4), w: 4.8, d: 3 });
-      place('sofa', -0.5, backZ + 0.05, 0, { color: p.a });
-      for (const x of dice.pick([[-1.35, 0.35], [-0.5]])) place('picture', x, backZ, 0, { y: 2.3, color: p.d, w: 1.2, h: 1 });
-      place(left, -4.2, backZ, 0, left === 'window' ? { y: 1.7, curtains: p.c } : {});
-      place(right, 2.4, backZ, 0, right === 'window' ? { y: 1.7, w: 1.4, curtains: p.c } : { w: 1.5 });
-      place('floor_lamp', -2.75, backZ + 0.55, 0, { color: p.c });
-      place('tv_stand', leftX, -3, Math.PI / 2);
-      place('coffee_table', -3.5, -3.2, Math.PI / 2);
-      place('plant', left === 'window' ? -4.4 : -5.5, backZ + 0.75, 0, { color: p.d });
+      const { p, place, setSeat, dice } = c;
+      buildRoom(c, { panel: darker(p.wall, 0.12), windows: [{ x: 0.6, y: 3, w: 2.4, h: 2.3, curtains: p.b }] });
+      place('side_table', -2.8, BACK + 0.6);
+      place('picture', -2.85, BACK, 0, { y: 3.1, w: 1.1, h: 1.3, color: p.d });
+      place('sofa', 0.6, BACK, 0, { w: 4.2, color: p.a });
+      setSeat(0.6 - 0.8, BACK + SEAT_DEPTH, 0);
+      place('rug', 0.6, -3.1, 0, { color: p.b, w: 6.4, d: 4, round: dice.chance(0.5) });
+      place('coffee_table', 0.6, -4.05, 0, { w: 2.6 });
+      place('floor_lamp', 3.9, BACK + 0.8, 0, { color: p.c });
+      place('wall_ac', 3.9, BACK, 0, { y: 5.15 });
+      place('bookshelf', 5.95, BACK);
+      place('tv_stand', 6.2, -2.4, -1.15);
+      place('plant', -5.4, -2, 0, { color: p.e });
+      place('switches', -3.62, BACK);
     },
   },
   kitchen: {
-    label: 'Kitchen', kind: 'cozy',
+    label: 'Kitchen', kind: 'cozy', lamps: [[4.3, 4.4, -0.9], [0.5, 5, -3.8]],
     build(c) {
-      const { p, place, dice } = c;
-      const { backZ } = buildRoom(c, { door: { style: 'glass' } });
-      const cabinets = dice.pick([p.a, p.b, mix(p.wood, '#FFFFFF', 0.15)]);
-      const soft = lighter(cabinets, 0.3);
-      // The sink stays in the middle, below the window.
-      const sides = dice.pick([
-        [['fridge', 1.55], ['counter', 1.1], ['stove', 1.4], ['counter', 0.9]],
-        [['counter', 0.9], ['stove', 1.4], ['counter', 1.1], ['fridge', 1.55]],
-        [['fridge', 1.55], ['stove', 1.4], ['counter', 2]],
-      ]);
-      let x = -5.85;
-      for (const [type, w] of sides) {
-        place(type, x + w / 2, backZ, 0, type === 'fridge' ? {} : { w, color: soft, drawers: w < 1 });
-        if (type === 'counter') place('upper_cabinet', x + w / 2, backZ, 0, { y: 2.5, w, color: soft });
-        if (type === 'stove') place('range_hood', x + w / 2, backZ, 0, { y: 2.7 });
-        x += w;
-      }
-      place('kitchen_sink', x + 0.9, backZ, 0, { w: 1.8, color: soft });
-      place('window', x + 0.9, backZ, 0, { y: 1.95, w: 1.3, h: 1.6 });
-      x += 1.8;
-      place('counter', x + 0.9, backZ, 0, { w: 1.8, color: soft, drawers: true });
-      place('upper_cabinet', x + 1, backZ, 0, { y: 2.5, w: 1.5, color: soft });
-      place('dining_table', -4.1, -2.9, 0, { round: dice.chance(0.5) });
-      place('pendant_lamp', -4.1, -2.9, 0, { y: 3.5, color: p.a });
-      for (const side of [-1, 1]) place('chair', -4.1 + side * 1.3, -2.9, -side * (Math.PI / 2), { color: p.d });
+      const { p, place, setSeat } = c;
+      buildRoom(c, { lines: 'tiles', tiled: true, windows: [{ x: 4.2, y: 3.1, w: 1.5, h: 2, curtains: p.b }] });
+      const cabinet = p.a;
+      place('fridge', -2.35, BACK);
+      place('counter', 0.15, BACK, 0, { color: cabinet, drawers: true });
+      place('stove', 1.8, BACK);
+      place('kitchen_sink', 3.9, BACK, 0, { color: cabinet });
+      place('counter', 6.3, BACK, 0, { color: cabinet, w: 2.4 });
+      place('upper_cabinet', 0.05, BACK, 0, { y: 3.6, color: cabinet });
+      place('upper_cabinet', 6.6, BACK, 0, { y: 3.6, color: cabinet });
+      place('range_hood', 1.8, BACK, 0, { y: 4.1 });
+      place('hanging_utensils', 1.8, BACK, 0, { y: 2.45 });
+      place('toaster', 0.1, BACK + 1, 0.15, { y: TABLE, color: p.c });
+      place('coffee_maker', 6.1, BACK + 1, 0, { y: TABLE });
+      place('dining_table', 4.3, -0.7, 0, { w: 3.4 });
+      for (const x of [-0.85, 0.85]) place('chair', 4.3 + x, -0.7 + DESK_CHAIR, 0, { color: p.d });
+      setSeat(4.3 - 0.85, -0.7 + DESK_SEAT, 0, { desk: true });
+      place('pendant_lamp', 4.3, -0.9, 0, { y: 4.9, color: p.b });
+      place('plant', -5.4, -2, 0, { color: p.e });
+      place('switches', -3.62, BACK);
     },
   },
   bedroom: {
-    label: 'Bedroom', kind: 'cozy',
+    label: 'Bedroom', kind: 'cozy', lamps: [[-3.1, 3, -6], [4, 4, -3]],
     build(c) {
-      const { p, place, dice } = c;
-      const { backZ, leftX } = buildRoom(c, { lines: 'planks' });
-      place('rug', 0, -1.3, 0, { color: p.c, round: dice.chance(0.5), w: 4.2, d: 2.6 });
-      place('bed', -3.5, backZ, 0, { color: p.a });
-      for (const x of [-5.25, -1.75]) place('nightstand', x, backZ, 0);
-      place('picture', -3.5, backZ, 0, { y: 2.3, w: 1.6, h: 1, color: p.b });
-      place('window', 0.1, backZ, 0, { y: 1.7, w: 1.8, curtains: p.b });
-      place(dice.pick(['dresser', 'wardrobe', 'bookshelf']), 2.45, backZ, 0, { w: 1.7 });
-      place('plant', leftX + 0.6, -1.6, 0, { color: p.d });
+      const { p, place, setBed } = c;
+      buildRoom(c, { windows: [{ x: -0.7, y: 3, w: 2.2, h: 2.2, curtains: p.c }] });
+      place('nightstand', -3.1, BACK);
+      place('bed', 0.3, BACK, 0, { color: p.a });
+      setBed(0.3, BACK + 1.6);
+      place('poster', 2.5, BACK, 0, { y: 3.2, color: p.b });
+      place('wardrobe', 5.05, BACK);
+      workplace(c, 'study_desk', 4.9, -1.5, { color: p.d });
+      place('rug', -0.4, -1.5, 0, { color: p.e, w: 5, d: 3.2, round: true });
+      place('plant', -5.4, -2, 0, { color: p.b });
+      place('switches', -3.75, BACK);
     },
   },
   porch_yard: {
-    label: 'Front porch & yard', kind: 'sunny', ground: '#9AD38F', clear: 2.7, far: 'hills',
+    label: 'Front porch & yard', kind: 'sunny', far: 'town', ground: '#A4D68F',
+    lamps: [[-2.6, 5, -5], [4.6, 4.5, -4.5]], camera: { zoom: 1.14, y: 1.95 },
     build(c) {
-      const { k, near, p, place, dice, time, setDoor } = c;
-      const front = -8;
-      const deck = 0.36;
-      const siding = p.wall;
-      const roof = dice.pick(['#8A6FA8', '#B5645A', '#5F7FA8', '#6E8C7A']);
-      const hinge = 0.54 * DOOR_SCALE; // Centers the door.
-      k.at(0, deck, 0, 0, () => buildFacade(k, { x: -6.5, z: front, w: 13, h: 4.9, color: siding, door: 6.5 - hinge, time }));
-      k.box([13.1, deck, 0.3], [0, 0, front - 0.1], '#B9B3C4');
-      for (let y = 1.6; y < 5; y += 0.55) for (const side of [-1, 1]) k.box([5.4, 0.03, 0.02], [side * 3.75, y, front + 0.01], darker(siding, 0.14), { ink: 0, r: 0, layer: 'still' });
-      k.box([14, 0.25, 4.2], [0, 6.35, front - 1.35], roof, { tilt: [0.6, 0, 0] });
-      for (const x of [-4.9, -2.3, 2.3, 4.9]) place('window', x, front + 0.02, 0, { y: 1.75, w: 1.3, h: 1.6, outside: true });
-      // The porch, with steps up to the door.
-      k.box([7.4, deck, 2.2], [0, 0, front + 1.1], '#D8B48A');
-      k.box([2.7, deck / 2, 0.55], [0, 0, front + 2.45], '#E4C6A0');
-      k.box([7.8, 0.2, 2.9], [0, 4.45, front + 1.2], roof, { tilt: [0.16, 0, 0] });
-      for (const x of [-3.5, 3.5]) k.box([0.24, 4, 0.24], [x, deck, front + 2], p.trim);
-      for (const side of [-1, 1]) {
-        k.box([2, 0.1, 0.12], [side * 2.45, 1.2, front + 2], p.trim);
-        for (let i = 0; i < 6; i += 1) k.box([0.08, 0.85, 0.08], [side * (1.55 + i * 0.34), deck, front + 2], p.trim, { ink: 0.014 });
+      const { k, p, place, setDoor, setSeat, time } = c;
+      const door = -2.9;
+      const step = 0.3;
+      const flat = { ink: 0, r: 0, layer: 'wall' };
+      const front = { layer: 'wall', ink: INK.wall };
+      const from = door - DOOR.width / 2 - ROOM.left;
+      k.at(ROOM.left, 0, BACK, 0, () => k.wall(15, ROOM.height, p.wall, { door: [from, from + DOOR.width, DOOR.height + step] }));
+      for (let y = 0.75; y < 7.4; y += 0.6) {
+        for (const [a, b] of y < DOOR.height + step + 0.25 ? [[-7.5, door - 1.35], [door + 1.35, 7.5]] : [[-7.5, 7.5]]) k.box([b - a, 0.035, 0.02], [(a + b) / 2, y, BACK + 0.01], darker(p.wall, 0.16), flat);
       }
-      place('plant', -2.9, front + 1.2, 0, { y: deck, color: p.b });
-      setDoor({ hinge: [-hinge, deck, front - 0.1], turn: Math.PI, orbit: 0.6, color: p.a });
+      for (const x of [-7.4, 7.4]) k.box([0.35, 8, 0.1], [x, 0, BACK + 0.05], p.trim, { layer: 'wall' });
+      // The roof, its gutter and the downspout.
+      k.box([17, 0.3, 7], [0, 9.3, -9.1], p.b, { ...front, tilt: [0.5, 0, 0] });
+      k.box([17, 0.34, 1.4], [0, 7.75, BACK + 0.6], p.trim, front);
+      k.rod([-8.4, 7.85, BACK + 1.4], [8.4, 7.85, BACK + 1.4], 0.15, PAPER, { layer: 'wall' });
+      k.rod([6.9, 7.7, BACK + 1.35], [6.9, 7, BACK + 0.2], 0.1, PAPER, { layer: 'wall' });
+      k.rod([6.9, 7.05, BACK + 0.2], [6.9, 0.35, BACK + 0.2], 0.1, PAPER, { layer: 'wall' });
+      k.rod([6.9, 0.35, BACK + 0.2], [6.9, 0.14, BACK + 0.7], 0.1, PAPER, { layer: 'wall' });
 
-      near.flat([2.1, 9], [0, -1], '#DCD3C4', 1);
-      for (let z = -5; z < 3; z += 1.3) near.flat([2.1, 0.03], [0, z], '#B9AFA2', 2);
-      place('picket_fence', -11, -3.7, 0, { w: 9.6 });
-      place('picket_fence', 1.4, -3.7, 0, { w: 9.6 });
-      place('mailbox', dice.pick([-1.85, 1.95]), -3.15, 0, { color: p.b });
-      for (const x of [-5.4, -4.2, 4.5, 5.7]) place('bush', x, front + 0.75, 0);
-      for (const [x, z, size] of [[-9.2, -6.5, 1.25], [9.4, -7.5, 1.35], [-14, -9, 1.5], [14.5, -10, 1.4], [-19, -7, 1.5], [19.5, -8, 1.6]]) place('tree', x + dice.range(-0.6, 0.6), z, 0, { size });
+      // The porch, with steps down to the path.
+      const [w, deep] = [5.6, 3];
+      k.box([w, step, deep], [door, 0, BACK + deep / 2], p.wood, { layer: 'floor', r: 0.02 });
+      for (let x = -w / 2 + 0.7; x < w / 2; x += 0.7) k.box([0.03, 0.005, deep], [door + x, step, BACK + deep / 2], darker(p.wood, 0.25), { ink: 0, r: 0, layer: 'floor' });
+      k.box([3, step / 2, 0.6], [door, 0, BACK + deep + 0.3], lighter(p.wood, 0.15), { layer: 'floor', r: 0.02 });
+      for (const side of [-1, 1]) {
+        const x = door + side * (w / 2 - 0.2);
+        k.box([0.28, 6, 0.28], [x, step, BACK + deep - 0.25], p.trim);
+        k.box([0.1, 0.1, deep - 0.5], [x, 1.5, BACK + deep / 2], p.trim);
+        for (let z = 0.35; z < deep - 0.4; z += 0.4) k.box([0.08, 1.2, 0.08], [x, step, BACK + z], p.trim, { r: 0 });
+      }
+      k.box([w + 0.6, 0.3, deep + 0.4], [door, 6.3, BACK + deep / 2], p.b, front);
+      k.rod([door + 1.9, 5.2, BACK + 1.6], [door + 1.9, 6.3, BACK + 1.6], 0.03, DARK, { layer: 'wall' });
+      const on = time !== 'day';
+      k.box([0.42, 0.6, 0.42], [door + 1.9, 4.6, BACK + 1.6], on ? LAMPLIGHT : GLASS, { layer: on ? 'glow' : 'wall' });
+      k.cyl([0.06, 0.36, 0.2], [door + 1.9, 5.2, BACK + 1.6], DARK, { sides: 6, layer: 'wall' });
+      if (on) {
+        k.halo(1.6, [door + 1.9, 4.9, BACK + 2], LAMPLIGHT, 0.55);
+        k.pool(2.2, [door + 1, BACK + 1.6], LAMPLIGHT, 0.3, step + 0.03);
+      }
+      setDoor({ x: door, y: step, color: p.a });
+      // The doormat lies in front of the door, so its letters face up.
+      k.at(door, step, BACK + 1.15, 0, () => {
+        k.box([2.3, 0.04, 1], [0, 0, 0], '#8A5A3C', { layer: 'floor', r: 0.01 });
+        k.within(new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(0, 0.045, 0.17), () => k.text('WELCOME', [0, 0, 0], 0.062, '#FFF3D6', { layer: 'floor' }));
+      });
+      for (const x of [1.9, 5.1]) place('window', x, BACK, 0, { y: 3.3, w: 1.7, h: 2, outside: true, flowers: true });
+      for (let z = -2.9, i = 0; z < 9; z += 1.25, i += 1) k.box([2.3, 0.02, 1.05], [door + Math.min(1, i * 0.14), 0, z], i % 2 ? '#D9D3C7' : '#CCC5B8', { layer: 'floor', r: 0 });
+      place('bench', 4.2, BACK);
+      setSeat(4.2, BACK + 1.15, 0);
+      place('bush', 1.2, BACK + 0.9);
+      place('mailbox', 4.9, -1.2, 0.3, { color: p.d });
+      place('picket_fence', -17, -6.2, 0, { w: 9 });
+      place('picket_fence', 8, -6.2, 0, { w: 9 });
+      place('tree', -10.4, -8.2, 0, { size: 1.3 });
+      place('tree', 11, -8.6, 0, { size: 1.4 });
+      place('bush', -9.2, -4.4);
+      place('bush', 9.6, -4.6);
     },
   },
   garage: {
-    label: 'Garage', kind: 'workshop', clear: 2.4,
+    label: 'Garage', kind: 'workshop', lamps: [[-0.7, 5, -3.6], [4.6, 5, -3.4]],
     build(c) {
-      const { p, place, dice } = c;
-      const { backZ, leftX } = buildRoom(c, { door: { color: p.b } });
-      place('garage_door', 1, backZ, 0);
-      place('workbench', -3.9, backZ, 0);
-      place('tool_board', -3.9, backZ, 0, { y: 2.1 });
-      const [first, second] = dice.shuffle(['tool_chest', 'cardboard_boxes']);
-      const along = { tool_chest: [leftX, Math.PI / 2], cardboard_boxes: [leftX + 0.6, Math.PI / 2] };
-      place(first, along[first][0], -3.9, along[first][1]);
-      place(second, along[second][0], -2.6, along[second][1]);
-      place('tire_stack', -1.7, backZ + 0.75, 0, { count: dice.pick([2, 3, 4]) });
-      for (const x of [-3.9, 0.6]) place('shop_lamp', x, -4.4, 0, { y: 4.15 });
+      const { k, p, place } = c;
+      buildRoom(c, { lines: 'tiles', panel: darker(p.wall, 0.14), door: { color: p.b } });
+      place('workbench', -0.9, BACK, 0, { w: 3.8 });
+      place('tool_rack', -0.9, BACK, 0, { y: 2.9, w: 3.6 });
+      place('garage_door', 4.6, BACK, 0, { w: 5 });
+      place('tire_stack', 2.8, BACK + 1.5);
+      place('tire_stack', 6.3, BACK + 1.5, 0, { count: 2 });
+      place('tool_chest', 5.9, -3, -0.9);
+      place('cardboard_boxes', -5.5, -2, 0.2);
+      place('shop_lamp', -0.9, -4.4, 0, { y: 5.5 });
+      place('shop_lamp', 4.6, -3.4, 0, { y: 5.5 });
+      place('switches', -3.62, BACK);
+      k.disc(0.8, [3.6, -2.6], darker(p.floor, 0.22), 2, 0.55);
+      k.disc(0.3, [2.7, -2], darker(p.floor, 0.22), 2, 0.6);
     },
   },
-
-  /* School & campus */
   classroom: {
     label: 'Classroom', kind: 'crisp',
     build(c) {
-      const { p, place, dice } = c;
-      const { backZ, leftX } = buildRoom(c, { panel: mix(p.wall, p.b, 0.25), door: { style: 'school' } });
-      place('whiteboard', -0.3, backZ, 0, { y: 1.65 });
-      place('us_flag', 2.2, backZ, 0, { y: 2.6 });
-      place('clock', -0.3, backZ, 0, { y: 4.25 });
-      const side = dice.pick([-3.5, -3.1]);
-      place('teacher_desk', side, -5, 0);
-      place('globe', side + 0.15, -5, 0, { y: 0.96 });
-      for (const [x, z] of [[-4.7, -2.7], [-2.8, -2.7], [2, -2.9]]) place('student_desk', x, z, Math.PI, { color: dice.pick(p.accents) });
-      place('bulletin_board', leftX, -3.4, Math.PI / 2, { y: 1.8 });
-      place('bookshelf', -5.3, backZ, 0, { w: 1, h: 2.3 });
-      place('plant', 3, backZ + 0.5, 0, { color: p.c });
+      const { p, place } = c;
+      buildRoom(c, { panel: darker(p.wall, 0.12), door: { style: 'school', color: p.b } });
+      place('sign', ROOM.door, BACK, 0, { y: 5.1, words: 'ROOM 101', size: 0.05, color: DARK });
+      place('whiteboard', 0.3, BACK, 0, { y: 2.6, w: 6 });
+      place('us_flag', 3.55, BACK, 0, { y: 3.95 });
+      place('calendar', 4.3, BACK, 0, { y: 2.8, color: p.a });
+      place('wall_map', 6.1, BACK, 0, { y: 2.9 });
+      place('clock', 6.3, BACK, 0, { y: 4.75 });
+      workplace(c, 'teacher_desk', 4.7, -3.3, { color: p.a });
+      // The class looks at the whiteboard.
+      place('student_desk', -6.55, -2.7, Math.PI, { color: p.b });
+      place('student_desk', -4.35, -2.7, Math.PI, { color: p.b });
+      place('student_desk', -6.55, 1.4, Math.PI, { color: p.b });
+      place('switches', -3.55, BACK);
     },
   },
   school_hallway: {
     label: 'School hallway', kind: 'crisp',
     build(c) {
-      const { k, p, place, dice } = c;
-      const { backZ, leftX, sign } = buildRoom(c, { door: { style: 'school' } });
-      place('lockers', -4, backZ, 0, { color: p.a, count: 5 });
-      place('bulletin_board', 0, backZ, 0, { y: 1.9 });
-      place('lockers', 2.6, backZ, 0, { color: p.a, count: 2 });
-      place(dice.pick(['bench', 'water_fountain']), 0, backZ, 0, { w: 2.2 });
-      place('clock', 0, backZ, 0, { y: 4.1 });
-      place('sign', -4, backZ, 0, { y: 4.3, words: dice.pick(['GO TEAM', 'WELCOME', 'BE KIND']), color: p.b });
-      place('exit_sign', sign[0], sign[1], sign[2], { y: 4.15 });
-      place('lockers', leftX, -2.6, Math.PI / 2, { color: p.a, count: 6 });
-      place('trash_can', -1.5, backZ + 0.45, 0, { color: p.d });
-      k.flat([11.4, 0.35], [-0.4, -3.9], lighter(p.a, 0.35), 2);
+      const { p, place, setSeat } = c;
+      buildRoom(c, { lines: 'tiles', panel: darker(p.wall, 0.12), door: { style: 'school', color: p.b } });
+      place('exit_sign', ROOM.door, BACK, 0, { y: 5.1 });
+      place('fire_extinguisher', -3.55, BACK);
+      place('lockers', -1.1, BACK, 0, { color: p.a });
+      place('bulletin_board', 2.55, BACK, 0, { y: 2.6, w: 2.5 });
+      place('sign', 2.55, BACK, 0, { y: 5, words: 'WELCOME', size: 0.065, color: p.d });
+      place('bench', 2.55, BACK, 0, { w: 2.1 });
+      setSeat(2.55, BACK + 1.15, 0);
+      place('closed_door', 5.6, BACK, 0, { color: p.b, number: '102' });
+      place('sign', 5.6, BACK, 0, { y: 5.1, words: 'MUSIC', size: 0.06, color: DARK });
+      place('trash_can', -5.8, -2.4, 0, { color: p.c });
+      place('lockers', 6.9, -2.6, -Math.PI / 2, { color: p.a, count: 2 });
     },
   },
   school_cafeteria: {
     label: 'School cafeteria', kind: 'crisp',
     build(c) {
-      const { p, place, dice } = c;
-      const { backZ, leftX } = buildRoom(c, { panel: mix(p.wall, p.a, 0.25), door: { style: 'school' } });
-      place('serving_counter', -0.7, backZ, 0, { color: p.b });
-      place('menu_board', -0.7, backZ, 0, { y: 2.9, title: 'LUNCH' });
-      place('vending_machine', 2.75, backZ, 0, { color: p.a });
-      place('window', -4.6, backZ, 0, { y: 1.8, w: 1.9 });
-      place('trash_can', -3.7, backZ + 0.5, 0);
-      place('cafeteria_table', -4.1, -3.1, 0, { color: p.c });
-      place(dice.pick(['bulletin_board', 'chart']), leftX, -3.2, Math.PI / 2, { y: 2 });
+      const { p, place, setSeat } = c;
+      buildRoom(c, { lines: 'tiles', door: { style: 'school', color: p.b }, windows: [{ x: -2.55, y: 2.6, w: 1.2, h: 2.4 }] });
+      place('serving_counter', 1.4, BACK, 0, { color: p.a });
+      place('menu_board', 1.4, BACK, 0, { y: 3.3, w: 4.4 });
+      place('sign', 1.4, BACK, 0, { y: 5.15, words: 'LUNCH', size: 0.075, color: p.d });
+      place('juice_dispenser', 3.6, BACK + 0.9, 0, { y: TABLE });
+      place('vending_machine', 6.1, BACK, 0, { color: p.b });
+      place('cafeteria_table', -5.5, -0.9, 0, { color: p.c, w: 3.2 });
+      place('cafeteria_table', 5, -0.9, 0, { color: p.c, w: 3.4 });
+      setSeat(5, -0.9 - 1.375, 0, { desk: true });
     },
   },
   playground: {
-    label: 'Playground', kind: 'sunny', ground: '#9AD38F', clear: 2.6, far: 'hills',
+    label: 'Playground & court', kind: 'sunny', far: 'town', ground: '#A4D68F',
+    lamps: [[-5, 6, -4], [5, 6, -4]], camera: { zoom: 1.2, y: 2 },
     build(c) {
-      const { k, p, place, dice, time, setDoor } = c;
-      k.disc(8.2, [-0.5, -4.5], '#E9C98E', 1, 0.62);
-      const [first, second] = dice.shuffle(['swing_set', 'monkey_bars']);
-      place(first, -4, -4.7, 0, { color: p.a });
-      place(second, -8, -7.2, 0.2, { color: p.d });
-      place('slide', 2.9, -4.9, -0.25, { color: p.b });
-      place('sandbox', -0.5, -6.3, 0, { color: p.c });
-      place('basketball_hoop', 0.3, -8.6, 0);
-      place('seesaw', -8.3, -3.6, 0.3, { color: p.c });
+      const { k, p, place, setSeat } = c;
+      // The court, with its lines.
+      const court = '#D98F6A';
+      const white = '#FFF6E6';
+      k.flat([17.4, 20.4], [0, 1], OUTLINE_COLOR, 1);
+      k.flat([17.3, 20.3], [0, 1], court, 2);
+      const box = (w, d, z) => {
+        k.flat([w, 0.12], [0, z - d / 2], white, 4);
+        k.flat([w, 0.12], [0, z + d / 2], white, 4);
+        for (const x of [-w / 2, w / 2]) k.flat([0.12, d], [x, z], white, 4);
+      };
+      box(16, 19, 1);
+      k.flat([4.2, 5.4], [0, -5.8], mix(court, p.b, 0.6), 3);
+      box(4.2, 5.4, -5.8);
+      k.disc(2.1, [0, 1.5], white, 3);
+      k.disc(1.98, [0, 1.5], mix(court, p.b, 0.6), 4);
 
-      // The school, with the door to the yard.
-      const front = -10;
-      const hinge = 5;
-      buildFacade(k, { x: hinge - 3.2, z: front, w: 14, h: 5, color: p.wall, door: 3.2, time });
-      for (const x of [3.1, 8.6, 11, 13.4]) place('window', x, front + 0.02, 0, { y: 1.6, w: 1.6, outside: true });
-      place('sign', hinge + 0.6, front + 0.02, 0, { y: 4.1, words: 'SCHOOL', color: p.a, size: 0.085 });
-      setDoor({ hinge: [hinge, 0, front - 0.1], turn: Math.PI, orbit: 0.6, style: 'school', color: p.a });
-
-      for (const [x, z, size] of [[-4.5, -11, 1.3], [-9.5, -11.5, 1.5], [-14, -8, 1.4], [-19, -11, 1.6], [18, -9, 1.5], [22, -11, 1.5]]) place('tree', x + dice.range(-0.6, 0.6), z, 0, { size });
-      place('picket_fence', -22, -9.4, 0, { w: 23.5, color: '#F2E4C8' });
-      place('bench', -2.6, -8.9, 0);
-      for (const x of [-6.2, 2]) place('streetlight', x, -8.9, 0);
+      place('basketball_hoop', 0, -9.3);
+      place('drinking_fountain', -3.9, -7.6);
+      place('bench', 4.6, -7.8, 0, { w: 2.8 });
+      setSeat(4.6, -7.8 + 1.15, 0);
+      place('trash_can', 7.1, -7.2, 0, { color: p.d });
+      place('bench', -6.8, -7.8, 0, { w: 2.8 });
+      place('swing_set', -12.2, -7, 0.3, { color: p.a });
+      place('slide', 12, -7.5, -0.5, { color: p.a });
+      // The fence around it.
+      const fence = (x, z, turn, w) => k.at(x, 0, z, turn, () => {
+        for (let post = -w / 2; post <= w / 2 + 0.01; post += w / Math.round(w / 3)) k.rod([post, 0, 0], [post, 3.6, 0], 0.07, STEEL);
+        for (const y of [0.2, 3.6]) k.rod([-w / 2, y, 0], [w / 2, y, 0], 0.05, STEEL);
+        for (let wire = -w / 2 + 0.5; wire < w / 2; wire += 0.5) k.rod([wire, 0.2, 0], [wire, 3.6, 0], 0.012, METAL, { ink: 0, sides: 4 });
+        for (let y = 0.7; y < 3.5; y += 0.5) k.rod([-w / 2, y, 0], [w / 2, y, 0], 0.012, METAL, { ink: 0, sides: 4 });
+      });
+      fence(0, -11.5, 0, 36);
+      fence(-18, -2.5, Math.PI / 2, 18);
+      fence(18, -2.5, Math.PI / 2, 18);
+      // The school behind it.
+      k.at(0, 0, -24, 0, () => {
+        k.box([30, 8.5, 6], [0, 0, 0], p.wall, { ink: INK.wall });
+        k.box([31, 0.6, 6.6], [0, 8.5, 0], p.b, { ink: INK.wall });
+        for (let x = -12; x <= 12; x += 4) for (const y of [1.2, 5]) if (x || y > 2) k.box([2.4, 2.2, 0.2], [x, y, 3], '#9ED3EA', { r: 0 });
+        k.box([2.6, 3.4, 0.2], [0, 0, 3], p.a, { r: 0 });
+        k.at(0, 3.6, 3, 0, () => PROPS.sign({ k, color: p.d, words: 'SCHOOL', size: 0.11 }));
+      });
+      for (const [x, z] of [[-15, -14.5], [-7.5, -14.5], [8, -14.8], [15.5, -14.5]]) place('tree', x, z, 0, { size: 1.2 });
     },
   },
-
-  /* Market, office & city */
+  school_restroom: {
+    label: 'School restroom', kind: 'crisp',
+    build(c) {
+      const { p, place } = c;
+      buildRoom(c, { lines: 'tiles', tiled: true, door: { style: 'school', color: p.b } });
+      place('sign', ROOM.door, BACK, 0, { y: 5.1, words: 'RESTROOM', size: 0.05, color: p.b });
+      place('sink_row', -0.5, BACK, 0, { color: p.a });
+      place('hand_dryer', 2.55, BACK);
+      place('toilet_stalls', 5.2, BACK, 0, { color: p.b });
+      place('trash_can', -5.6, -2.4);
+      place('plant', 5.9, -2.3, 0, { color: p.c });
+    },
+  },
   supermarket: {
     label: 'Supermarket', kind: 'crisp',
     build(c) {
-      const { p, place, dice } = c;
-      const { backZ, leftX } = buildRoom(c, { door: { style: 'glass' } });
-      place('fridge_case', -0.2, backZ, 0);
-      place('sign', -0.2, backZ, 0, { y: 4, words: dice.pick(['FRESH FOOD', 'MILK', 'DAIRY']), color: p.b });
-      for (const x of [-4.2, 2.95]) place('grocery_shelf', x, backZ + 0.5, 0, { color: p.a, w: x < 0 ? 2.9 : 1.2 });
-      place('grocery_shelf', leftX + 0.5, -2.8, Math.PI / 2, { color: p.a });
-      place(dice.pick(['fruit_stand', 'grocery_shelf']), -3.4, -3, 0, { w: 2.3 });
-      place('checkout', 2, -2.9, Math.PI / 2, { color: p.b });
-      place('shopping_cart', -1.75, -3.9, 0.5, { color: p.a });
+      const { p, place } = c;
+      buildRoom(c, { lines: 'tiles', panel: lighter(p.a, 0.25), door: { style: 'glass', color: p.b } });
+      place('fridge_case', -1, BACK);
+      place('sign', -1, BACK, 0, { y: 4.75, words: 'FRESH FOOD', size: 0.075, color: LEAF });
+      place('grocery_shelf', 3.85, BACK + 0.65, 0, { color: p.b });
+      place('aisle_sign', 3.85, BACK + 1.5, 0, { y: 5.35, words: 'AISLE 1', color: p.b });
+      place('produce_bins', 4.9, -3.2, -0.25);
+      place('checkout', -5.6, -1.2, 0, { color: p.a });
+      place('shopping_cart', 4.6, 0, -0.5, { color: p.a });
+      place('cardboard_boxes', 6.5, BACK + 0.9);
     },
   },
   office: {
     label: 'Office', kind: 'crisp',
     build(c) {
-      const { p, place, dice } = c;
-      const { backZ, leftX } = buildRoom(c, { door: { style: 'glass' } });
-      for (const x of [-4.4, 0]) place('window', x, backZ, 0, { y: 1.7, w: 2.6, h: 2.2 });
-      place('glass_partition', -2.3, -4.55, Math.PI / 2);
-      place('office_desk', -4.3, -4.5, 0);
-      place('swivel_chair', -4.45, -3.45, Math.PI + 0.3, { color: p.a });
-      place('office_desk', 0.2, backZ + 0.65, 0);
-      const [first, second] = dice.shuffle(['filing_cabinet', 'water_cooler', 'plant']);
-      for (const [type, x] of [[first, -1.5], [second, 2.1]]) place(type, x, backZ + (type === 'plant' ? 0.5 : 0), 0, type === 'plant' ? { color: p.d } : {});
-      place('chart', 2.5, backZ, 0, { y: 2.5 });
-      place('bookshelf', leftX, -2.6, Math.PI / 2, { h: 2.4 });
+      const { p, place } = c;
+      buildRoom(c, {
+        lines: 'tiles', panel: darker(p.wall, 0.12), door: { style: 'glass', color: p.b },
+        windows: [{ x: 4.3, y: 2.9, w: 2.6, h: 2.3, curtains: p.c }],
+      });
+      place('water_cooler', -2.8, BACK);
+      place('printer', -0.7, BACK, 0);
+      place('chart', -0.8, BACK, 0, { y: 3 });
+      place('clock', 1, BACK, 0, { y: 4.7 });
+      place('glass_partition', 1.9, -5.2, Math.PI / 2);
+      workplace(c, 'office_desk', 4.7, -3.3, { chair: 'swivel_chair', color: p.a });
+      place('office_desk', -5.4, -0.9);
+      place('swivel_chair', -5.4, -0.9 + DESK_CHAIR, 0, { color: p.a });
+      place('plant', 6.9, -6.3, 0, { color: p.d });
+      place('switches', -3.62, BACK);
     },
   },
   city_street: {
-    label: 'City street', kind: 'sunny', ground: '#8D90A6', clear: 6.3, far: 'city',
+    label: 'City street', kind: 'sunny', far: 'city', ground: '#D2CDC6', lift: STREET.curb,
+    lamps: [[-4.5, 6, -1], [5.5, 6, -4]], camera: { zoom: 1.26, y: 2.15 },
     build(c) {
-      const { k, near, p, place, dice, time, setDoor } = c;
-      const front = -8.6;
-      const curb = -6.6;
-      const walk = '#DAD5DC';
-      // The far sidewalk, and the near one where the characters stand. All is level with
-      // the floor, so they can cross.
-      k.flat([60, 2.1], [0, curb - 1], walk, 1);
-      k.flat([60, 0.2], [0, curb], '#B4AEBD', 2);
-      for (let x = -29; x < 30; x += 1.6) k.flat([0.03, 2], [x, curb - 1.1], '#B4AEBD', 2);
-      near.flat([60, 12], [0, 4.7], walk, 1);
-      near.flat([60, 0.2], [0, -1.3], '#B4AEBD', 2);
-      for (let x = -29; x < 30; x += 1.6) near.flat([0.03, 12], [x, 4.8], '#B4AEBD', 2);
-      // Lane markings, and a crosswalk in the middle.
-      for (const z of [-4.02, -3.86]) for (const side of [-1, 1]) k.flat([28, 0.07], [side * 16, z], GOLD, 2);
-      for (let z = curb + 0.5; z < -1.6; z += 0.72) near.flat([2.8, 0.4], [0, z], '#F4F1EA', 2);
+      const { k, front, p, place, setSeat, dice, time } = c;
+      const { near, far, curb, shops: face } = STREET;
+      const long = 2 * HORIZON;
+      const road = '#77798C';
+      const ground = { layer: 'floor', r: 0, ink: 0 };
+      // Two sidewalks with curbs, and the asphalt between them.
+      k.flat([long, near - far], [0, (near + far) / 2], road, 1);
+      for (const [edge, side, deep] of [[near, 1, 80], [far, -1, 30]]) {
+        k.box([long, curb, deep], [0, 0, edge + (side * deep) / 2], '#D2CDC6', ground);
+        k.box([long, curb + 0.01, 0.3], [0, 0, edge + side * 0.15], '#F0ECE4', { ...ground, ink: INK.prop });
+        k.flat([long, 0.5], [0, edge - side * 0.25], darker(road, 0.2), 2);
+      }
+      k.at(0, curb, 0, 0, () => {
+        for (let x = -30; x <= 30; x += 2) {
+          k.flat([0.04, 13], [x, near + 6.8], '#B8B2AA', 1);
+          k.flat([0.04, 3], [x, far - 1.8], '#B8B2AA', 1);
+        }
+        for (let z = near + 2.3; z < 10; z += 2) k.flat([60, 0.04], [0, z], '#B8B2AA', 1);
+      });
+      const middle = (near + far) / 2;
+      for (const side of [-1, 1]) k.flat([long, 0.13], [0, middle + side * 0.16], GOLD, 3);
+      // Crosswalks, with a stop line before each.
+      for (const x of [7.4, -22]) {
+        k.flat([3.6, 0.7], [x, middle], road, 4);
+        for (let z = near - 0.9; z > far + 0.6; z -= 1.1) k.flat([3, 0.55], [x, z], '#FFFFFF', 5);
+        k.flat([0.3, 4.6], [x - 2.4, middle + 2.6], '#FFFFFF', 4);
+        k.flat([0.3, 4.6], [x + 2.4, middle - 2.6], '#FFFFFF', 4);
+      }
 
-      const shops = dice.shuffle(['CAFE', 'PIZZA', 'BOOKS', 'TOYS', 'BAKERY', 'MUSIC', 'DINER', 'FLOWERS', 'GAMES', 'PETS', 'SHOES']);
-      const paints = dice.shuffle(WALLS.sunny);
-      const shop = (x, w, index, doorAt = null) => {
-        const color = index === 0 ? p.wall : paints[index % paints.length];
+      // The shops across the street. Those far down are plain houses.
+      const names = dice.shuffle(['BAKERY', 'BOOKS', 'GAMES', 'PIZZA', 'TOYS', 'CAFE', 'MUSIC', 'DELI', 'MARKET', 'SHOES']);
+      const colors = dice.shuffle([...WALLS.sunny]);
+      const night = time === 'night';
+      const shop = (x, w, index) => k.at(x, curb, face, 0, () => {
+        const h = dice.range(8, 11.5);
+        const wall = colors[index % colors.length];
         const accent = p.accents[index % p.accents.length];
-        const h = doorAt === null ? dice.range(4.9, 7.4) : 5.3;
-        buildFacade(k, { x, z: front, w, h, color, door: doorAt, time });
-        const glassWidth = w - 2.7;
-        const glassAt = x + 0.4 + glassWidth / 2;
-        place('window', glassAt, front + 0.02, 0, { y: 0.8, w: glassWidth, h: 2, outside: true });
-        if (doorAt === null) {
-          k.box([1.3, 3.4, 0.08], [x + w - 1.05, 0, front + 0.04], accent);
-          k.box([0.9, 2.3, 0.03], [x + w - 1.05, 0.7, front + 0.09], time === 'night' ? GOLD : '#9FD3EA', { ink: 0.012, r: 0, layer: 'glow' });
-        }
-        // A striped awning over the shop window, and the sign.
-        const stripes = Math.round(glassWidth / 0.4);
-        for (let i = 0; i < stripes; i += 1) {
-          k.box([glassWidth / stripes, 0.08, 1], [glassAt + ((i + 0.5) / stripes - 0.5) * glassWidth, 3.25, front + 0.45], i % 2 ? PAPER : accent, { r: 0, ink: 0.014, tilt: [0.45, 0, 0] });
-        }
-        k.box([w - 0.4, 0.75, 0.12], [x + w / 2, 4.02, front + 0.06], darker(accent, 0.12));
-        k.text(shops[index % shops.length], [x + w / 2, 4.17, front + 0.14], 0.09, '#FFFFFF', { layer: time === 'night' ? 'glow' : 'still' });
-        if (h > 6.3) for (const side of [-1, 1]) place('window', x + w / 2 + side * w * 0.22, front + 0.02, 0, { y: 5.25, w: 0.9, h: 0.8, outside: true });
-      };
-      const hinge = 1.15;
-      shop(-2.5, 5.4, 0, hinge + 2.5);
-      setDoor({ hinge: [hinge, 0, front - 0.1], turn: Math.PI, orbit: 0.6, style: 'glass', color: p.a });
-      let index = 1;
+        const flat = { layer: 'wall', r: 0 };
+        const glass = time === 'day' ? '#9ED3EA' : LAMPLIGHT;
+        k.box([w - 0.05, h, 5], [0, 0, -2.5], wall, { ...flat, ink: INK.wall });
+        k.box([w + 0.15, 0.4, 5.3], [0, h, -2.4], darker(wall, 0.2), { ...flat, ink: INK.wall });
+        k.box([w - 0.05, 0.5, 0.1], [0, 0, 0.05], darker(wall, 0.25), flat);
+        // A door, a display window, and an awning with stripes.
+        const doorX = -w / 2 + 1.05;
+        k.box([1.5, 3.3, 0.12], [doorX, 0, 0.06], accent, flat);
+        k.box([1.05, 2.1, 0.04], [doorX, 0.85, 0.12], glass, { ...flat, layer: 'glow' });
+        k.rod([doorX + 0.55, 1.3, 0.2], [doorX + 0.55, 1.9, 0.2], 0.04, METAL, { layer: 'wall' });
+        const wide = w - 2.5;
+        const showX = w / 2 - wide / 2 - 0.3;
+        k.box([wide + 0.2, 2.6, 0.12], [showX, 0.7, 0.06], PAPER, flat);
+        k.box([wide, 2.4, 0.04], [showX, 0.8, 0.12], glass, { ...flat, layer: 'glow' });
+        for (let i = 0; i < 3; i += 1) k.box([0.45, 0.4 + 0.25 * (i % 2), 0.1], [showX + (i - 1) * wide * 0.3, 0.8, 0.17], p.accents[(index + i + 1) % 5], { layer: 'wall' });
+        const stripes = 2 * Math.round(w / 0.9) + 1;
+        const stripe = (w - 0.4) / stripes;
+        for (let i = 0; i < stripes; i += 1) k.box([stripe, 0.1, 1.5], [(i - (stripes - 1) / 2) * stripe, 3.72, 0.72], i % 2 ? PAPER : accent, { ...flat, tilt: [0.45, 0, 0] });
+        const words = names[index % names.length];
+        const size = Math.min(0.13, (w - 0.8) / (textWidth(words) + 8));
+        const [signW, signH] = signSize(words, size);
+        k.box([signW, signH, 0.12], [0, 4.4, 0.1], darker(accent, 0.15), { layer: 'wall' });
+        k.text(words, [0, 4.4 + size * 3, 0.18], size, '#FFFFFF', { layer: night ? 'glow' : 'wall' });
+        for (let y = 6.3; y < h - 1.5; y += 2.2) for (const at of [-0.27, 0.27]) k.at(at * w, y, 0, 0, () => PROPS.window({ k, p, time, w: 1, h: 1.3, outside: true }));
+      });
+      let index = 0;
       for (const side of [-1, 1]) {
-        let edge = side < 0 ? -2.5 : 2.9;
-        while (Math.abs(edge) < 24) {
-          const w = dice.range(4.6, 5.8);
-          shop(side < 0 ? edge - w : edge, w, index);
+        let edge = -2.8;
+        while (Math.abs(edge) < 27) {
+          const w = dice.range(5.2, 6.4);
+          shop(edge + (side * w) / 2, w, index);
           edge += side * w;
           index += 1;
         }
+        while (Math.abs(edge) < 62) {
+          const w = dice.range(6, 9);
+          k.box([w - 0.1, dice.range(8, 13), 5], [edge + (side * w) / 2, 0, face - 2.5], dice.pick(colors), { layer: 'wall', r: 0, ink: INK.wall });
+          edge += side * w;
+        }
       }
 
-      for (const x of [-18.6, -10.6, -2.6, 5.6, 13.4, 21.4]) place('streetlight', x, curb - 0.35, 0);
-      place('fire_hydrant', dice.pick([-1.75, -3.6]), curb - 0.4, 0);
-      place('trash_can', 4.4, curb - 0.45, 0, { color: p.d });
-      place('bench', -5.4, front + 0.2, 0);
-      for (const x of [-7.5, 9.4, 17]) place('tree', x, curb - 0.45, 0, { size: 0.95 });
+      const y = curb;
+      for (const x of [-20, -8.6, 3.4, 15, 27]) place('streetlight', x, far - 0.6, 0, { y });
+      for (const x of [-14.5, -2.6, 13, 21]) place('tree', x, far - 0.9, 0, { y, size: 0.8 });
+      place('fire_hydrant', 0.5, far - 0.7, 0, { y });
+      place('trash_can', -5.6, far - 0.7, 0, { y, color: p.d });
+      place('traffic_light', 10.2, far - 0.6, 0, { y, arm: -2.4 });
+      // On this side of the street, which vehicles hide from the camera.
+      const here = { y, kit: front };
+      place('bus_stop', -6.3, near + 0.4, 0, { ...here, color: p.a });
+      setSeat(-6.3, near + 0.4 + 1.15, 0, { y });
+      place('fire_hydrant', 3.3, near + 0.9, 0, here);
+      place('traffic_light', 4.9, near + 0.6, 0, here);
+      place('trash_can', -2.4, near + 0.7, 0, { ...here, color: p.d });
+      place('stop_sign', 9.6, near + 0.6, 0, here);
+      place('streetlight', -10.6, near + 0.6, Math.PI, here);
+      place('streetlight', 11.4, near + 0.6, Math.PI, here);
+    },
+  },
+  railway_crossing: {
+    label: 'Railway crossing', kind: 'sunny', far: 'rural', ground: '#B2D58E',
+    lamps: [[-5, 6, -3], [5, 6, -3]], camera: { zoom: 1.2, y: 2.05 },
+    build(c) {
+      const { k, p, place, setSeat } = c;
+      const track = -7;
+      const road = '#77798C';
+      const floor = { layer: 'floor', r: 0 };
+      k.flat([8.4, 2 * HORIZON], [0, 0], '#D8CDB4', 1);
+      k.flat([7, 2 * HORIZON], [0, 0], road, 2);
+      for (let z = -60; z < 20; z += 3) if (Math.abs(z - track) > 3.5) for (const x of [-0.14, 0.14]) k.flat([0.1, 2], [x, z], GOLD, 3);
+      for (const z of [track + 3.9, track - 3.9]) k.flat([6.6, 0.35], [0, z], '#FFFFFF', 3);
+      // Gravel, ties and rails, with planks where the road crosses.
+      for (const side of [-1, 1]) k.box([56, 0.1, 4.6], [side * 31.5, 0, track], '#B9AFA6', { ...floor, ink: 0 });
+      for (let x = -56; x <= 56; x += 1.1) if (Math.abs(x) > 3.7) k.box([0.5, 0.2, 3.9], [x, 0.06, track], '#8A6247', floor);
+      k.box([7, 0.2, 4.2], [0, 0, track], '#9C7250', floor);
+      for (let z = -1.5; z <= 1.5; z += 0.6) k.box([7, 0.005, 0.04], [0, 0.2, track + z], '#6E4C36', { ...floor, ink: 0 });
+      for (const z of [-1.25, 1.25]) {
+        k.box([116, 0.12, 0.3], [0, 0.18, track + z], STEEL, { r: 0 });
+        k.box([116, 0.12, 0.14], [0, 0.28, track + z], METAL, { r: 0 });
+      }
+
+      place('crossing_gate', -4.5, track + 3.3, 0, { w: 7.2 });
+      place('crossing_gate', 4.5, track - 3.3, Math.PI, { w: 7.2 });
+      place('crossing_signal', 4.9, track + 3.3);
+      place('crossing_signal', -5.4, track - 3.3);
+      const poles = [-34, -20, -7.5, 7.5, 20, 34];
+      for (const x of poles) place('utility_pole', x, track - 5.4);
+      for (let i = 1; i < poles.length; i += 1) for (const dx of [-1.3, 1.3]) {
+        // Each wire hangs down a little in the middle.
+        const at = (t) => [lerp(poles[i - 1], poles[i], t) + dx, 9.7 - 2.6 * t * (1 - t), track - 5.4];
+        for (let part = 0; part < 6; part += 1) k.rod(at(part / 6), at((part + 1) / 6), 0.022, DARK, { ink: 0, sides: 4, layer: 'wall' });
+      }
+      place('stop_sign', -6.4, -2.4);
+      place('bench', 7.6, -3.4);
+      setSeat(7.6, -3.4 + 1.15, 0);
+      place('picket_fence', -19, -3.6, 0, { w: 10 });
+      place('picket_fence', 10.4, -3.6, 0, { w: 10 });
+      for (const [x, z] of [[-12, -16], [11, -15.5], [-22, -18], [21, -19], [15.5, -4.8]]) place('tree', x, z, 0, { size: 1.3 });
+      for (const [x, z] of [[-11, -11], [13.5, -11], [-8.8, -1.5]]) place('bush', x, z);
+      k.at(-15.5, 0, -24, 0.2, () => {
+        k.box([7, 5, 6], [0, 0, 0], p.a, { ink: INK.wall });
+        k.cyl([0, 5.4, 3], [0, 5, 0], p.b, { ink: INK.wall, sides: 4, tilt: [0, Math.PI / 4, 0] });
+        k.box([2, 3, 0.1], [0, 0, 3.05], PAPER);
+      });
     },
   },
   restaurant_cafe: {
-    label: 'Restaurant & café', kind: 'cozy',
+    label: 'Restaurant & café', kind: 'cozy', lamps: [[5.5, 4, -3.6], [0.3, 4.5, -4]],
     build(c) {
-      const { p, place, dice } = c;
-      const { backZ, leftX } = buildRoom(c, { lines: dice.pick(['planks', 'tiles']), panel: darker(p.wall, 0.16), door: { style: 'glass' } });
-      place('cafe_counter', -0.3, backZ, 0, { color: p.a });
-      place('menu_board', -0.3, backZ, 0, { y: 2.75, title: dice.pick(['CAFE', 'DINER', 'MENU']) });
-      place('window', -4.4, backZ, 0, { y: 1.75, w: 2.3, curtains: p.b });
-      place('window', 2.75, backZ, 0, { y: 1.75, w: 1.2 });
-      place('booth', leftX, -3, Math.PI / 2, { color: p.b });
-      for (const [x, z] of [[-2.9, -3], [1.95, -2.9]]) {
-        place('dining_table', x, z, 0, { round: true, w: 1.2 });
-        place('chair', x, z - 0.95, 0, { color: p.c });
-      }
-      for (const x of [-2.9, -0.3, 2.2]) place('pendant_lamp', x, -4.2, 0, { y: 4, color: p.a });
-      place('plant', 2.9, backZ + 0.55, 0, { color: p.d });
+      const { p, place, setSeat, dice } = c;
+      buildRoom(c, {
+        lines: dice.pick(['planks', 'tiles']), panel: darker(p.wall, 0.16), door: { style: 'glass' },
+        windows: [{ x: 5.5, y: 3.3, w: 1.9, h: 2.1, curtains: p.b }],
+      });
+      place('plant', -3.05, BACK + 0.7, 0, { color: p.d });
+      place('cafe_counter', 0.35, BACK, 0, { color: p.a, w: 4.8 });
+      place('menu_board', 0.35, BACK, 0, { y: 3.75, w: 4.4, title: dice.pick(['MENU', 'CAFE MENU', 'DINER MENU']) });
+      place('booth', 5.5, BACK, 0, { color: p.b });
+      setSeat(5.5, BACK + 1.82, 0, { desk: true });
+      place('pendant_lamp', 5.5, -3.8, 0, { y: 4.9, color: p.a });
+      place('pendant_lamp', 0.35, -4.9, 0, { y: 5.7, color: p.a });
+      place('dining_table', -5.5, -0.6, 0, { round: true, w: 1.9 });
+      place('chair', -5.5, -0.6 - 0.95 - 0.3 - SEAT_DEPTH / 2, 0, { color: p.c });
+      place('stool', 3.25, -3.6, 0, { color: p.c });
     },
   },
   hospital_room: {
     label: 'Hospital room', kind: 'crisp',
     build(c) {
-      const { p, place, dice } = c;
-      const { backZ, leftX } = buildRoom(c, { panel: mix(p.wall, '#FFFFFF', 0.3), door: { style: 'school', color: mix(p.b, '#FFFFFF', 0.25) } });
-      place('hospital_bed', -3.5, backZ, 0, { color: p.b });
-      place('heart_monitor', -1.95, backZ + 0.6, 0);
-      place('iv_stand', -4.85, backZ + 0.7, 0);
-      place('red_cross', -3.5, backZ, 0, { y: 2.9 });
-      place('window', 0.2, backZ, 0, { y: 1.75, w: 2, curtains: dice.chance(0.5) ? p.c : undefined });
-      place('medical_cabinet', 2.6, backZ, 0);
-      place(dice.pick(['clock', 'picture']), 2.6, backZ, 0, { y: 2.5, color: p.d });
-      place('privacy_curtain', leftX + 0.5, -2.9, Math.PI / 2, { color: p.d });
-      place('chair', -1.9, -3, -0.6, { color: p.a });
-      place('plant', 1.45, backZ + 0.5, 0, { color: p.c });
+      const { p, place, setBed, setSeat } = c;
+      buildRoom(c, {
+        lines: 'tiles', panel: lighter(p.wall, 0.25), door: { style: 'school', color: lighter(p.b, 0.25) },
+        windows: [{ x: -0.9, y: 3, w: 2, h: 2.2, curtains: p.c }],
+      });
+      place('iv_stand', -3.15, BACK + 0.7);
+      place('hospital_bed', 0.3, BACK, 0, { color: p.b });
+      setBed(0.3, BACK + 1.5);
+      place('red_cross', 2.1, BACK, 0, { y: 3.6 });
+      place('heart_monitor', 4, BACK + 0.7);
+      place('clock', 4, BACK, 0, { y: 4.6 });
+      place('medicine_cart', 6.3, BACK + 0.9, 0, { color: p.a });
+      const turn = -0.35;
+      place('chair', 4.2, -3.1, turn, { color: p.a });
+      setSeat(4.2 + Math.sin(turn) * SEAT_DEPTH / 2, -3.1 + Math.cos(turn) * SEAT_DEPTH / 2, turn);
+      place('privacy_curtain', 6.5, -3.3, Math.PI / 2, { color: p.d });
+      place('plant', -5.5, -2.2, 0, { color: p.c });
+      place('switches', -3.75, BACK);
+    },
+  },
+  gym_fitness: {
+    label: 'Gym', kind: 'crisp',
+    build(c) {
+      const { k, p, place, setSeat } = c;
+      buildRoom(c, { lines: 'planks', panel: darker(p.wall, 0.14), door: { style: 'glass', color: p.b } });
+      place('mirror', -0.5, BACK, 0, { y: 1.7, w: 5.2, h: 3.3 });
+      place('sign', -0.5, BACK, 0, { y: 5.15, words: 'GYM', size: 0.075, color: p.a });
+      place('dumbbell_rack', -0.5, BACK);
+      place('barbell_rack', 4.1, BACK);
+      place('water_cooler', 6.85, BACK);
+      place('clock', 6.75, BACK, 0, { y: 4.3 });
+      place('bench_press', 4.5, -2, 0, { color: p.a });
+      setSeat(4.5, -2 + 1.6, 0);
+      place('gym_mat', -4.7, -1.9, 0, { color: p.d });
+      k.cyl([0.1, 0.1, 0.5], [-3.9, 0.07, -3.2], p.c, { sides: 12 });
+      k.cyl([0.27, 0.27, 1.6], [-6.6, 0, -2.5], p.e, { ink: INK.prop });
+    },
+  },
+  cinema_hall: {
+    label: 'Cinema hall', kind: 'cinema', lamps: [[1.7, 4, -4.5], [0, 5, 1.5]],
+    build(c) {
+      const { p, place, setSeat } = c;
+      buildRoom(c, { lines: 'none', panel: darker(p.wall, 0.2), door: { color: '#8C3A48' } });
+      place('exit_sign', ROOM.door, BACK, 0, { y: 5.1 });
+      place('cinema_screen', 1.7, BACK, 0, { y: 1.5, w: 7.8, h: 4.2 });
+      // Two tiers on both sides of the aisle, half turned to the screen.
+      for (const side of [-1, 1]) for (const [x, rise] of [[3.9, 0], [6.25, 0.45]]) place('theater_row', side * x, -0.1, -side * Math.PI / 2, { rise });
+      setSeat(3.9 - 0.92, -0.1, -Math.PI / 2);
+      for (const side of [-1, 1]) place('aisle_lights', side * 2.3, -0.1, Math.PI / 2, { w: 4.6 });
+      place('aisle_lights', 1.7, -4.9, 0, { w: 7.8 });
     },
   },
 };
@@ -1529,57 +2547,16 @@ const LOCATIONS = {
 /** The Environment menu's sections. */
 export const ENVIRONMENT_SECTIONS = Object.fromEntries(Object.entries({
   'Home & yard': ['living_room', 'kitchen', 'bedroom', 'porch_yard', 'garage'],
-  'School & campus': ['classroom', 'school_hallway', 'school_cafeteria', 'playground'],
-  'Market, office & city': ['supermarket', 'office', 'city_street', 'restaurant_cafe', 'hospital_room'],
+  'School & campus': ['classroom', 'school_hallway', 'school_cafeteria', 'playground', 'school_restroom'],
+  'Market, office & leisure': ['supermarket', 'office', 'restaurant_cafe', 'hospital_room', 'gym_fitness', 'cinema_hall'],
+  'City & outdoors': ['city_street', 'railway_crossing'],
 }).map(([title, names]) => [title, names.map((name) => ({ name, label: LOCATIONS[name].label }))]));
 
-/**
- * A dome with clouds or stars, and hills or a skyline on the horizon. `details` are dice for
- * what only shows at some times of day, so that everything else stays where it is.
- */
-function buildSky(dice, details, time, far) {
-  const sky = SKIES[time];
-  const k = new Kit();
-  if (far === 'hills') {
-    for (let i = 0; i < 9; i += 1) k.ball([dice.range(8, 12), dice.range(2.5, 4.6), 4], [(i - 4) * 9, -0.5, -38 - (i % 3) * 2], i % 2 ? sky.hill : mix(sky.hill, sky.low, 0.25), { ink: 0, layer: 'glow' });
-  } else {
-    for (let i = 0; i < 17; i += 1) {
-      const x = (i - 8) * 4.4;
-      const h = dice.range(7, 15);
-      const z = -32 - (i % 3) * 2;
-      k.box([4, h, 3], [x, 0, z], mix(sky.city, sky.low, (i % 3) * 0.2), { ink: 0, r: 0, layer: 'glow' });
-      if (time === 'day') continue;
-      for (let j = 0; j < 8; j += 1) if (details.chance(0.6)) k.box([0.5, 0.6, 0.1], [x - 0.9 + (j % 3) * 0.9, h - 1.4 - Math.floor(j / 3) * 1.5, z + 1.55], GOLD, { ink: 0, r: 0, layer: 'glow' });
-    }
-  }
-  for (const [x, y, s] of [[-15, 9.5, 1.3], [-4, 13, 1], [8, 10.5, 1.5], [20, 13.5, 1.2], [-25, 14, 1.4], [1, 18, 1.5]]) {
-    const left = x + dice.range(-1.5, 1.5);
-    for (const [dx, dy, r] of [[0, 0, 1.5], [-1.5, -0.35, 1], [1.5, -0.3, 1.1], [0.6, 0.5, 1.1]]) {
-      k.ball([r * s * 1.1, r * s * 0.8, r * 0.6], [left + dx * s, y + dy * s, -43], sky.cloud, { ink: 0, layer: 'glow' });
-    }
-  }
-  if (time === 'night') {
-    k.ball([1.7, 1.7, 0.4], [13, 15.5, -46], '#FFF3C4', { ink: 0, layer: 'glow' });
-    for (let i = 0; i < 70; i += 1) {
-      const r = details.range(0.06, 0.14);
-      k.ball([r, r, r], [details.range(-34, 34), details.range(7, 30), -42], '#FFFFFF', { ink: 0, layer: 'glow' });
-    }
-  }
-
-  const dome = new THREE.SphereGeometry(56, 32, 24);
-  const { position } = dome.attributes;
-  const colors = new Float32Array(position.count * 3);
-  const top = new THREE.Color(sky.top);
-  const low = new THREE.Color(sky.low);
-  const color = new THREE.Color();
-  for (let i = 0; i < position.count; i += 1) {
-    color.lerpColors(low, top, THREE.MathUtils.smoothstep(position.getY(i) / 56, 0.02, 0.5)).toArray(colors, i * 3);
-  }
-  dome.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return { kit: k, dome };
-}
-
 /* -------------------------------- The builder ----------------------------- */
+
+/** How much of the scene shows by default. `fov` and `tallFov` are for 16:9 and 9:16. */
+const CAMERA_POSE = { fov: 32, tallFov: 42, zoom: 1.08, y: 1.85, above: 0.4 };
+const CHARACTER_SPOT = { x: 0, y: 0, z: 1.5 };
 
 /**
  * The set of a scene. Add `object` to it, and light it by `look`.
@@ -1588,7 +2565,7 @@ function buildSky(dice, details, time, far) {
  * time of day stay locked when left out, and so do the wall color and props while the
  * location is the same. `props` changes the furniture:
  *
- *   { hide: ['rug'], add: [{ type: 'plant', at: [2, -3], turn: 0.5, color: '#4D96FF' }] }
+ *   { hide: ['rug'], add: [{ type: 'plant', at: [3, -3.6], turn: 0.5, color: '#4D96FF' }] }
  *
  * and a list alone is what to add. PROP_TYPES has every type. Other settings of an added
  * prop, like `y` or `w`, go to the prop itself.
@@ -1596,12 +2573,17 @@ function buildSky(dice, details, time, far) {
 export function createEnvironment() {
   const object = new THREE.Group();
   object.name = 'environment';
-  const set = new THREE.Group(); // Steps back for vehicles.
-  const sky = new THREE.Group(); // Grows with the distance of the camera.
-  const fill = new THREE.DirectionalLight('#FFFFFF', Math.PI);
-  fill.position.set(6, 5, 8);
-  const lamp = new THREE.SpotLight('#FFFFFF', Math.PI, 0, 0.72, 0.9, 0);
-  object.add(set, sky, fill, fill.target, lamp, lamp.target);
+  const set = new THREE.Group(); // Turns and moves under vehicles.
+  object.add(set);
+
+  // With the scene's own two, these are all the lights there are.
+  const lamps = [0, 1].map(() => {
+    const light = new THREE.PointLight('#000000', Math.PI, 11, 0);
+    set.add(light);
+    return light;
+  });
+  const content = new THREE.Group();
+  set.add(content);
 
   const materials = createMaterials();
   const skyMaterials = createMaterials({ fog: false });
@@ -1609,41 +2591,74 @@ export function createEnvironment() {
     vertexColors: true, side: THREE.BackSide, fog: false, toneMapped: false, depthWrite: false,
   });
 
+  // For writing at the desks: a pen that goes into his hand, and a sheet of paper.
+  const pen = new THREE.Group();
+  const penKit = new Kit();
+  penKit.cyl([0.018, 0.018, 0.34], [0, -0.11, 0], '#4D96FF', { ink: 0.008, sides: 10 });
+  penKit.cyl([0.018, 0.003, 0.05], [0, -0.16, 0], DARK, { ink: 0.005, sides: 10 });
+  pen.add(penKit.bake(materials));
+  const paperKit = new Kit();
+  paperKit.box([0.42, 0.01, 0.52], [0, 0, 0], '#FFFFFF', { ink: 0.008, r: 0, layer: 'wall' });
+  const paper = paperKit.bake(materials);
+  pen.visible = false;
+  paper.visible = false;
+  object.add(paper);
+
   let settings = { location: OPEN_FIELD, seed: DEFAULT_SEED, wallColor: null, timeOfDay: 'day', props: null };
+  let driving = false; // A vehicle is on the road, which takes the city street.
+  let built = null; // What the set was built from.
+  let shown = settings;
   let look = null;
   let door = null;
-  let nearby = null; // What vehicles would stand on.
+  let seat = null;
+  let bed = null;
+  let nearby = null; // What would hide a vehicle.
+  let blinking = [];
+  let doorHeld = false;
 
-  function clear(group) {
-    group.traverse(({ geometry }) => geometry?.dispose());
-    group.clear();
+  function clear() {
+    content.traverse(({ geometry }) => geometry?.dispose());
+    content.clear();
+    door = null;
+    seat = null;
+    bed = null;
+    nearby = null;
+    blinking = [];
   }
 
   function lookOf(kind, time, { ground, indoor, backdrop }) {
-    const { shade, sun, fill: soft = null, lamp: pool = null } = LIGHTING[kind][time];
-    const color = (values) => new THREE.Color().setRGB(...values);
+    const { shade, sun } = LIGHTING[kind][time];
     return {
-      ambient: color(shade), sun: color(sun), fill: soft && color(soft), lamp: pool && color(pool),
+      ambient: new THREE.Color().setRGB(...shade), sun: new THREE.Color().setRGB(...sun),
       ground, backdrop, indoor,
-      fog: indoor ? [1000, 2000] : [20, 58],
-      sunAt: SUN[kind],
+      fog: indoor ? [1000, 2000] : [34, 112],
+      sunAt: indoor ? SUN.indoor : SUN.outdoor,
       shadow: WIDE_SHADOW,
     };
   }
   /** The open field: the look without a set, null where the scene keeps its own. */
   const fieldLook = (time) => ({
     ...lookOf('field', time, { ground: FIELD[time].ground, backdrop: FIELD[time].sky, indoor: false }),
-    fog: null, shadow: null,
+    fog: null, sunAt: null, shadow: null,
   });
 
-  function check(next) {
-    if (next.location !== OPEN_FIELD && !Object.hasOwn(LOCATIONS, next.location)) {
-      throw new Error(`Unknown location "${next.location}". Use one of: ${[OPEN_FIELD, ...Object.keys(LOCATIONS)].join(', ')}.`);
+  const listOf = (props) => {
+    const list = Array.isArray(props) ? { add: props } : props ?? {};
+    return {
+      hide: list.hide ?? [],
+      add: (list.add ?? []).map((item) => (typeof item === 'string' ? { type: item } : item)),
+    };
+  };
+
+  function check({ location, timeOfDay, props }) {
+    if (location !== OPEN_FIELD && !Object.hasOwn(LOCATIONS, location)) {
+      throw new Error(`Unknown location "${location}". Use one of: ${[OPEN_FIELD, ...Object.keys(LOCATIONS)].join(', ')}.`);
     }
-    if (!Object.hasOwn(TIMES_OF_DAY, next.timeOfDay)) {
-      throw new Error(`Unknown time of day "${next.timeOfDay}". Use one of: ${Object.keys(TIMES_OF_DAY).join(', ')}.`);
+    if (!Object.hasOwn(TIMES_OF_DAY, timeOfDay)) {
+      throw new Error(`Unknown time of day "${timeOfDay}". Use one of: ${Object.keys(TIMES_OF_DAY).join(', ')}.`);
     }
-    for (const type of [...next.hide, ...next.add.map((item) => item.type)]) {
+    const { hide, add } = listOf(props);
+    for (const type of [...hide, ...add.map((item) => item.type)]) {
       if (!Object.hasOwn(PROPS, type)) throw new Error(`Unknown prop "${type}". Use one of: ${PROP_TYPES.join(', ')}.`);
     }
   }
@@ -1654,81 +2669,111 @@ export function createEnvironment() {
     const next = { ...settings, ...(moved && { wallColor: null, props: null }), ...given };
     next.seed = String(next.seed);
     next.timeOfDay = String(next.timeOfDay).toLowerCase();
-    const list = Array.isArray(next.props) ? { add: next.props } : next.props ?? {};
-    const hide = list.hide ?? [];
-    const add = (list.add ?? []).map((item) => (typeof item === 'string' ? { type: item } : item));
-    check({ ...next, hide, add });
+    check(next);
     settings = next;
+    if (moved) doorHeld = false;
+    return refresh();
+  }
 
-    const { location, seed, timeOfDay: time } = settings;
-    clear(set);
-    clear(sky);
-    door = null;
-    nearby = null;
+  /** Builds what has to show now, unless it is there already. */
+  function refresh() {
+    const away = driving && settings.location !== VEHICLE_LOCATION;
+    shown = away ? { ...settings, location: VEHICLE_LOCATION, wallColor: null, props: null } : settings;
+    const key = JSON.stringify(shown);
+    if (key !== built) {
+      clear();
+      construct(shown);
+      built = key;
+    }
+    rest();
+    unframe();
+    return env;
+  }
+
+  function construct({ location, seed, timeOfDay: time, wallColor, props }) {
     if (location === OPEN_FIELD) {
       look = fieldLook(time);
       object.visible = false;
-      unframe();
-      return env;
+      return;
     }
-
-    const { kind, ground, far, build: furnish } = LOCATIONS[location];
+    const { hide, add } = listOf(props);
+    const { kind, ground, far, lamps: spots = ROOM_LAMPS, build: furnish } = LOCATIONS[location];
     // Every part has dice of its own, so an override or another time of day changes
     // nothing else.
     const diceFor = (part) => createDice(`${seed}|${location}|${part}`);
-    const p = createPalette(diceFor('palette'), kind, settings.wallColor);
+    const p = createPalette(diceFor('palette'), kind, wallColor);
+    const sky = SKIES[time];
     const k = new Kit();
-    const near = new Kit();
+    const front = new Kit(); // Between a vehicle and its camera.
+    const blink = [new Kit(), new Kit()];
     const counts = {};
-    const put = (type, x, z, turn, { y = 0, ...details }) => {
+    const put = (type, x, z, turn, { y = 0, kit = k, added = false, ...details }) => {
       counts[type] = (counts[type] ?? 0) + 1;
       const dice = diceFor(`${type} ${counts[type]}`);
       const own = dice.pick(p.accents);
       // Props with a color of their own keep it unless they get another.
       const color = details.color ?? (OWN_COLOR.has(type) ? undefined : own);
-      if (!details.added && hide.includes(type)) return;
-      k.at(x, y, z, turn, () => PROPS[type]({ k, p, dice, time, sky: SKIES[time], ...details, color }));
+      if (!added && hide.includes(type)) return;
+      kit.at(x, y, z, turn, () => PROPS[type]({ k: kit, p, dice, time, sky, blink, y, ...details, color }));
     };
-    const place = (type, x, z, turn = 0, details = {}) => put(type, x, z, turn, details);
-    const setDoor = (spec) => {
-      door = buildDoor(k, materials, p, spec);
+    const c = {
+      k, front, p, time, sky, diceFor, dice: diceFor('layout'),
+      place: (type, x, z, turn = 0, details = {}) => put(type, x, z, turn, details),
+      setDoor(spec) {
+        door = { ...buildDoor(c, materials, spec), x: spec.x ?? ROOM.door, y: spec.y ?? 0 };
+      },
+      /** `x` and `z` are the middle of the seat's front edge. */
+      setSeat(x, z, rotationY, { y = 0, desk = false } = {}) {
+        seat = { position: new THREE.Vector3(x, SEAT + y, z), rotationY, desk };
+      },
+      /** `x` and `z` are the middle of the bed, whose head is at -x. */
+      setBed(x, z) {
+        bed = { position: new THREE.Vector3(x - 0.72, SEAT, z), rotationY: Math.PI / 2 };
+      },
     };
-    furnish({ k, near, p, time, place, setDoor, dice: diceFor('layout') });
-    add.forEach(({ type, at: [x, z] = [2.2, -3.2], turn = 0, ...details }) => put(type, x, z, turn, { ...details, added: true }));
+    furnish(c);
+    if (far) buildSurroundings(c, far);
+    add.forEach(({ type, at: [x, z] = [3.2, -3.6], turn = 0, ...details }) => put(type, x, z, turn, { ...details, added: true }));
 
-    set.add(k.bake(materials));
-    nearby = near.bake(materials);
-    set.add(nearby, door.object);
+    nearby = front.bake(materials);
+    blinking = blink.map((kit) => kit.bake(materials));
+    content.add(k.bake(materials), nearby, ...blinking);
+    if (door) content.add(door.object);
     if (far) {
-      const { kit, dome } = buildSky(diceFor('sky'), diceFor('night sky'), time, far);
+      const { kit, dome } = buildSky(diceFor('sky'), diceFor('night sky'), time);
       const mesh = new THREE.Mesh(dome, domeMaterial);
       mesh.renderOrder = -1;
-      sky.add(mesh, kit.bake(skyMaterials));
+      content.add(mesh, kit.bake(skyMaterials));
     }
 
-    const indoor = !far;
-    look = lookOf(kind, time, {
-      indoor,
-      ground: ground ?? p.floor,
-      backdrop: indoor ? mix(p.wall, '#FFFFFF', 0.55) : SKIES[time].low,
+    const strength = LIGHTING[kind][time].lamp;
+    lamps.forEach((light, i) => {
+      light.position.set(...spots[i]);
+      light.color.setRGB(...LAMP_COLOR.map((value) => value * strength));
     });
-    if (look.fill) fill.color.copy(look.fill);
-    if (look.lamp) lamp.color.copy(look.lamp);
-    fill.visible = Boolean(look.fill);
-    lamp.visible = Boolean(look.lamp);
+    look = lookOf(kind, time, {
+      indoor: !far,
+      ground: ground ?? p.floor,
+      backdrop: far ? sky.low : lighter(p.wall, 0.55),
+    });
     object.visible = true;
-    unframe();
-    return env;
   }
 
   /** The set in its normal place, around the characters. */
   function unframe() {
-    set.scale.setScalar(1);
     set.position.set(0, 0, 0);
-    sky.scale.setScalar(1);
-    lamp.position.set(0, 9, 3.5);
-    lamp.target.position.set(0, 0, -1.2);
+    set.rotation.y = 0;
     if (nearby) nearby.visible = true;
+  }
+
+  /** Puts away what only an action uses, and the door where it was left. */
+  function rest() {
+    pen.visible = false;
+    paper.visible = false;
+    if (!door) return;
+    door.pivot.rotation.y = doorHeld ? DOOR.open : 0;
+    door.handle.position.y = DOOR_ACTION.handleY * RIG.scale;
+    door.handle.rotation.z = 0;
   }
 
   const env = {
@@ -1741,40 +2786,69 @@ export function createEnvironment() {
     get timeOfDay() { return settings.timeOfDay; },
 
     /** Whether the characters are in a set rather than the open field. */
-    get active() { return settings.location !== OPEN_FIELD; },
+    get active() { return shown.location !== OPEN_FIELD; },
+
+    /** Takes vehicles to the city street, and everybody back to the chosen location. */
+    setDriving(value) {
+      driving = Boolean(value);
+      return refresh();
+    },
+
+    /** Where the characters stand: the open middle of the stage. */
+    get characterAnchor() {
+      if (!env.active) return { x: 0, y: 0, z: 0 };
+      return { ...CHARACTER_SPOT, y: LOCATIONS[shown.location].lift ?? 0 };
+    },
+    /** On the sidewalk of city_street, null elsewhere. */
+    get sidewalkAnchor() { return shown.location === VEHICLE_LOCATION ? env.characterAnchor : null; },
+    /** In front of the door, for open_door. Null where there is none. */
+    get doorAnchor() {
+      if (!door) return null;
+      return { position: new THREE.Vector3(door.x - DOOR.width / 2 + 1.8, door.y, BACK + 1.5), rotationY: Math.PI };
+    },
+    /** The middle of a seat's front edge: { position, rotationY, desk }. Null without one. */
+    get seatAnchor() { return seat; },
+    /** On top of a mattress, with the feet towards `rotationY`. Null without one. */
+    get bedAnchor() { return bed; },
+
+    /** Framing for this location at an aspect ratio: { fov, zoom, y, above }. */
+    defaultCameraPose(aspect) {
+      const { fov, tallFov, ...pose } = { ...CAMERA_POSE, ...LOCATIONS[shown.location]?.camera };
+      return { ...pose, fov: lerp(tallFov, fov, THREE.MathUtils.smoothstep(aspect, 0.5625, 1.4)) };
+    },
 
     /** Whether there is a door for open_door. */
     get hasDoor() { return Boolean(door); },
 
-    /** Only streets, yards and the garage have room for a vehicle. */
-    get fitsVehicles() { return LOCATIONS[settings.location]?.clear !== undefined; },
+    /** Keeps the door open, or closed. It lasts until the location changes. */
+    setDoorOpen(isOpen) {
+      doorHeld = Boolean(isOpen);
+      rest();
+    },
 
     /** Colors of the lights, the sky and the ground. The scene applies them. */
     get look() { return look; },
 
-    /** The open field's look at the same time of day, for vehicles that fit nowhere else. */
-    get fieldLook() { return fieldLook(settings.timeOfDay); },
+    /** Call this first in every frame, before the others here. */
+    update(time) {
+      rest();
+      blinking.forEach((group, i) => {
+        group.visible = Math.floor(time / 0.5) % 2 === i;
+      });
+    },
 
-    /**
-     * Makes room for a vehicle at the origin. `reach` is how far it gets from there, and
-     * `tanX` half the width of the picture at a distance of 1. `size` is how much farther
-     * away the camera is than usual.
-     */
-    frameVehicle({ reach, distance, tanX, size }) {
-      const { clear: room, far } = LOCATIONS[settings.location];
-      const halfWidth = far ? 23 : 5.4;
-      const scale = Math.max(1, ((distance + reach + 6) * tanX) / halfWidth);
-      set.scale.setScalar(scale);
-      set.position.z = -Math.max(0, reach + 0.6 - room * scale);
-      sky.scale.setScalar(Math.max(1, size));
-      lamp.position.set(0, 9 * size, 3.5 * size);
-      lamp.target.position.set(0, 0, 0);
+    /** Turns the street so that a vehicle at the origin, turned by `yaw`, drives in its lane. */
+    frameVehicle({ yaw }) {
+      const turn = Math.PI / 2 + yaw;
+      set.rotation.y = turn;
+      set.position.set(-STREET.lane * Math.sin(turn), 0, -STREET.lane * Math.cos(turn));
       nearby.visible = false;
     },
 
     /**
      * Poses a hero `time` seconds into open_door at the set's own door, and swings it with
-     * him. Returns where he is and the `orbit` of a camera that sees both.
+     * him from 0 to 85 degrees. Returns where he is, and the `orbit` of a camera that sees
+     * both.
      */
     useDoor(hero, time) {
       const { x, z, handleX, handleY, handleZ, leverTurn, pushed, angle, pressed } = DOOR_ACTION;
@@ -1782,35 +2856,86 @@ export function createEnvironment() {
       const wide = tall * hero.width;
       // He stands where his hand meets the lever.
       const stand = new THREE.Vector3(
-        -handleX * DOOR_SCALE - (x - handleX) * wide,
+        -DOOR.handle - (x - handleX) * wide,
         0,
-        -handleZ * DOOR_SCALE - (z - handleZ) * tall,
-      ).applyAxisAngle(UP, door.turn).add(door.hinge);
-      hero.setAction('open_door', time, { turn: door.turn, x: stand.x });
+        -DOOR.grip - (z - handleZ) * tall,
+      ).applyAxisAngle(UP, Math.PI).add(door.object.position);
+      hero.setAction('open_door', time, { turn: Math.PI, x: stand.x });
       hero.object.position.y += stand.y;
       hero.object.position.z = stand.z;
 
-      // The lever moves as far as his arm does, whatever his size.
-      const push = Math.asin(Math.min(1, (Math.sin(pushed(time)) * tall) / DOOR_SCALE));
-      door.swinging.rotation.y = push + angle(time) - pushed(time);
+      // His hand takes it the first bit of the way, and then it swings on by itself.
+      const reach = (at) => Math.asin(Math.min(1, (Math.sin(pushed(at)) * (handleX - 0.1) * tall) / DOOR.handle));
+      const last = 10;
+      const swung = (angle(time) - pushed(time)) / (angle(last) - pushed(last));
+      const push = reach(time);
+      door.pivot.rotation.y = push + (DOOR.open - push) * swung;
       door.handle.position.y = handleY * tall;
       door.handle.rotation.z = leverTurn * pressed(time);
-      return { position: stand, orbit: door.orbit };
+      return { position: stand, orbit: 0.7 };
     },
 
-    closeDoor() {
-      if (!door) return;
-      door.swinging.rotation.y = 0;
-      door.handle.position.y = DOOR_ACTION.handleY * DOOR_SCALE;
-      door.handle.rotation.z = 0;
+    /** Poses a hero for sit, stand or write on the set's own seat. Returns where he is. */
+    useSeat(hero, name, time) {
+      const tall = RIG.scale * hero.height;
+      const { position: edge, rotationY: turn } = seat;
+      const base = edge.y - SEAT;
+      const forward = new THREE.Vector3(Math.sin(turn), 0, Math.cos(turn));
+      const root = edge.clone().addScaledVector(forward, 0.2).setY(base);
+      const pose = { turn, x: root.x };
+      if (name === 'write') {
+        // The desk is higher above the seat than in the action's own props.
+        const lean = 0.2;
+        const raise = (TABLE - SEAT) / tall - 0.41;
+        const { leftY, leftZ, rightY, rightZ } = actionPose(name, time);
+        Object.assign(pose, {
+          leftY: leftY + raise * Math.cos(lean), leftZ: leftZ - raise * Math.sin(lean),
+          rightY: rightY + raise * Math.cos(lean), rightZ: rightZ - raise * Math.sin(lean),
+        });
+      }
+      hero.setAction(name, time, pose);
+      // His feet only leave the floor once he sits.
+      const seated = { sit: progress(time, 0.5, 1.4), stand: 1 - progress(time, 0.4, 1.4) }[name] ?? 1;
+      hero.object.position.y += base + (SEAT - 0.42 * tall) * seated;
+      hero.object.position.z = root.z;
+      if (name === 'write') {
+        holdPen(hero, (TABLE + base - hero.object.position.y) / tall);
+        paper.visible = true;
+        paper.position.copy(root).addScaledVector(forward, 0.5).setY(TABLE + base);
+        paper.rotation.y = turn;
+      }
+      // Seats that face the side are seen from there.
+      const orbit = Math.abs(turn) > 1 ? turn * 0.62 : turn * 0.3;
+      return { position: root.clone().setY(base + 0.3), orbit };
+    },
+
+    /** Poses a hero for sleep or stretch on top of the set's own bed. Returns where he is. */
+    useBed(hero, name, time) {
+      const { position, rotationY } = bed;
+      const asleep = name === 'sleep';
+      // Everybody's head lands on the pillow, whatever their height.
+      const x = asleep ? position.x - 1.28 * (1 - hero.height) : position.x + 0.5;
+      hero.setAction(name, time, { turn: asleep ? rotationY : 0.15, x });
+      const lift = asleep ? SEAT - 0.42 * RIG.scale * hero.height : SEAT;
+      hero.object.position.y += lift;
+      hero.object.position.z = position.z;
+      return { position: new THREE.Vector3(x, lift, position.z), orbit: 0 };
     },
   };
+
+  /** The pen leans back over his hand, with its nib on a desk `deskY` above his root. */
+  function holdPen(hero, deskY) {
+    const nib = 0.16;
+    const lean = new THREE.Vector3(-0.3, 0.8, -0.4).normalize();
+    const grip = hero.rightHandGrip;
+    grip.add(pen);
+    grip.parent.updateMatrix();
+    const above = grip.position.clone().applyMatrix4(grip.parent.matrix).y - deskY - 0.014;
+    const axis = lean.clone().applyQuaternion(grip.parent.quaternion.clone().invert());
+    pen.position.copy(axis).multiplyScalar(nib - above / lean.y);
+    pen.quaternion.setFromUnitVectors(UP, axis);
+    pen.visible = true;
+  }
+
   return build();
 }
-
-/** Props that come in a color of their own, like wood. Accents go to all the others. */
-const OWN_COLOR = new Set([
-  'trash_can', 'window', 'bookshelf', 'bench', 'chair', 'coffee_table', 'tv_stand', 'fridge', 'dining_table',
-  'nightstand', 'dresser', 'wardrobe', 'teacher_desk', 'student_desk', 'fruit_stand', 'office_desk', 'filing_cabinet',
-  'medical_cabinet', 'garage_door', 'workbench', 'tool_chest', 'shop_lamp', 'tree', 'bush', 'picket_fence', 'fire_hydrant',
-]);
