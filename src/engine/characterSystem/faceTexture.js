@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { OUTLINE_COLOR as INK } from './toon.js';
 
 /*
  * Cartoon faces drawn on a canvas and wrapped around the front of a round head.
@@ -12,9 +13,8 @@ const SIZE = 1024;
 /** How much of the head the canvas covers, in radians from the front. Beyond it is plain skin. */
 const COVERAGE = THREE.MathUtils.degToRad(75);
 
-const INK = '#1B1D36'; // Dark indigo, like the outlines.
-const IRIS_GLOW = '#563A85';
-const MOUTH = '#4A1230';
+const IRIS_GLOW = '#4A2A96';
+const MOUTH = '#3D0C48';
 const TONGUE = '#F0717F';
 const TEETH = '#FFFFFF';
 const BLUSH = '#FF9FB0';
@@ -420,8 +420,9 @@ function fillEllipse(ctx, x, y, rx, ry, color) {
 function drawEye(ctx, face, side) {
   const x = side * 146;
   const y = 4;
-  const rx = face.eyeW * (1 + side * face.eyeSkew);
-  const ry = face.eyeH * (1 + side * face.eyeSkew);
+  // Rounder than the numbers say, and almost all ink.
+  const rx = face.eyeW * 1.06 * (1 + side * face.eyeSkew);
+  const ry = face.eyeH * 0.84 * (1 + side * face.eyeSkew);
   const lid = Math.max(THREE.MathUtils.clamp(face.lid + side * face.lidSkew, 0, 1), face.blink);
   const line = 13;
 
@@ -477,7 +478,7 @@ function drawEye(ctx, face, side) {
   const glow = ctx.createLinearGradient(0, py, 0, py + irisH);
   glow.addColorStop(0, INK);
   glow.addColorStop(1, IRIS_GLOW);
-  fillEllipse(ctx, px, py + irisH * 0.46, irisW * 0.76, irisH * 0.46, glow);
+  fillEllipse(ctx, px, py + irisH * 0.56, irisW * 0.66, irisH * 0.34, glow);
   if (face.tears > 0.01) {
     ctx.globalAlpha = eyeAlpha * face.tears * 0.85;
     fillEllipse(ctx, x, y + ry * 0.94, rx * 0.95, ry * 0.3, WATER);
@@ -492,8 +493,8 @@ function drawEye(ctx, face, side) {
   // Shine. A lowered lid pushes the big dot down so it stays visible.
   const shineY = py - irisH * 0.42 + lid * irisH * 0.9;
   ctx.globalAlpha = pupil;
-  fillEllipse(ctx, px - irisW * 0.28, shineY, irisW * 0.32, irisH * 0.25, '#FFFFFF');
-  fillEllipse(ctx, px + irisW * 0.36, py + irisH * 0.44, irisW * 0.17, irisH * 0.11, '#FFFFFF');
+  fillEllipse(ctx, px - irisW * 0.28, shineY, irisW * 0.25, irisH * 0.2, '#FFFFFF');
+  fillEllipse(ctx, px + irisW * 0.34, py + irisH * 0.4, irisW * 0.11, irisH * 0.08, '#FFFFFF');
   ctx.globalAlpha = eyeAlpha;
   if (face.sparkle > 0.01) {
     drawStar(ctx, x + rx * 0.34, y - ry * 0.28, 25 * face.sparkle);
@@ -617,6 +618,11 @@ function traceWavy(path, [x0, y0, x1, y1, x2, y2, x3, y3], ripple) {
 
 function drawMouth(ctx, face) {
   const { mouthW: w, mouthY: y } = face;
+  // Small next to the eyes.
+  ctx.save();
+  ctx.translate(0, y);
+  ctx.scale(0.86, 0.86);
+  ctx.translate(0, -y);
   const left = y + face.cornerL;
   const right = y + face.cornerR;
   // A cubic's middle only reaches 3/4 of the way to its control points.
@@ -673,6 +679,7 @@ function drawMouth(ctx, face) {
   }
   ctx.restore();
   ctx.strokeStyle = INK;
-  ctx.lineWidth = 15;
+  ctx.lineWidth = 17;
   ctx.stroke(mouth);
+  ctx.restore();
 }

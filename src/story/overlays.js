@@ -6,8 +6,9 @@
  * Bangla conjuncts come out right.
  */
 
+import { OUTLINE_COLOR as INK } from '../engine/characterSystem/toon.js';
+
 export const FONT = '"Baloo Da 2"';
-const INK = '#1B1D36';
 const GOLD = '#FFC93C';
 const TAU = Math.PI * 2;
 

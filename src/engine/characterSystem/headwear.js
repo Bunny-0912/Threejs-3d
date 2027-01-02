@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { blobGeometry, toonMaterial, toonMesh, tubeGeometry } from './toon.js';
+import { blobGeometry, hairMaterial, toonMaterial, toonMesh, tubeGeometry } from './toon.js';
 
 /*
  * Hair, hats and glasses. Everything is measured from the middle of the round head and
@@ -378,7 +378,7 @@ function createHair(R, style, color) {
   const { region, parts, extras } = HAIR_STYLES[style];
   const geometry = mergeGeometries([capGeometry(R, region), ...parts(R, region)]);
   const group = new THREE.Group();
-  group.add(toonMesh(geometry, toonMaterial(color), { receiveShadow: false }));
+  group.add(toonMesh(geometry, hairMaterial(color, { strands: style !== 'curly' }), { receiveShadow: false }));
   if (extras) group.add(...extras(R));
   return group;
 }

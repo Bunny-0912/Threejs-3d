@@ -222,7 +222,7 @@ function dragOf(pose, trail) {
 function clothMaterials(outfit) {
   return {
     hoodie: toonMaterial(outfit.top),
-    sleeves: clothMaterial(outfit.sleeves ?? outfit.top),
+    sleeves: clothMaterial(outfit.sleeves ?? outfit.top, { gloss: true }),
     joggers: clothMaterial(outfit.pants),
     skirt: toonMaterial(outfit.skirt?.color ?? outfit.pants),
     sneaker: toonMaterial(outfit.shoes),

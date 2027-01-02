@@ -3,7 +3,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /* Building blocks for the cartoon look: cel shading, ink outlines and soft shapes. */
 
-export const OUTLINE_COLOR = '#1B1D36';
+export const OUTLINE_COLOR = '#240A5C';
 
 /**
  * Brightness ramp: 0 faces away from the light, 0.5 is side-on and 1 faces it. Each of
@@ -107,18 +107,55 @@ export function toonMaterial(color, options = {}) {
   return new THREE.MeshToonMaterial({ color, gradientMap: banded, toneMapped: false, ...options });
 }
 
+/** 1 between `from` and `to`, with soft ends. */
+const STROKE = `float stroke(float at, float from, float to) {
+  return smoothstep(from, from + 0.015, at) * (1.0 - smoothstep(to - 0.015, to, at));
+}`;
+
+/**
+ * Hair with fine lines from the crown to the tips, and a few glossy strokes where the light
+ * falls on it. Black hair gets lighter lines. `strands` is off for curls.
+ */
+export function hairMaterial(color, { strands = true } = {}) {
+  const material = toonMaterial(color);
+  if (!strands) return material;
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = `varying vec3 vHair;\n${shader.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\nvHair = position;');
+    shader.fragmentShader = `varying vec3 vHair;\n${STROKE}\n${shader.fragmentShader}`.replace('#include <map_fragment>', `#include <map_fragment>
+      // Around the crown, which lies a little to the back, and down from it.
+      vec3 crown = vec3(0.0, 0.94, -0.34);
+      vec3 front = vec3(0.0, 0.34, 0.94);
+      vec3 way = normalize(vHair);
+      float down = acos(clamp(dot(way, crown), -1.0, 1.0));
+      float turn = atan(way.x, dot(way, front)) * 34.0 / 6.283185;
+      float strand = floor(turn);
+      float chance = fract(sin(strand * 12.9898) * 43758.5453);
+      // From the middle of the strand, as a length on the head.
+      float off = abs(fract(turn) - 0.5 - 0.3 * (chance - 0.5)) * 6.283185 / 34.0 * sin(down) * length(vHair);
+      float soft = fwidth(length(vHair.xz)) + 0.002;
+      float line = (1.0 - smoothstep(0.003, 0.003 + soft, off)) * stroke(down, 0.18 + 0.35 * chance, 3.0);
+      float shine = (1.0 - smoothstep(0.011, 0.011 + soft, off)) * step(0.72, chance) * stroke(down, 0.62, 0.95);
+      float dark = 1.0 - smoothstep(0.02, 0.06, dot(diffuseColor.rgb, vec3(0.33)));
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * 0.45, diffuseColor.rgb + 0.05, dark), 0.75 * line);
+      diffuseColor.rgb = mix(diffuseColor.rgb, sqrt(diffuseColor.rgb), 0.55 * shine);`);
+  };
+  material.customProgramCacheKey = () => 'hair';
+  return material;
+}
+
 /**
  * Cloth for sleeves and trousers, with creases on the inside of a bent elbow or knee. The
  * limb says where in its `fold` attribute: how far along it a point is, from 0 to 1, how
  * much it faces the inside of the bend, and how sharp the bend is. Other meshes have none.
+ * `gloss` adds two light strokes along the upper left of the limb.
  */
-export function clothMaterial(color, options = {}) {
+export function clothMaterial(color, { gloss = false, ...options } = {}) {
   const material = toonMaterial(color, options);
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = `attribute vec3 fold;\nvarying vec3 vFold;\n${shader.vertexShader}`.replace(
       '#include <begin_vertex>', '#include <begin_vertex>\nvFold = fold;',
     );
-    shader.fragmentShader = `varying vec3 vFold;\n${shader.fragmentShader}`.replace(
+    shader.fragmentShader = `varying vec3 vFold;\n${STROKE}\n${shader.fragmentShader}`.replace(
       '#include <map_fragment>',
       `#include <map_fragment>
       float inside = smoothstep(-0.25, 0.75, vFold.y);
@@ -129,9 +166,13 @@ export function clothMaterial(color, options = {}) {
         line = max(line, 1.0 - smoothstep(0.003, 0.012, abs(vFold.x - at)));
       }
       float shade = 0.5 * (1.0 - smoothstep(0.0, 0.13, abs(vFold.x - 0.5))) * smoothstep(0.1, 1.0, vFold.y);
-      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.66, 0.64, 0.76), vFold.z * max(line * inside, shade));`,
+      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.66, 0.64, 0.76), vFold.z * max(line * inside, shade));
+      ${gloss ? `float lit = dot(normalize(vNormal).xy, vec2(-0.8, 0.6));
+      float along = max(stroke(vFold.x, 0.14, 0.34), stroke(vFold.x, 0.64, 0.75));
+      diffuseColor.rgb = mix(diffuseColor.rgb, sqrt(diffuseColor.rgb) * 0.9 + 0.1, 0.62 * along * (1.0 - smoothstep(0.06, 0.08, abs(lit - 0.46))));` : ''}`,
     );
   };
+  material.customProgramCacheKey = () => `cloth ${gloss}`;
   return material;
 }
 
@@ -152,12 +193,15 @@ export function outlineMaterial(width) {
   return material;
 }
 
+/** How bold the ink around people and the things they hold is. */
+const INK_WEIGHT = 1.4;
+
 /** A mesh with a shadow and, unless `outline` is 0, an ink outline. */
 export function toonMesh(geometry, material, { outline = 0.015, receiveShadow = true } = {}) {
   const mesh = new THREE.Mesh(geometry, material);
   mesh.castShadow = true;
   mesh.receiveShadow = receiveShadow;
-  if (outline > 0) mesh.add(new THREE.Mesh(geometry, outlineMaterial(outline)));
+  if (outline > 0) mesh.add(new THREE.Mesh(geometry, outlineMaterial(outline * INK_WEIGHT)));
   return mesh;
 }
 

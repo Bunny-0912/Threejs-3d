@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { OUTLINE_COLOR, paintRamp, toonMaterial } from '../engine/characterSystem/toon.js';
+import { paintRamp, toonMaterial } from '../engine/characterSystem/toon.js';
 import { PAINT_TILE, paintMaterial } from './paint.js';
 
 /*
@@ -163,16 +163,14 @@ export const isWood = (color) => {
 /** How much of the shading, the wood grain and the leaves a surface takes. */
 export const PAINTS = { brush: [0.02, 0, 0], wood: [0, 0.5, 0], leaf: [0, 0, 0.6], faint: [0, 0, 0], none: [0, 0, 0] };
 
-const HERE = new THREE.Vector3();
-
 /**
  * Collects the parts of a set and bakes them into a few meshes: a whole location then
  * takes no more draw calls than one character. Boxes and cylinders are placed by the
  * middle of their bottom, balls by their middle.
  *
- * Layers: 'solid' casts and receives shadows and gets a thin ink line in a dark shade of its
- * own color, 'floor' and 'wall' only receive shadows, 'glow' shines by itself and 'haze' is
- * see-through. Leaves, walls and everything far away stay without a line.
+ * Layers: 'solid' casts and receives shadows, 'floor' and 'wall' only
+ * receive them, 'glow' shines by itself and 'haze' is see-through. Sets have no ink lines:
+ * those are for people and what they hold.
  */
 export class Kit {
   constructor() {
@@ -196,9 +194,7 @@ export class Kit {
     const geometry = source.index ? source.toNonIndexed() : source;
     geometry.userData.round = source.type === 'SphereGeometry' || source.type === 'CylinderGeometry';
     geometry.userData.ball = source.type === 'SphereGeometry';
-    geometry.userData.type = source instanceof THREE.BoxGeometry ? 'box' : source.type === 'CylinderGeometry' ? 'cylinder' : 'other';
     this.paint(geometry, layer, matrix, color, paint);
-    if (layer === 'solid') this.hull(geometry, matrix, paint === 'leaf');
     if (color) {
       const { r, g, b } = new THREE.Color(color);
       const { count } = geometry.attributes.position;
@@ -219,29 +215,6 @@ export class Kit {
     } else if (matrix) geometry.applyMatrix4(matrix);
     geometry.applyMatrix4(this.matrix);
     this.parts[layer].push(geometry);
-  }
-
-  /** Which way each corner moves to make room for the ink line around a shape. */
-  hull(geometry, matrix, none) {
-    const { position, normal } = geometry.attributes;
-    const values = new Float32Array(position.count * 3);
-    if (!none) {
-      const { type } = geometry.userData;
-      geometry.computeBoundingBox();
-      const thin = geometry.boundingBox.getSize(new THREE.Vector3()).toArray().sort((a, b) => b - a)[0] < 0.35 ? 0.5 : 1;
-      const turn = matrix ? this.matrix.clone().multiply(matrix) : this.matrix;
-      const out = new THREE.Vector3();
-      for (let i = 0; i < position.count; i += 1) {
-        out.fromBufferAttribute(normal, i);
-        if (type === 'box') out.set(Math.sign(position.getX(i)), Math.sign(position.getY(i)), Math.sign(position.getZ(i)));
-        else if (type === 'cylinder') {
-          const round = Math.hypot(position.getX(i), position.getZ(i)) || 1;
-          out.set(position.getX(i) / round, Math.sign(position.getY(i)), position.getZ(i) / round);
-        }
-        out.multiplyScalar(thin).applyMatrix4(turn).sub(HERE.setFromMatrixPosition(turn)).toArray(values, i * 3);
-      }
-    }
-    geometry.setAttribute('hull', new THREE.BufferAttribute(values, 3));
   }
 
   /**
@@ -548,25 +521,10 @@ export class Kit {
       mesh.castShadow = layer === 'solid';
       mesh.receiveShadow = layer === 'floor' || layer === 'wall' || layer === 'solid';
       group.add(mesh);
-      if (layer === 'solid') group.add(new THREE.Mesh(mesh.geometry, materials.ink));
       for (const part of parts) part.dispose();
     }
     return group;
   }
-}
-
-/** The line around things: a dark shade of their own color, about as thin far away as close by. */
-function inkMaterial(options) {
-  const material = new THREE.MeshBasicMaterial({ ...options, vertexColors: true, toneMapped: false, side: THREE.BackSide });
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.ink = { value: new THREE.Color(OUTLINE_COLOR) };
-    shader.vertexShader = `attribute vec3 hull;\n${shader.vertexShader}`.replace('#include <begin_vertex>', `#include <begin_vertex>
-      transformed += hull * clamp(-0.0015 * (modelViewMatrix * vec4(position, 1.0)).z + 0.004, 0.0, 0.05);`);
-    shader.fragmentShader = `uniform vec3 ink;\n${shader.fragmentShader}`.replace('#include <color_fragment>', `#include <color_fragment>
-      diffuseColor.rgb = mix(ink, diffuseColor.rgb * 0.45, 0.4);`);
-  };
-  material.customProgramCacheKey = () => 'ink of sets';
-  return material;
 }
 
 /** One of each for all sets, so switching locations compiles nothing again. */
@@ -577,7 +535,6 @@ export function createMaterials(room, options = {}) {
     solid: toon,
     floor: toon,
     wall: toon,
-    ink: inkMaterial(options),
     glow: paintMaterial(basic({ vertexColors: true }), { room, corners: false }),
     haze: basic({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
   };

@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { mergeVertices, toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fromHips, hand, RIG } from '../engine/characterSystem/heroCharacter.js';
-import { outlineMaterial, toonMaterial } from '../engine/characterSystem/toon.js';
+import { toonMaterial } from '../engine/characterSystem/toon.js';
 
 /*
  * American vehicles for the toon characters.
@@ -26,7 +26,6 @@ const SIDES = [-1, 1];
 const TAU = Math.PI * 2;
 const wave = (time, period) => Math.sin((time / period) * TAU);
 
-const INK = { small: 0.01, car: 0.013, large: 0.021 };
 const YELLOW = '#FFC20E';
 const LAMP = '#FFF1B8';
 const RED = '#E8453C';
@@ -35,16 +34,6 @@ const DARK = '#3A3346';
 const GREY = '#8C90A3';
 
 /* ------------------------------ Building blocks --------------------------- */
-
-/** The same shape without split corners, so its outline has no cracks. */
-function hullOf(geometry) {
-  const hull = new THREE.BufferGeometry();
-  hull.setAttribute('position', geometry.attributes.position.clone());
-  if (geometry.index) hull.setIndex(geometry.index.clone());
-  const merged = mergeVertices(hull, 1e-4);
-  merged.computeVertexNormals();
-  return merged;
-}
 
 /** A closed shape from corners [z, y, radius]. */
 function roundedShape(corners) {
@@ -79,10 +68,8 @@ function slabGeometry(corners, width, bevel) {
 }
 
 /** Everything a vehicle is built with. Parts are added to `shell` unless told otherwise. */
-function createKit(color, ink) {
+function createKit(color) {
   const shell = new THREE.Group();
-  const inkMaterial = outlineMaterial(ink);
-  const thinInk = outlineMaterial(ink * 0.6);
   const paint = toonMaterial(color);
   const glass = new THREE.MeshBasicMaterial({
     color: '#CDEBFA', transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false, toneMapped: false,
@@ -95,12 +82,10 @@ function createKit(color, ink) {
   const wheels = [];
   const tickers = [];
 
-  /** `outline` is 1 for the normal ink, 0.6 for small parts and 0 for none. */
-  function add(geometry, material, [x, y, z] = [0, 0, 0], { parent = shell, outline = 1, shadow = true } = {}) {
+  function add(geometry, material, [x, y, z] = [0, 0, 0], { parent = shell, shadow = true } = {}) {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = shadow;
     mesh.receiveShadow = shadow;
-    if (outline > 0) mesh.add(new THREE.Mesh(hullOf(geometry), outline < 1 ? thinInk : inkMaterial));
     mesh.position.set(x, y, z);
     parent.add(mesh);
     return mesh;
@@ -123,13 +108,13 @@ function createKit(color, ink) {
 
     ball([rx, ry, rz], at, material, options = {}) {
       const geometry = new THREE.SphereGeometry(1, 20, 14).scale(rx, ry, rz);
-      return add(geometry, material, at, { outline: 0.6, ...options });
+      return add(geometry, material, at, options);
     },
 
     rod(from, to, radius, material, options = {}) {
       const along = to.clone().sub(from);
       const geometry = new THREE.CapsuleGeometry(radius, along.length(), 4, 12);
-      const mesh = add(geometry, material, from.clone().lerp(to, 0.5).toArray(), { outline: 0.6, ...options });
+      const mesh = add(geometry, material, from.clone().lerp(to, 0.5).toArray(), options);
       mesh.quaternion.setFromUnitVectors(UP, along.normalize());
       return mesh;
     },
@@ -149,19 +134,19 @@ function createKit(color, ink) {
       const spin = new THREE.Group();
       mount.add(spin);
       shell.add(mount);
-      const disc = (r, w, material, outline) => add(
-        new THREE.CylinderGeometry(r, r, w, 36).rotateZ(Math.PI / 2), material, [0, 0, 0], { parent: spin, outline },
+      const disc = (r, w, material) => add(
+        new THREE.CylinderGeometry(r, r, w, 36).rotateZ(Math.PI / 2), material, [0, 0, 0], { parent: spin },
       );
-      disc(radius, width, toon('#2E2938'), 1);
-      disc(radius * 0.64, width + 0.02, toon(hub), 0);
+      disc(radius, width, toon('#2E2938'));
+      disc(radius * 0.64, width + 0.02, toon(hub));
       const out = Math.sign(x) * (width / 2 + 0.012);
       for (let i = 0; i < 5; i += 1) {
         const hole = kit.ball([0.012, radius * 0.13, radius * 0.13], [
           out, Math.cos((i / 5) * TAU) * radius * 0.4, Math.sin((i / 5) * TAU) * radius * 0.4,
-        ], toon(DARK), { parent: spin, outline: 0 });
+        ], toon(DARK), { parent: spin });
         hole.castShadow = false;
       }
-      kit.ball([0.03, radius * 0.16, radius * 0.16], [out, 0, 0], toon('#F2F4F8'), { parent: spin, outline: 0 });
+      kit.ball([0.03, radius * 0.16, radius * 0.16], [out, 0, 0], toon('#F2F4F8'), { parent: spin });
       wheels.push({ mount, spin, radius, steers });
     },
 
@@ -205,7 +190,7 @@ function createKit(color, ink) {
       map.colorSpace = THREE.SRGBColorSpace;
       map.anisotropy = 8;
       const material = new THREE.MeshBasicMaterial({ map, transparent: !back, toneMapped: false });
-      const mesh = add(new THREE.PlaneGeometry(width, height), material, at, { parent, outline: 0, shadow: false });
+      const mesh = add(new THREE.PlaneGeometry(width, height), material, at, { parent, shadow: false });
       mesh.rotation.y = turn;
       return mesh;
     },
@@ -217,7 +202,7 @@ function createKit(color, ink) {
 
     /** A flat stripe or panel on both sides. */
     sidePanels([height, length], x, y, z, material) {
-      kit.both((side) => kit.box([0.016, height, length], [side * x, y, z], material, { outline: 0 }));
+      kit.both((side) => kit.box([0.016, height, length], [side * x, y, z], material));
     },
 
     /** A glowing lamp that flashes twice a second. `phase` 0.5 takes turns with 0. */
@@ -225,11 +210,11 @@ function createKit(color, ink) {
       const lit = new THREE.Color(color);
       const unlit = lit.clone().multiplyScalar(0.45);
       const lens = new THREE.MeshBasicMaterial({ color, toneMapped: false });
-      add(new RoundedBoxGeometry(...size, 2, Math.min(...size) * 0.35), lens, at, { parent, outline: 0.6 });
+      add(new RoundedBoxGeometry(...size, 2, Math.min(...size) * 0.35), lens, at, { parent });
       const glow = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false, toneMapped: false });
       const halos = [1, 1.7].map((spread) => {
         const reach = size.map((length) => length / 2 + 0.07 * spread);
-        return add(new THREE.SphereGeometry(1, 20, 14).scale(...reach), glow, at, { parent, outline: 0, shadow: false });
+        return add(new THREE.SphereGeometry(1, 20, 14).scale(...reach), glow, at, { parent, shadow: false });
       });
       tickers.push((time) => {
         const power = THREE.MathUtils.smoothstep(Math.sin((time * 2 + phase) * TAU), -0.25, 0.25);
@@ -243,7 +228,7 @@ function createKit(color, ink) {
       kit.box([width, 0.05, 0.2], [x, y + 0.025, z], toon(DARK));
       kit.beacon([x - width * 0.27, y + 0.105, z], [width * 0.42, 0.12, 0.17], '#FF2D3D', 0);
       kit.beacon([x + width * 0.27, y + 0.105, z], [width * 0.42, 0.12, 0.17], '#2D6BFF', 0.5);
-      kit.box([width * 0.1, 0.11, 0.17], [x, y + 0.1, z], toon('#FFFFFF'), { outline: 0.6 });
+      kit.box([width * 0.1, 0.11, 0.17], [x, y + 0.1, z], toon('#FFFFFF'));
     },
   };
   return kit;
@@ -283,21 +268,21 @@ function addBody(kit, {
     [...underside(from, to), [to, top], [from, top]], 0.08, kit.paint, { x: side * (W / 2 - 0.04), bevel: 0.02 },
   ));
   sidePanels(split, cowl, belt);
-  kit.box([W - 0.1, 0.06, cowl - split], [0, floor - 0.03, (cowl + split) / 2], dark, { outline: 0 });
+  kit.box([W - 0.1, 0.06, cowl - split], [0, floor - 0.03, (cowl + split) / 2], dark);
   if (Array.isArray(rear)) kit.slab([...underside(tail, split), ...rear], W, kit.paint);
   else kit.box([W - 0.06, belt - y0, 0.07], [0, (belt + y0) / 2, split], kit.paint);
   if (rear === 'bed') {
     sidePanels(tail, split, belt);
     kit.box([W - 0.04, belt - y0 - 0.1, 0.07], [0, (belt + y0) / 2 + 0.05, tail + 0.035], kit.paint);
-    kit.box([W - 0.12, 0.06, split - tail - 0.06], [0, y0 + 0.22, (split + tail) / 2], dark, { outline: 0 });
+    kit.box([W - 0.12, 0.06, split - tail - 0.06], [0, y0 + 0.22, (split + tail) / 2], dark);
   }
   for (const axle of axles) {
     kit.axle(axle, r, tire, W, { steers: axle === Math.max(...axles), hub });
-    kit.box([W - 2 * tire - 0.1, 0.16, 0.16], [0, r, axle], dark, { outline: 0 });
+    kit.box([W - 2 * tire - 0.1, 0.16, 0.16], [0, r, axle], dark);
   }
 
   // The dashboard, just under the windshield.
-  kit.box([W - 0.18, 0.15, 0.26], [0, belt - 0.07, cowl - 0.1], dark, { outline: 0.6 });
+  kit.box([W - 0.18, 0.15, 0.26], [0, belt - 0.07, cowl - 0.1], dark);
 
   const gx = W / 2 - 0.06;
   if (!open) {
@@ -310,7 +295,7 @@ function addBody(kit, {
     );
     const pane = (width, [z, y], [toZ, toY]) => {
       const mesh = kit.add(new THREE.PlaneGeometry(width, Math.hypot(toZ - z, toY - y)), kit.glass, [0, (y + toY) / 2, (z + toZ) / 2], {
-        outline: 0, shadow: false,
+        shadow: false,
       });
       mesh.rotation.x = Math.atan2(toZ - z, toY - y);
     };
@@ -321,7 +306,7 @@ function addBody(kit, {
       post(side, rearBase, topRear);
       for (const z of pillars) post(side, z, z);
       const window = new THREE.ShapeGeometry(roundedShape([[rearBase, belt], [cowl, belt], [topFront, top], [topRear, top]]));
-      kit.add(window.rotateY(-Math.PI / 2), kit.glass, [side * gx, 0, 0], { outline: 0, shadow: false });
+      kit.add(window.rotateY(-Math.PI / 2), kit.glass, [side * gx, 0, 0], { shadow: false });
     });
   }
   return { side: W / 2 + 0.004, ceiling: open ? Infinity : roofY - roofT };
@@ -333,14 +318,14 @@ function addEnds(kit, { W, nose, tail, lampY, tailY = lampY, bumperY, lamp = 0.1
   kit.box([W + 0.04, 0.15, 0.16], [0, bumperY, nose + 0.01], chrome);
   kit.box([W + 0.04, 0.15, 0.16], [0, bumperY, tail - 0.01], chrome);
   const [width, height] = grille;
-  kit.box([width, height, 0.05], [0, grilleY, nose], kit.toon(DARK), { outline: 0.6 });
+  kit.box([width, height, 0.05], [0, grilleY, nose], kit.toon(DARK));
   for (const share of [-0.22, 0.22]) {
-    kit.box([width * 0.94, height * 0.14, 0.03], [0, grilleY + share * height, nose + 0.025], kit.toon(SILVER), { outline: 0 });
+    kit.box([width * 0.94, height * 0.14, 0.03], [0, grilleY + share * height, nose + 0.025], kit.toon(SILVER));
   }
   kit.both((side) => {
     kit.ball([lamp, lamp, 0.05], [side * (W / 2 - lamp - 0.1), lampY, nose], kit.toon(LAMP));
-    kit.box([0.06, 0.06, 0.04], [side * (W / 2 - 0.06), lampY - lamp - 0.05, nose], kit.toon('#FF9F1C'), { outline: 0.6 });
-    kit.box([0.14, 0.18, 0.05], [side * (W / 2 - 0.15), tailY, tail], kit.toon(RED), { outline: 0.6 });
+    kit.box([0.06, 0.06, 0.04], [side * (W / 2 - 0.06), lampY - lamp - 0.05, nose], kit.toon('#FF9F1C'));
+    kit.box([0.14, 0.18, 0.05], [side * (W / 2 - 0.15), tailY, tail], kit.toon(RED));
   });
   if (plate) {
     kit.sign('USA 1776', [0.34, 0.15], [0, bumperY, nose + 0.1], 0, { ink: '#1D3F8F', back: '#FFFFFF' });
@@ -356,14 +341,14 @@ function addDoors(kit, { side, y0, belt, doors, mirror, skip = () => false }) {
     kit.both((which) => {
       if (skip(which, from)) return;
       for (const z of [from, to]) {
-        kit.box([0.014, height, 0.014], [which * side, y0 + 0.06 + height / 2, z], dark, { outline: 0 });
+        kit.box([0.014, height, 0.014], [which * side, y0 + 0.06 + height / 2, z], dark);
       }
-      kit.box([0.05, 0.035, 0.14], [which * (side + 0.01), belt - 0.12, from + 0.14], kit.toon(SILVER), { outline: 0.6 });
+      kit.box([0.05, 0.035, 0.14], [which * (side + 0.01), belt - 0.12, from + 0.14], kit.toon(SILVER));
     });
   }
   kit.both((which) => {
     kit.ball([0.07, 0.085, 0.05], [which * (side + 0.08), belt + 0.1, mirror], kit.paint);
-    kit.box([0.1, 0.03, 0.03], [which * (side + 0.02), belt + 0.06, mirror], dark, { outline: 0 });
+    kit.box([0.1, 0.03, 0.03], [which * (side + 0.02), belt + 0.06, mirror], dark);
   });
 }
 
@@ -415,7 +400,7 @@ function buildSUV(kit) {
   addBench(kit, -0.7, 1.6, 0.56);
   kit.both((which) => {
     kit.rod(vec(which * 0.74, 1.8, -1.7), vec(which * 0.74, 1.8, 0.5), 0.025, kit.toon(DARK));
-    kit.box([0.1, 0.05, 1.9], [which * (side + 0.02), 0.25, 0.05], kit.toon(DARK), { outline: 0.6 }); // Running board.
+    kit.box([0.1, 0.05, 1.9], [which * (side + 0.02), 0.25, 0.05], kit.toon(DARK)); // Running board.
   });
   return { driver: { x: 0.44, floor: 0.2, ceiling, wheel: { y: 0.92, z: 0.58, radius: 0.15, tilt: 0.35 }, arms: 0.6 } };
 }
@@ -430,8 +415,8 @@ function buildPickup(kit) {
   addEnds(kit, { ...body, lampY: 0.68, bumperY: 0.42, grille: [1, 0.26] });
   addDoors(kit, { side, y0: body.y0, belt: body.belt, doors: [[-0.5, 1.08]], mirror: 0.95 });
   kit.both((which) => {
-    kit.box([0.3, 0.3, 0.94], [which * 0.74, 0.66, -1.65], kit.toon(DARK), { outline: 0 }); // Wheel wells.
-    kit.box([0.12, 0.05, 1.96], [which * 0.92, 0.92, -1.6], kit.toon(DARK), { outline: 0.6 }); // Bed rails.
+    kit.box([0.3, 0.3, 0.94], [which * 0.74, 0.66, -1.65], kit.toon(DARK)); // Wheel wells.
+    kit.box([0.12, 0.05, 1.96], [which * 0.92, 0.92, -1.6], kit.toon(DARK)); // Bed rails.
   });
   kit.sign('PICKUP', [0.9, 0.2], [0, 0.72, body.tail - 0.008], Math.PI, { ink: '#FFFFFF' });
   // Something to haul.
@@ -450,13 +435,13 @@ function buildSportsCar(kit) {
   const { side } = addBody(kit, body);
   addEnds(kit, { ...body, lampY: 0.5, tailY: 0.6, bumperY: 0.24, lamp: 0.085, grille: [0.7, 0.12], grilleY: 0.42, bumper: DARK });
   addDoors(kit, { side, y0: body.y0, belt: body.belt, doors: [[-0.4, 0.86]], mirror: 0.72 });
-  for (const x of [-0.16, 0.16]) kit.slab([[0.96, 0.742], [2.1, 0.68], [2.1, 0.7], [0.96, 0.765]], 0.16, kit.toon('#FFFFFF'), { x, bevel: 0.003, outline: 0 });
+  for (const x of [-0.16, 0.16]) kit.slab([[0.96, 0.742], [2.1, 0.68], [2.1, 0.7], [0.96, 0.765]], 0.16, kit.toon('#FFFFFF'), { x, bevel: 0.003 });
   // Windshield and its frame.
   const [low, high] = [vec(0, 0.74, 0.88), vec(0, 1.16, 0.62)];
   const at = (x, point) => point.clone().setX(x);
   kit.both((which) => kit.rod(at(which * 0.84, low), at(which * 0.78, high), 0.028, kit.toon(DARK)));
   kit.rod(at(-0.78, high), at(0.78, high), 0.028, kit.toon(DARK));
-  const screen = kit.add(new THREE.PlaneGeometry(1.6, low.distanceTo(high)), kit.glass, low.clone().lerp(high, 0.5).toArray(), { outline: 0, shadow: false });
+  const screen = kit.add(new THREE.PlaneGeometry(1.6, low.distanceTo(high)), kit.glass, low.clone().lerp(high, 0.5).toArray(), { shadow: false });
   screen.rotation.x = Math.atan2(high.z - low.z, high.y - low.y);
   // Roll hoops and a spoiler.
   for (const x of [-0.42, 0.42]) {
@@ -475,7 +460,7 @@ function buildLimousine(kit) {
   kit.sidePanels([0.035, 5], side, 0.5, -1.25, kit.toon(SILVER));
   kit.both((which) => { // Little flags, as on a state car.
     kit.rod(vec(which * 0.78, 0.72, 1.98), vec(which * 0.78, 1.08, 1.98), 0.012, kit.toon(SILVER));
-    kit.box([0.014, 0.15, 0.24], [which * 0.78, 1, 1.85], kit.toon(which > 0 ? '#3D5FC4' : RED), { outline: 0.6 });
+    kit.box([0.014, 0.15, 0.24], [which * 0.78, 1, 1.85], kit.toon(which > 0 ? '#3D5FC4' : RED));
   });
   return { driver };
 }
@@ -518,10 +503,10 @@ function buildAmbulance(kit) {
   kit.sidePanels([0.16, 1.4], side, 0.92, 0.86, red);
   kit.sideSigns('AMBULANCE', [1.7, 0.3], side + 0.006, 1.62, -1.1);
   kit.both((which) => { // A red cross.
-    kit.box([0.016, 0.42, 0.14], [which * side, 2.14, -1.1], red, { outline: 0 });
-    kit.box([0.018, 0.14, 0.42], [which * side, 2.14, -1.1], red, { outline: 0 });
-    kit.box([0.62, 1.7, 0.02], [which * 0.36, 1.5, body.tail], kit.toon('#F1F4FA'), { outline: 0.6 }); // Rear doors.
-    kit.box([0.4, 0.4, 0.03], [which * 0.36, 1.95, body.tail - 0.01], kit.toon('#8FC4E0'), { outline: 0.6 });
+    kit.box([0.016, 0.42, 0.14], [which * side, 2.14, -1.1], red);
+    kit.box([0.018, 0.14, 0.42], [which * side, 2.14, -1.1], red);
+    kit.box([0.62, 1.7, 0.02], [which * 0.36, 1.5, body.tail], kit.toon('#F1F4FA')); // Rear doors.
+    kit.box([0.4, 0.4, 0.03], [which * 0.36, 1.95, body.tail - 0.01], kit.toon('#8FC4E0'));
   });
   kit.sign('AMBULANCE', [1.2, 0.17], [0, 1.06, 2.3], 0, { ink: RED }).rotation.x = -1.44; // On the hood.
   kit.lightbar(body.roofY, 0.85, 1.5);
@@ -545,8 +530,8 @@ function buildDeliveryVan(kit) {
   kit.sidePanels([0.1, 2.7], side, 1.18, -1.2, gold);
   kit.sideSigns('EXPRESS', [1.7, 0.4], side + 0.006, 1.86, -1.2, { ink: '#FFFFFF' });
   kit.sideSigns('DELIVERY', [1.2, 0.2], side + 0.006, 1.46, -1.2, { ink: YELLOW });
-  kit.box([1.5, 1.8, 0.03], [0, 1.5, body.tail], kit.toon('#E7E2DA'), { outline: 0.6 }); // Roller door.
-  for (let i = 0; i < 5; i += 1) kit.box([1.46, 0.02, 0.02], [0, 0.9 + i * 0.3, body.tail - 0.02], kit.toon(GREY), { outline: 0 });
+  kit.box([1.5, 1.8, 0.03], [0, 1.5, body.tail], kit.toon('#E7E2DA')); // Roller door.
+  for (let i = 0; i < 5; i += 1) kit.box([1.46, 0.02, 0.02], [0, 0.9 + i * 0.3, body.tail - 0.02], kit.toon(GREY));
   return { driver: { x: 0.48, floor: 0.54, ceiling, wheel: { y: 1.2, z: 1.16, radius: 0.17, tilt: 0.6 } } };
 }
 
@@ -616,11 +601,11 @@ function buildSchoolBus(kit) {
     kit.ball([0.09, 0.12, 0.05], [which * 1.05, 1.46, 3.46], black);
   });
   // The folding door is on the curb's side, and the stop sign on the driver's.
-  kit.box([0.03, 1.7, 0.8], [-side - 0.01, 1.42, 1.85], black, { outline: 0.6 });
-  for (const z of [1.66, 2.04]) kit.box([0.03, 1.5, 0.3], [-side - 0.025, 1.42, z], kit.toon('#8FC4E0'), { outline: 0 });
+  kit.box([0.03, 1.7, 0.8], [-side - 0.01, 1.42, 1.85], black);
+  for (const z of [1.66, 2.04]) kit.box([0.03, 1.5, 0.3], [-side - 0.025, 1.42, z], kit.toon('#8FC4E0'));
   const stop = new THREE.CylinderGeometry(0.24, 0.24, 0.03, 8).rotateY(Math.PI / 8).rotateX(Math.PI / 2);
-  kit.add(stop, kit.toon(RED), [side + 0.3, 1.02, 0.9], { outline: 0.6 });
-  kit.box([0.14, 0.05, 0.04], [side + 0.04, 1.02, 0.9], black, { outline: 0 });
+  kit.add(stop, kit.toon(RED), [side + 0.3, 1.02, 0.9]);
+  kit.box([0.14, 0.05, 0.04], [side + 0.04, 1.02, 0.9], black);
   for (const [z, turn] of [[0.92, 0], [0.88, Math.PI]]) kit.sign('STOP', [0.38, 0.15], [side + 0.3, 1.02, z], turn, { ink: '#FFFFFF' });
   addBusSeats(kit, -2.8, 0.7, body.floor, '#3F7D5A');
   return { driver: { x: 0.58, floor: 0.72, ceiling, wheel: { y: 1.38, z: 1.86, radius: 0.19, tilt: 0.85 } } };
@@ -638,12 +623,12 @@ function buildCityBus(kit) {
   addEnds(kit, { ...body, lampY: 0.72, tailY: 0.85, bumperY: 0.42, lamp: 0.11, grille: [0.9, 0.12], bumper: DARK });
   addDoors(kit, { side, y0: body.y0, belt: body.belt, doors: [], mirror: 3.78 });
   kit.sidePanels([0.14, 7.3], side, 1.0, 0.1, kit.toon('#FFFFFF'));
-  kit.box([1.7, 0.3, 0.04], [0, 2.64, 3.79], black, { outline: 0.6 }); // The destination.
+  kit.box([1.7, 0.3, 0.04], [0, 2.64, 3.79], black); // The destination.
   kit.sign('25 DOWNTOWN', [1.6, 0.22], [0, 2.64, 3.82], 0, { ink: '#FFB627' });
   kit.sideSigns('CITY TRANSIT', [2.2, 0.27], side - 0.01, 2.62, 0.4, { ink: '#1D3F8F' });
   for (const z of [3, -0.6]) { // Doors, on the curb's side.
-    kit.box([0.03, 1.95, 1], [-side - 0.01, 1.36, z], black, { outline: 0.6 });
-    for (const shift of [-0.24, 0.24]) kit.box([0.03, 1.75, 0.4], [-side - 0.025, 1.36, z + shift], kit.toon('#8FC4E0'), { outline: 0 });
+    kit.box([0.03, 1.95, 1], [-side - 0.01, 1.36, z], black);
+    for (const shift of [-0.24, 0.24]) kit.box([0.03, 1.75, 0.4], [-side - 0.025, 1.36, z + shift], kit.toon('#8FC4E0'));
   }
   kit.box([1.5, 0.2, 1.6], [0, 2.92, -1.6], kit.toon('#DCE1EA')); // Air conditioning.
   addBusSeats(kit, -2.9, 1.6, body.floor, '#3D5FC4');
@@ -664,7 +649,7 @@ function buildSemiTruck(kit) {
   kit.slab([[1.72, 2.96], [3.0, 2.96], [2.2, 3.2, 0.1], [1.72, 3.2, 0.05]], 1.9, kit.paint); // Air deflector.
   kit.box([2.2, 0.24, 0.18], [0, 0.55, 4.68], chrome);
   kit.box([1, 0.78, 0.06], [0, 0.98, 4.65], chrome);
-  for (let i = 0; i < 6; i += 1) kit.box([0.06, 0.66, 0.03], [-0.38 + i * 0.152, 0.98, 4.685], dark, { outline: 0 });
+  for (let i = 0; i < 6; i += 1) kit.box([0.06, 0.66, 0.03], [-0.38 + i * 0.152, 0.98, 4.685], dark);
   kit.both((which) => {
     kit.ball([0.13, 0.13, 0.06], [which * 0.82, 0.98, 4.65], kit.toon(LAMP));
     kit.rod(vec(which * 0.96, 0.95, 1.52), vec(which * 0.96, 3.14, 1.52), 0.065, chrome); // Exhaust stacks.
@@ -682,8 +667,8 @@ function buildSemiTruck(kit) {
   for (const z of [-4.05, -3.05]) kit.axle(z, 0.46, 0.4, 2.2);
   kit.both((which) => {
     kit.rod(vec(which * 0.6, 1.02, -1.4), vec(which * 0.6, 0.5, -1.4), 0.05, dark); // Landing gear.
-    kit.box([0.98, 1.95, 0.03], [which * 0.52, 2.1, -4.66], kit.toon('#DCE1EA'), { outline: 0.6 });
-    kit.box([0.16, 0.12, 0.05], [which * 0.9, 0.96, -4.64], kit.toon(RED), { outline: 0.6 });
+    kit.box([0.98, 1.95, 0.03], [which * 0.52, 2.1, -4.66], kit.toon('#DCE1EA'));
+    kit.box([0.16, 0.12, 0.05], [which * 0.9, 0.96, -4.64], kit.toon(RED));
   });
   return { driver: { x: 0.52, floor: 0.97, ceiling, wheel: { y: 1.63, z: 2.84, radius: 0.19, tilt: 0.8 } } };
 }
@@ -742,13 +727,13 @@ function buildBicycle(kit) {
   const crank = new THREE.Group();
   crank.position.set(0, pedals.y, pedals.z);
   kit.shell.add(crank);
-  kit.add(new THREE.TorusGeometry(0.055, 0.008, 8, 28).rotateY(Math.PI / 2), metal, [-0.03, 0, 0], { parent: crank, outline: 0.6 });
+  kit.add(new THREE.TorusGeometry(0.055, 0.008, 8, 28).rotateY(Math.PI / 2), metal, [-0.03, 0, 0], { parent: crank });
   // The left pedal starts in front.
   const plates = SIDES.map((side) => {
     const z = side * pedals.radius;
     kit.rod(vec(side * 0.045, 0, 0), vec(side * 0.045, 0, z), 0.01, metal, { parent: crank });
     kit.rod(vec(side * 0.045, 0, z), vec(side * pedals.x, 0, z), 0.007, metal, { parent: crank });
-    return kit.box([0.085, 0.018, 0.07], [side * pedals.x, 0, z], kit.toon(DARK), { parent: crank, outline: 0.6 });
+    return kit.box([0.085, 0.018, 0.07], [side * pedals.x, 0, z], kit.toon(DARK), { parent: crank });
   });
   const pedalAngle = (time) => time * pedals.perSecond * TAU;
   kit.tickers.push((time) => {
@@ -786,7 +771,7 @@ function buildMotorcycle(kit) {
     kit.ball([0.03, 0.025, 0.02], [side * 0.15, 0.62, -0.72], kit.toon('#FF9F1C'));
   });
   kit.box([0.2, 0.28, 0.3], [0, 0.4, 0.14], metal);
-  for (const y of [0.34, 0.41, 0.48]) kit.box([0.24, 0.022, 0.26], [0, y, 0.14], dark, { outline: 0 });
+  for (const y of [0.34, 0.41, 0.48]) kit.box([0.24, 0.022, 0.26], [0, y, 0.14], dark);
   kit.rod(vec(0, 0.8, 0.33), vec(0, 0.3, 0.3), 0.025, dark);
   kit.ball([0.1, 0.11, 0.2], [0, 0.72, 0.15], paint);
   kit.box([0.2, 0.09, 0.5], [0, 0.71, -0.26], dark, { radius: 0.45 });
@@ -885,9 +870,9 @@ function createSteeringWheel(kit, { x, wheel }) {
   const rim = new THREE.Group();
   const dark = kit.toon('#4A3A5E');
   const { radius } = wheel;
-  kit.add(new THREE.TorusGeometry(radius, 0.014, 10, 36), dark, [0, 0, 0], { parent: rim, outline: 0.6 });
-  kit.rod(vec(-radius, 0, 0), vec(radius, 0, 0), 0.011, dark, { parent: rim, outline: 0 });
-  kit.rod(vec(0, 0, 0), vec(0, -radius, 0), 0.011, dark, { parent: rim, outline: 0 });
+  kit.add(new THREE.TorusGeometry(radius, 0.014, 10, 36), dark, [0, 0, 0], { parent: rim });
+  kit.rod(vec(-radius, 0, 0), vec(radius, 0, 0), 0.011, dark, { parent: rim });
+  kit.rod(vec(0, 0, 0), vec(0, -radius, 0), 0.011, dark, { parent: rim });
   kit.ball([0.045, 0.045, 0.02], [0, 0, 0], dark, { parent: rim });
   kit.rod(vec(0, 0, 0.02), vec(0, -0.03, 0.34), 0.02, kit.toon(GREY), { parent: column });
   column.add(rim);
@@ -908,7 +893,7 @@ export function createVehicle(name, { color } = {}) {
     throw new Error(`Unknown vehicle "${name}". Use one of: ${Object.keys(VEHICLES).join(', ')}.`);
   }
   const { size, build, color: ownColor } = VEHICLES[name];
-  const kit = createKit(color ?? ownColor, INK[size]);
+  const kit = createKit(color ?? ownColor);
   const { driver, rider, speed = size === 'large' ? 4.5 : 4 } = build(kit);
   const { shell, wheels, tickers } = kit;
   const rim = driver && createSteeringWheel(kit, driver);
