@@ -286,8 +286,7 @@ export function createEnvironment() {
     const { kind, ground, far, lamps: places = ROOM_LAMPS, build: furnish, mirrors = false } = LOCATIONS[location];
     const design = designOf(location, seed, spec && wallColor ? { ...spec, wallColor } : spec, designFacts(location));
     const swapped = Boolean(mirrors && design?.mirrored);
-    // Lamps move to the other side along with what stands under them.
-    const spots = places.map(([x, y, z]) => [swapped || (!far && design?.mirrored && Math.abs(x) > 3.9 && z > -4) ? -x : x, y, z]);
+    const spots = places.map(([x, y, z]) => [swapped ? -x : x, y, z]);
     const height = design?.small ? LOW_CEILING : ROOM.height;
     // Every part has dice of its own, so an override or another time of day changes
     // nothing else.
@@ -331,7 +330,7 @@ export function createEnvironment() {
     };
     const c = {
       k, front, p, time, sky, diceFor, dice: diceFor('layout'), design, height,
-      /** What stands at the sides of a room, which a design may swap. */
+      /** What stands flat along the side walls of a room, which a design may swap. */
       sides: (build) => (design?.mirrored ? mirrored(build) : build()),
       place: (type, x, z, turn = 0, details = {}) => put(type, x, z, turn, details),
       setDoor(spec) {

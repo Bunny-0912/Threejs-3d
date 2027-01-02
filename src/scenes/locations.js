@@ -52,7 +52,8 @@ function houseLook(dice, { shutters }, told) {
 /**
  * `kind` picks the lights. `palette` has the colors of the fixed set, and its `accents` are a to
  * e. The design of a story, see design.js, brings its own palette, order of the furniture along the back wall
- * and, with c.sides(), on which side things stand. `mirrors` are the places that may be
+ * and, with c.sides(), on which side flat things along the side walls stand. In front of the door,
+ * from x = -5.8 to -3.5, nothing may stand, as it would hide who comes in. `mirrors` are the places that may be
  * built with left and right swapped.
  * Walls are never near white, as the characters' white heads have to stand out. Outdoor
  * locations have `far`, what is on the horizon, and the color of the `ground`. `lamps` are
@@ -121,13 +122,11 @@ export const LOCATIONS = {
           } },
         ],
       });
-      c.sides(() => {
-        place('dining_table', 5.1, -1.1, 0, { w: 3, round: true });
-        for (const x of [-0.85, 0.85]) place('chair', 5.1 + x, -1.5 + DESK_CHAIR, 0, { color: p.b });
-        setSeat(5.1 + 0.85, -1.5 + DESK_SEAT, 0, { desk: true, reach: 0.3 });
-        place('pendant_lamp', 5.1, -1.2, 0, { y: 5.1, color: p.c });
-        place('plant', -6.6, -2.4, 0, { color: p.b });
-      });
+      place('dining_table', 5.1, -1.1, 0, { w: 3, round: true });
+      for (const x of [-0.85, 0.85]) place('chair', 5.1 + x, -1.5 + DESK_CHAIR, 0, { color: p.b });
+      setSeat(5.1 + 0.85, -1.5 + DESK_SEAT, 0, { desk: true, reach: 0.3 });
+      place('pendant_lamp', 5.1, -1.2, 0, { y: 5.1, color: p.c });
+      place('plant', -6.6, -2.4, 0, { color: p.b });
     },
   },
   dining_room: {
@@ -176,10 +175,8 @@ export const LOCATIONS = {
           { x: 5.8, w: [-1.2, 1.3], spare: true, build: (x) => place('wardrobe', x, BACK, 0, { color: p.wood }), or: (x) => { place('dresser', x, BACK, 0, { w: 2.3, color: p.wood }); place('mirror', x, BACK, 0, { y: 2.9, w: 1.7, h: 2.1 }); } },
         ],
       });
-      c.sides(() => {
-        workplace(c, 'study_desk', 5.3, -1.6, { color: p.b, tuck: 0.55, w: 3.4 });
-        place('bookshelf', -7.5, -2.8, QUARTER, { w: 2.2 });
-      });
+      workplace(c, 'study_desk', 5.3, -1.6, { color: p.b, tuck: 0.55, w: 3.4 });
+      place('bookshelf', -7.5, -2.8, QUARTER, { w: 2.2 });
       place('rug', -0.2, -1.9, 0, { color: p.d, w: 5, d: 3, round: true });
     },
   },
@@ -203,12 +200,10 @@ export const LOCATIONS = {
       });
       place('rug', 0, -1.9, 0, { color: p.d, w: 5.6, d: 3.6, round: true });
       place('bunting', -3.4, BACK + 0.2, 0, { y: 6.9, w: 10.6, sag: 0.8 });
-      c.sides(() => {
-        place('toy_box', -5.6, -2.5, 0.35, { color: p.d });
-        place('coffee_table', 5.6, -1.4, 0, { w: 2.2, color: p.c });
-        place('stool', 5.6, -2.9, 0, { color: p.a });
-        setSeat(5.6, -2.55, 0);
-      });
+      place('toy_box', -6.7, -1.9, QUARTER, { color: p.d });
+      place('coffee_table', 5.6, -1.4, 0, { w: 2.2, color: p.c });
+      place('stool', 5.6, -2.9, 0, { color: p.a });
+      setSeat(5.6, -2.55, 0);
     },
   },
   bathroom: {
@@ -263,10 +258,8 @@ export const LOCATIONS = {
           } },
         ],
       });
-      c.sides(() => {
-        place('tool_chest', 6, -3, -0.9);
-        place('crates', -5.9, -2, 0.2);
-      });
+      place('tool_chest', 6, -3, -0.9);
+      place('crates', -6.7, -1.8, QUARTER);
       k.disc(0.8, [3.6, -2.6], '#6F6B76', 2, 0.55);
       k.disc(0.3, [2.7, -2], '#6F6B76', 2, 0.6);
     },
@@ -372,8 +365,7 @@ export const LOCATIONS = {
       });
       place('sign', ROOM.door, BACK, 0, { y: 5.15, words: 'ROOM 12', size: 0.05, color: navy });
       workplace(c, 'teacher_desk', 5, -3.4, { color: p.a, tuck: 0.3 });
-      const turn = Math.PI - 0.3;
-      for (const [x, z] of [[-6.05, -2.3], [-3.9, -2.4], [-6.05, 1.4]]) place('student_desk', x, z, turn, { color: p.b });
+      for (const [x, z] of [[-6.6, -2.2], [-6.6, 1.5], [6.3, 0.9]]) place('student_desk', x, z, Math.PI, { color: p.b });
       place('bunting', -3.6, BACK + 0.2, 0, { y: 7, w: 11, sag: 0.5 });
     },
   },
@@ -422,11 +414,9 @@ export const LOCATIONS = {
           { x: -2.5, w: [-1, 1], spare: true, window: { y: 3.2, w: 1.5, h: 2.2 } },
         ],
       });
-      c.sides(() => {
-        place('cafeteria_table', -5.5, -1.1, 0, { color: p.c, w: 3.2 });
-        place('cafeteria_table', 5.1, -1.1, 0, { color: p.c, w: 3.4 });
-        setSeat(5.1, -1.1 - 1.375, 0, { desk: true });
-      });
+      place('cafeteria_table', 5.1, 3.4, 0, { color: p.c, w: 3.4 });
+      place('cafeteria_table', 5.1, -1.1, 0, { color: p.c, w: 3.4 });
+      setSeat(5.1, -1.1 - 1.375, 0, { desk: true });
       for (const x of [-1.5, 3]) place('pendant_lamp', x, -4.4, 0, { y: 5.9, color: p.d });
     },
   },
@@ -471,12 +461,10 @@ export const LOCATIONS = {
           { x: -3.45, w: [-0.3, 0.3], build: (x) => place('fire_extinguisher', x, BACK) },
         ],
       });
-      c.sides(() => {
-        place('lab_bench', 5, -2.2, 0, { w: 3.6 });
-        place('stool', 4.9, -3.75, 0, { color: p.c });
-        setSeat(4.9, -3.4, 0);
-        place('lab_bench', -5.9, -1.2, 0.2, { w: 2.8 });
-      });
+      place('lab_bench', 5, -2.2, 0, { w: 3.6 });
+      place('stool', 4.9, -3.75, 0, { color: p.c });
+      setSeat(4.9, -3.4, 0);
+      place('lab_bench', -6.5, -1.4, QUARTER, { w: 2.8 });
     },
   },
   principal_office: {
@@ -527,7 +515,7 @@ export const LOCATIONS = {
       for (const [w, d, x, z] of [[14, 0.14, 0, -4.6], [0.14, 10.6, -6.6, 0.7], [0.14, 10.6, 6.6, 0.7]]) k.flat([w, d], [x, z], '#F7F1E0', 3, 'none');
       for (const [r, color, level] of [[1.9, '#F7F1E0', 2.4], [1.76, p.b, 2.8]]) k.disc(r, [0, -1.5], color, level);
       c.sides(() => {
-        place('ball_cart', -6, -2.3, 0.3);
+        place('ball_cart', -6.8, -2.3, QUARTER);
         place('gym_mat', 5.4, -1.8, 0, { color: p.a });
       });
       place('bunting', -4, BACK + 0.4, 0, { y: 7.3, w: 11.3, sag: 0.4 });
@@ -682,14 +670,12 @@ export const LOCATIONS = {
           { x: 6.4, w: [-1.15, 1.1], spare: true, build: (x) => place('grocery_shelf', x, BACK + 0.7, 0, { color: p.a, w: 2.1 }) },
         ],
       });
-      c.sides(() => {
-        place('grocery_shelf', 6.9, -2.9, -QUARTER, { color: p.a, w: 3 });
-        place('produce_bins', -6, -2.6, 0.5, { w: 2.8 });
-        place('checkout', 5.2, -0.3, 0, { color: p.a });
-        place('stool', 5.2, -1.6, 0, { color: p.d });
-        setSeat(5.2, -1.25, 0);
-      });
-      place('shopping_cart', -3.4, -4.6, 0.5, { color: p.a });
+      place('grocery_shelf', 6.9, -2.9, -QUARTER, { color: p.a, w: 3 });
+      place('produce_bins', -6.6, -2, QUARTER, { w: 2.8 });
+      place('checkout', 5.2, -0.3, 0, { color: p.a });
+      place('stool', 5.2, -1.6, 0, { color: p.d });
+      setSeat(5.2, -1.25, 0);
+      place('shopping_cart', -2.9, -4.7, 0.5, { color: p.a });
     },
   },
   toy_shop: {
@@ -711,11 +697,11 @@ export const LOCATIONS = {
       place('rug', 0.5, -2.4, 0, { color: p.c, w: 5.6, d: 3, round: true });
       place('bunting', -7, BACK + 0.9, 0, { y: 7.4, w: 14, sag: 1 });
       c.sides(() => {
-        place('toy_box', -5.9, -2.4, 0.4, { color: p.c });
+        place('toy_box', -6.7, -2, QUARTER, { color: p.c });
         place('toy_shelf', 7.5, -2.4, -QUARTER, { w: 2.4, color: p.a });
-        place('stool', 5, -2.6, 0, { color: p.b });
-        setSeat(5, -2.25, 0);
       });
+      place('stool', 5, -2.6, 0, { color: p.b });
+      setSeat(5, -2.25, 0);
     },
   },
   bakery: {
@@ -736,11 +722,9 @@ export const LOCATIONS = {
           { x: 5.5, w: [-1.85, 1.9], spare: true, build: (x) => place('brick_oven', x, BACK) },
         ],
       });
-      c.sides(() => {
-        place('cafe_table', 5.7, -1.4, 0, { parasol: false, color: p.d });
-        setSeat(5.7 - 1.55 + SEAT_DEPTH / 2, -1.4, QUARTER);
-        place('crates', -6.2, -2.3, 0.2);
-      });
+      place('cafe_table', 5.7, -1.4, 0, { parasol: false, color: p.d });
+      setSeat(5.7 - 1.55 + SEAT_DEPTH / 2, -1.4, QUARTER);
+      place('crates', -6.7, -2, QUARTER);
     },
   },
   cafe: {
@@ -751,7 +735,7 @@ export const LOCATIONS = {
       buildRoom(c, {
         upper: 'brick', lower: 'panels', lowerColor: '#2F7A62', rail: 2.2, trim: '#E9C88C', door: { style: 'glass', color: p.a },
         along: [
-          { x: 5.5, w: [-1.8, 1.8], window: { y: 3, w: 2.4, h: 2.5, curtains: p.b }, build: (x) => {
+          { x: 5.5, w: [-1.8, 1.8], deep: 1.7, window: { y: 3, w: 2.4, h: 2.5, curtains: p.b }, build: (x) => {
             place('booth', x, BACK, 0, { color: p.c });
             setSeat(x, BACK + 1.82, 0, { desk: true });
             place('pendant_lamp', x, -3.8, 0, { y: 5.5, color: p.b });
@@ -763,11 +747,11 @@ export const LOCATIONS = {
           } },
           { x: 3.35, w: [-0.45, 0.35], build: (x) => {
             place('plant', x, BACK + 0.7, 0, { color: p.b });
-            place('stool', x - 0.05, -3.6, 0, { color: p.c });
+            place('stool', x - 0.05, -4.7, 0, { color: p.c });
           } },
         ],
       });
-      c.sides(() => place('cafe_table', -5.7, -1.6, 0, { parasol: false, color: p.b }));
+      place('cafe_table', 5.7, -1.4, 0, { parasol: false, color: p.b });
     },
   },
   restaurant: {
@@ -778,11 +762,11 @@ export const LOCATIONS = {
       buildRoom(c, {
         floor: 'checker', floorAccent: '#D2452F', upper: 'stripes', accent: '#F5DDA4', lower: 'metro', lowerColor: '#D2452F', rail: 2.2, door: { style: 'glass', color: p.a },
         along: [
-          { x: -1.4, w: [-1.85, 1.85], window: { y: 2.9, w: 3.4, h: 2.4 }, build: (x) => {
+          { x: -1.4, w: [-1.85, 1.85], deep: 1.7, window: { y: 2.9, w: 3.4, h: 2.4 }, build: (x) => {
             place('booth', x, BACK, 0, { color: p.b });
             place('pendant_lamp', x, -3.9, 0, { y: 5.4, color: p.a });
           } },
-          { x: 5.2, w: [-1.85, 1.85], window: { y: 2.9, w: 3.2, h: 2.4 }, build: (x) => {
+          { x: 5.2, w: [-1.85, 1.85], deep: 1.7, window: { y: 2.9, w: 3.2, h: 2.4 }, build: (x) => {
             place('booth', x, BACK, 0, { color: p.b });
             setSeat(x, BACK + 1.82, 0, { desk: true });
             place('pendant_lamp', x, -3.9, 0, { y: 5.4, color: p.a });
@@ -793,10 +777,8 @@ export const LOCATIONS = {
           } },
         ],
       });
-      c.sides(() => {
-        for (const x of [5, 6.6]) place('stool', x, -1, 0, { color: p.a });
-        place('dining_table', -6.1, -1.5, 0, { round: true, w: 1.9 });
-      });
+      for (const x of [4.1, 6.9]) place('stool', x, -1.1, 0, { color: p.a });
+      place('dining_table', 5.5, -1.1, 0, { round: true, w: 1.9 });
     },
   },
   office: {
@@ -821,7 +803,7 @@ export const LOCATIONS = {
         ],
       });
       workplace(c, 'office_desk', 4.9, -2.9, { chair: 'swivel_chair', color: p.a });
-      place('office_desk', -6, -1.9, 0.3, { w: 2.8 });
+      place('office_desk', -6.7, -1.6, QUARTER, { w: 2.8 });
       place('glass_partition', 7.4, -1, QUARTER, { w: 2.8 });
     },
   },
@@ -846,7 +828,7 @@ export const LOCATIONS = {
         ],
       });
       c.sides(() => {
-        place('dresser', 6.6, -2.6, -QUARTER, { color: '#DFAE70', w: 2.6 });
+        place('dresser', 7.5, -2.6, -QUARTER, { color: '#DFAE70', w: 2.6 });
         place('water_cooler', -6.9, -3, QUARTER);
       });
     },
@@ -872,10 +854,8 @@ export const LOCATIONS = {
         ],
       });
       place('sign', ROOM.door, BACK, 0, { y: 5.2, words: 'POLICE', size: 0.06, color: navy });
-      c.sides(() => {
-        workplace(c, 'office_desk', 5.1, -1.4, { chair: 'swivel_chair', color: p.a, w: 3.4, tuck: 0.3, piled: true });
-        place('bench', -7.4, -2, QUARTER, { w: 3 });
-      });
+      workplace(c, 'office_desk', 5.1, -1.4, { chair: 'swivel_chair', color: p.a, w: 3.4, tuck: 0.3, piled: true });
+      place('bench', -7.4, -2, QUARTER, { w: 3 });
     },
   },
   hospital_room: {
@@ -899,10 +879,8 @@ export const LOCATIONS = {
           } },
         ],
       });
-      c.sides(() => {
-        chairSeat(c, 'chair', 5, -2.7, -0.35, { color: p.c });
-        place('privacy_curtain', -6.5, -2.9, 0.25, { color: p.b, w: 2 });
-      });
+      chairSeat(c, 'chair', 5, -2.7, -0.35, { color: p.c });
+      place('privacy_curtain', -6.8, -2.7, 1.2, { color: p.b, w: 2 });
     },
   },
   cinema_hall: {
@@ -913,7 +891,8 @@ export const LOCATIONS = {
       buildRoom(c, { floor: 'carpet', upper: 'stripes', accent: '#7C3A5E', lower: 'panels', lowerColor: '#4B2547', rail: 2.2, trim: '#E0A83E', sunlit: false, door: { color: '#A8323A' } });
       place('exit_sign', ROOM.door, BACK, 0, { y: 5.15 });
       place('cinema_screen', 1.7, BACK, 0, { y: 1.5, w: 7.8, h: 4.2 });
-      for (const side of [-1, 1]) for (const [x, rise] of [[3.9, 0], [6.25, 0.45]]) place('theater_row', side * x, -0.1, -side * QUARTER, { rise, color: c.design ? p.a : '#D2382F' });
+      // Only one row on the left, as the way in from the door is there.
+      for (const [x, rise] of [[3.9, 0], [6.25, 0.45], [-6.6, 0.45]]) place('theater_row', x, -0.1, -Math.sign(x) * QUARTER, { rise, color: c.design ? p.a : '#D2382F' });
       setSeat(3.9 - 0.92, -0.1, -QUARTER);
       for (const side of [-1, 1]) place('aisle_lights', side * 2.3, -0.1, QUARTER, { w: 4.6 });
       place('aisle_lights', 1.7, -4.9, 0, { w: 7.8 });
@@ -942,12 +921,10 @@ export const LOCATIONS = {
           } },
         ],
       });
-      c.sides(() => {
-        place('bench_press', 5, -1.9, 0, { color: p.b });
-        setSeat(5, -1.9 + 1.6, 0);
-        place('punching_bag', -5.9, -3.2, 0, { y: 1.4, color: p.b });
-        place('gym_mat', -5.2, -0.9, 0, { color: p.e });
-      });
+      place('bench_press', 5, -1.9, 0, { color: p.b });
+      setSeat(5, -1.9 + 1.6, 0);
+      place('punching_bag', -6.8, -2.6, 0, { y: 1.4, color: p.b });
+      place('gym_mat', -5.2, -0.9, 0, { color: p.e });
     },
   },
 

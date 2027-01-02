@@ -147,7 +147,7 @@ A scene then says `"location": "Rafi's kitchen"`, or `"location": "bedroom", "ho
 | `size` | `small` (low ceiling, closer walls), `normal` |
 | `condition` | `new`, `old` (faded, cracks), `messy`, `old_messy` |
 
-Outdoors only the walls, roof and door of `front_yard`, the walls and roof of `school_gate`, the walls of `alley` and a few other roofs can be told. The checker names a detail that would change nothing. Furniture may stand on the other side in another story, so look at the sheet when a shot depends on the seat or the bed.
+Outdoors only the walls, roof and door of `front_yard`, the walls and roof of `school_gate`, the walls of `alley` and a few other roofs can be told. The checker names a detail that would change nothing. The way in from the door stays free in every room. Furniture stands in another order in another story, so look at the sheet when a shot depends on the seat or the bed.
 
 **Beat:**
 
@@ -176,7 +176,6 @@ Outdoors only the walls, roof and door of `front_yard`, the walls and roof of `s
 
 - People are kept within x ±2.6 and at least 1.65 apart, so spots move a little when it gets crowded, and those who stand there step aside. Five or more stand in two rows.
 - Places, poses, expressions and props stay until changed. Single moves such as `punch`, `kick`, `jump`, `wave`, `point` and `clap` end with their beat. `lookAt` counts for one beat.
-- In some rooms furniture stands in front of the door, such as in `classroom`, `office`, `police_station` and `science_lab`, and in others with some seeds. Look at the sheet, and give somebody who stays at the door and talks another spot if it hides him.
 - To sit, use `"at": "seat", "action": "sit"`. To lie down, use `"at": "bed", "action": "sleep"`.
 
 ### Done automatically
@@ -374,6 +373,6 @@ One move a shot, and it still travels at the cut.
 - `src/audio/soundEngine.js`: music, effects and the mix
 - `src/episode.js`: `window.loadEpisode()`, `window.seek(t)`, `window.captureFrame(t)`
 - `src/scenes/design.js`: what a place looks like in one story: details from the script, choices by seed, and the record that prevents repeats
-- `src/scenes/locations.js`: the 40 sets, their fixed palettes and what may stand where. To add one: an entry in `LOCATIONS` and its name in `LOCATION_SECTIONS`; the catalog follows
+- `src/scenes/locations.js`: the 40 sets, their fixed palettes and what may stand where. Nothing may stand in front of the door (x from -5.8 to -3.5). To add one: an entry in `LOCATIONS` and its name in `LOCATION_SECTIONS`; the catalog follows
 - `src/scenes/rooms.js`: walls, floors, doors, houses, streets, lawns, horizon and sky. `props.js`: furniture and things. `kit.js`: shapes, materials, ink and light. `environments.js`: puts a set on the stage. `paint.js`: wood grain, grass and the shade in corners
 - `src/engine/characterSystem/`, `src/props/`, `src/scenes/`: characters, vehicles, locations. The README describes them.
