@@ -45,11 +45,11 @@ function createSet(scene) {
   return {
     env,
     get anchors() { return anchors; },
-    build({ location, timeOfDay, wallColor = null, props = null }, seed) {
-      const key = JSON.stringify([location, timeOfDay, wallColor, props]);
+    build({ location, timeOfDay, wallColor = null, props = null, design = null }, seed) {
+      const key = JSON.stringify([location, timeOfDay, wallColor, props, design]);
       if (key === built) return;
       built = key;
-      env.build({ location, timeOfDay, wallColor, props, seed });
+      env.build({ location, timeOfDay, wallColor, props, design, seed });
       const { seatAnchor: seat, bedAnchor: bed, doorAnchor: door } = env;
       // Heights are where his feet would be if he stood with his eyes at that level.
       anchors = {

@@ -239,6 +239,17 @@ function keepSparse(sounds, silences) {
 }
 
 /**
+ * Whether a beat says what somebody does (`key` is action) or feels (expression). In the first
+ * beat of a scene, the scene may say it. Going somewhere, a prop, a door or a vehicle is something to do too.
+ */
+function tells(beat, scene, index, key) {
+  const told = [...Object.values(beat.actors), ...(beat.split ?? [])];
+  if ([...told, ...(index ? [] : Object.values(scene.actors))].some((settings) => settings[key] != null)) return true;
+  if (key !== 'action') return false;
+  return beat.vehicles.length > 0 || Boolean(beat.door) || told.some((settings) => ['at', 'enter', 'exit', 'prop', 'lookAt', 'turn'].some((name) => settings[name] != null));
+}
+
+/**
  * Turns the result of timeEpisode() into a timeline for stateAt() and the sound mix:
  * { fps, duration, frames, parts, scenes, beats, sounds, moods... }.
  */
@@ -278,7 +289,7 @@ export function directEpisode(timed) {
     const end = scene.beats.at(-1).end;
     const stage = {
       part: part.part, from, to: end, indoor, doorway: door,
-      location: scene.location, timeOfDay: scene.timeOfDay, wallColor: scene.wallColor, props: scene.props,
+      location: scene.location, timeOfDay: scene.timeOfDay, wallColor: scene.wallColor, props: scene.props, design: scene.design,
       actors: {}, vehicles: {}, door: [{ t: -1, open: 0 }],
     };
     scenes.push(stage);
@@ -589,6 +600,12 @@ export function directEpisode(timed) {
 
       // The camera, as asked for or the next of a few that suit the moment.
       const camera = { ...beat.camera };
+      // What the storyboard leaves to the engine in this beat, for the review of the plan.
+      const unplanned = [
+        beat.camera?.shot || beat.split ? !beat.camera?.move && 'move' : beat.camera?.move ? 'shot' : 'camera',
+        // Somebody is in the picture and nobody is told to do or feel anything.
+        (present.length > 0 || beat.split) && ['action', 'expression'].map((key) => !tells(beat, scene, index, key) && key),
+      ].flat().filter(Boolean);
       const driven = beat.vehicles[0];
       const opening = shotCount === 0;
       // Somebody dangerous is first seen from below.
@@ -629,7 +646,7 @@ export function directEpisode(timed) {
           from: shot.from, to: shot.to, span: [start, until], scene: sceneIndex, part: part.part, camera: shot.camera,
           speaker: talking?.id ?? (beat.split ? beat.speaker : null), partner: beat.to ?? null,
           text: beat.text ?? null, subtitle: beat.subtitle ?? (episode.subtitles && !beat.bubble), bubble: beat.bubble ?? null,
-          title: beat.title ?? null, filters: beat.filters, split, vfx, reveal: Boolean(beat.reveal) && !i,
+          title: beat.title ?? null, filters: beat.filters, split, vfx, reveal: Boolean(beat.reveal) && !i, unplanned: i ? ['cutaway'] : unplanned,
           transition: i ? 'cut' : beat.transition ?? (index ? 'cut' : beats.length && beats.at(-1).part !== part.part ? 'fade_black' : 'cut'),
         });
       });

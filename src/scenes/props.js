@@ -8,12 +8,27 @@ import {
 /*
  * Every prop faces +z and stands on y = 0. Those marked (wall) have their back at the
  * origin, and the others their middle. `k` is the kit, `p` the palette, `dice` the prop's
- * own, and `color` its main color.
+ * own, and `color` its main color. `p.style` is the furniture style of a story's design:
+ * classic, modern, rustic, retro or luxury. The size of a piece is the same in all of them.
  */
 
 export const legs = (k, w, d, h, color, radius = 0.07) => {
   for (const x of [-w / 2, w / 2]) for (const z of [-d / 2, d / 2]) k.rod([x, 0, z], [x, h, z], radius, color);
 };
+/** The feet of a piece of furniture, in its style: [x, z] of each, from the floor up to `h`. */
+const feet = (k, p, spots, h, color) => spots.forEach(([x, z]) => {
+  if (p.style === 'modern') k.box([0.08, h, 0.08], [x, 0, z], DARK, { r: 0 });
+  else if (p.style === 'rustic') k.box([0.22, h, 0.22], [x, 0, z], color, { r: 0.03 });
+  else if (p.style === 'retro') k.rod([x * 1.06, 0, z * 1.06], [x * 0.9, h, z * 0.9], 0.065, color);
+  else { // Luxury.
+    k.cyl([0.12, 0.07, h], [x, 0, z], color, { sides: 12 });
+    k.ball([0.1, 0.08, 0.1], [x, 0.08, z], GOLD, { sides: 10 });
+  }
+});
+const corners = (w, d) => [-w / 2, w / 2].flatMap((x) => [-d / 2, d / 2].map((z) => [x, z]));
+const isStyled = (p) => p?.style && p.style !== 'classic';
+/** The color of handles and knobs. */
+const brass = (p, usual) => ({ modern: DARK, rustic: '#5A4636', luxury: GOLD }[p?.style] ?? usual);
 export const mug = (k, [x, y, z], color) => {
   k.cyl([0.12, 0.1, 0.24], [x, y, z], color, { sides: 12 });
   k.rod([x + 0.11, y + 0.06, z], [x + 0.11, y + 0.19, z], 0.025, color);
@@ -36,6 +51,41 @@ export const shine = (k, w, h, [x, y, z], alpha = 0.55) => {
 /** A board with room around its text, so nothing is ever cut off. */
 export const signSize = (words, size) => [(textWidth(words) + 8) * size, 11 * size];
 
+/** Sofas in the other styles. All of them are as deep and high to sit on as the classic one. */
+function styledSofa({ k, p, color, w }) {
+  const seats = w > 3 ? 2 : 1;
+  const { style } = p;
+  const d = SEAT_DEPTH;
+  const low = { modern: 0.34, rustic: 0.3, retro: 0.42, luxury: 0.26 }[style];
+  feet(k, p, [-w / 2 + 0.25, w / 2 - 0.25].flatMap((x) => [0.25, 1.6].map((z) => [x, z])), low, p.wood);
+  const frame = style === 'rustic' ? p.wood : color;
+  k.box([w - 0.1, SEAT - 0.28 - low, d - 0.1], [0, low, d / 2], darker(frame, 0.08), { r: style === 'retro' ? 0.14 : 0.05 });
+  const arm = style === 'modern' ? 0.34 : 0.5;
+  const wide = (w - 2 * arm) / seats;
+  for (let i = 0; i < seats; i += 1) {
+    const x = (i - (seats - 1) / 2) * wide;
+    k.box([wide - 0.04, 0.3, 1.45], [x, SEAT - 0.3, 1.13], lighter(color, 0.2), { r: 0.1 });
+    if (style !== 'luxury') k.box([wide - 0.06, style === 'modern' ? 0.95 : 1.25, 0.34], [x, SEAT - 0.05, 0.36], lighter(color, 0.08), { r: 0.14 });
+  }
+  k.box([w - 0.2, { modern: 1.2, rustic: 1.5, retro: 1.55, luxury: 1.9 }[style], 0.26], [0, 0.6, 0.15], frame, { r: 0.08 });
+  if (style === 'luxury') {
+    k.box([w - 2 * arm, 1.25, 0.2], [0, SEAT, 0.34], color, { r: 0.08 });
+    for (let x = -w / 2 + arm + 0.25, i = 0; x < w / 2 - arm - 0.1; x += 0.42, i += 1) k.ball([0.05, 0.05, 0.04], [x, SEAT + (i % 2 ? 0.85 : 0.5), 0.45], GOLD, { sides: 8 });
+    k.rod([-w / 2 + 0.15, 2.52, 0.18], [w / 2 - 0.15, 2.52, 0.18], 0.06, GOLD);
+  }
+  for (const side of [-1, 1]) {
+    const x = side * (w / 2 - arm / 2);
+    if (style === 'rustic') { k.box([arm, 0.14, d], [x, 1.5, d / 2], p.wood); for (const z of [0.3, 1, 1.7]) k.box([0.14, 1.2, 0.14], [x, low, z], p.wood); }
+    else if (style === 'modern') k.box([arm, 1.05, d], [x, low, d / 2], color, { r: 0.05 });
+    else {
+      k.box([arm - 0.06, 1, d - 0.1], [x, low, d / 2], color, { r: 0.1 });
+      k.cyl([0.27, 0.27, d], [x, 1.35 - d / 2 + 0.05, d / 2], color, { tilt: [Math.PI / 2, 0, 0] });
+      if (style === 'luxury') k.dial(0.17, 0.05, [x, 1.4, d + 0.02], GOLD);
+    }
+  }
+  k.box([0.75, 0.7, 0.24], [-(w / 2 - arm - 0.45), SEAT + 0.02, 0.68], p.c, { r: 0.11, tilt: [-0.25, 0, 0.12] });
+}
+
 export const PROPS = {
   /* Anywhere */
   rug({ k, color, p, w = 6, d = 3.6, round = false }) {
@@ -49,6 +99,18 @@ export const PROPS = {
     k.flat([w, d], [0, 0], darker(color, 0.18), 2);
     k.flat([w - 0.14, d - 0.14], [0, 0], color, 3);
     k.flat([w - 0.6, d - 0.6], [0, 0], light, 4);
+    if (p.style === 'modern') {
+      for (const [x, wide, tint] of [[-0.3, 0.16, color], [-0.08, 0.06, p.c], [0.2, 0.22, color]]) k.flat([w * wide, d - 0.6], [x * w, 0], tint, 5);
+      return;
+    }
+    if (p.style === 'rustic') {
+      for (let i = -3; i <= 3; i += 1) k.flat([w - 0.6, 0.16], [0, i * (d - 0.9) / 6.4], i % 2 ? color : p.c, 5);
+      return;
+    }
+    if (p.style === 'retro') {
+      for (const x of [-0.32, 0, 0.32]) { k.disc(d * 0.24, [x * w, 0], x ? color : p.c, 5); k.disc(d * 0.14, [x * w, 0], light, 6); }
+      return;
+    }
     for (const x of [-0.3, 0, 0.3]) k.at(x * w, 0, 0, Math.PI / 4, () => k.flat([0.75, 0.75], [0, 0], x ? color : p.c, 5));
   },
   plant({ k, dice, color }) {
@@ -90,8 +152,10 @@ export const PROPS = {
     k.pane([w, h, 0.02], [0, 0, glass], GLASS, 0.32);
     shine(k, w / 2, h / 2, [-w / 4, h / 2, glass + 0.02]);
     shine(k, w / 2, h / 2, [w / 4, 0, glass + 0.02]);
-    k.box([0.08, h, 0.06], [0, 0, glass + 0.03], p.trim, { r: 0 });
-    k.box([w, 0.08, 0.06], [0, h / 2, glass + 0.03], p.trim, { r: 0 });
+    // The bars: one pane for modern homes, many small ones for rustic ones.
+    const bars = { modern: [[0.22], []], rustic: [[-0.17, 0.17], [0.33, 0.67]], retro: [[], [0.3]], luxury: [[-0.25, 0, 0.25], [0.72]] }[p.style] ?? [[0], [0.5]];
+    for (const x of bars[0]) k.box([0.08, h, 0.06], [x * w, 0, glass + 0.03], p.trim, { r: 0 });
+    for (const y of bars[1]) k.box([w, 0.08, 0.06], [0, y * h, glass + 0.03], p.trim, { r: 0 });
     // Behind curtains, the sill is too shallow to poke through them.
     k.box([w + 0.7, 0.13, curtains ? 0.14 : 0.46], [0, -t - 0.13, curtains ? 0.07 : 0.18], p.trim);
     if (flowers) {
@@ -166,17 +230,32 @@ export const PROPS = {
     k.ball([0.05, 0.05, 0.03], [0, 0.56, 0.15], RED);
   },
   /** Hangs from the ceiling. Its origin is the bottom of the shade. */
-  pendant_lamp({ k, color, time, y }) {
+  pendant_lamp({ k, p, color, time, y }) {
     k.rod([0, 0.5, 0], [0, ROOM.height - y, 0], 0.025, DARK, { layer: 'wall' });
-    k.cyl([0.18, 0.62, 0.55], [0, 0, 0], color, { layer: 'wall' });
+    if (p.style === 'modern') k.cyl([0.42, 0.42, 0.42], [0, 0.06, 0], color, { layer: 'wall' });
+    else if (p.style === 'retro') { k.ball([0.52, 0.34, 0.52], [0, 0.3, 0], color, { layer: 'wall', crown: false }); k.cyl([0.53, 0.53, 0.06], [0, 0.24, 0], GOLD, { layer: 'wall' }); }
+    else if (p.style === 'rustic') {
+      k.cyl([0.1, 0.44, 0.24], [0, 0.5, 0], DARK, { layer: 'wall', sides: 6 });
+      for (let i = 0; i < 6; i += 1) k.rod([Math.cos(i * TAU / 6) * 0.38, 0.04, Math.sin(i * TAU / 6) * 0.38], [Math.cos(i * TAU / 6) * 0.38, 0.52, Math.sin(i * TAU / 6) * 0.38], 0.025, DARK, { layer: 'wall', sides: 5 });
+      k.cyl([0.42, 0.42, 0.05], [0, 0, 0], DARK, { layer: 'wall', sides: 6 });
+    } else if (p.style === 'luxury') for (let i = 0; i < 6; i += 1) {
+      const [x, z] = [Math.cos(i * TAU / 6) * 0.72, Math.sin(i * TAU / 6) * 0.72];
+      k.rod([0, 0.12, 0], [x, 0.16, z], 0.035, GOLD, { layer: 'wall' });
+      k.cyl([0.05, 0.05, 0.2], [x, 0.18, z], PAPER, { layer: 'wall', sides: 8 });
+      k.ball([0.07, 0.11, 0.07], [x, 0.46, z], LAMPLIGHT, { layer: 'glow', sides: 8 });
+    } else k.cyl([0.18, 0.62, 0.55], [0, 0, 0], color, { layer: 'wall' });
     k.ball([0.28, 0.18, 0.28], [0, 0.02, 0], LAMPLIGHT, { layer: 'glow' });
     if (time !== 'day') k.halo(1.5, [0, -0.1, 0.7], LAMPLIGHT, 0.35);
   },
-  floor_lamp({ k, time, color }) {
+  floor_lamp({ k, p, time, color }) {
     k.shadow(0.8, 0.8);
-    k.cyl([0.4, 0.44, 0.1], [0, 0, 0], DARK);
-    k.rod([0, 0.1, 0], [0, 3.9, 0], 0.045, DARK);
-    k.cyl([0.28, 0.5, 0.75], [0, 3.7, 0], time === 'day' ? lighter(color, 0.5) : LAMPLIGHT, { layer: time === 'day' ? 'solid' : 'glow' });
+    if (p.style === 'rustic') for (let i = 0; i < 3; i += 1) k.rod([Math.cos(i * TAU / 3) * 0.5, 0, Math.sin(i * TAU / 3) * 0.5], [0, 3.7, 0], 0.055, p.wood);
+    else {
+      k.cyl([0.4, 0.44, 0.1], [0, 0, 0], brass(p, DARK));
+      k.rod([0, 0.1, 0], [0, 3.9, 0], 0.045, brass(p, DARK));
+    }
+    if (p.style === 'retro') k.ball([0.46, 0.46, 0.46], [0, 4.1, 0], time === 'day' ? lighter(color, 0.5) : LAMPLIGHT, { layer: time === 'day' ? 'solid' : 'glow', crown: false });
+    else k.cyl(p.style === 'modern' ? [0.42, 0.42, 0.7] : [0.28, 0.5, 0.75], [0, 3.7, 0], time === 'day' ? lighter(color, 0.5) : LAMPLIGHT, { layer: time === 'day' ? 'solid' : 'glow' });
     if (time === 'day') return;
     k.halo(1.8, [0, 4, 0.6], LAMPLIGHT, 0.35);
     k.pool(1.8, [0, 0], LAMPLIGHT, 0.3);
@@ -188,6 +267,9 @@ export const PROPS = {
     for (const x of [-w / 2 + 0.06, w / 2 - 0.06]) k.box([0.12, TALL, 0.9], [x, 0, 0.45], color);
     const step = (TALL - 0.12) / 5;
     for (let i = 0; i <= 5; i += 1) k.box([w, 0.12, 0.9], [0, i * step, 0.45], color);
+    if (p.style === 'luxury') { k.box([w + 0.2, 0.2, 1.05], [0, TALL, 0.5], darker(color, 0.12)); k.box([w + 0.1, 0.06, 1], [0, TALL - 0.07, 0.49], GOLD); }
+    if (p.style === 'rustic') for (const side of [-1, 1]) k.rod([side * (w / 2 - 0.1), 0.15, 0.03], [-side * (w / 2 - 0.1), TALL - 0.15, 0.03], 0.06, darker(color, 0.25), { layer: 'wall' });
+    if (p.style === 'retro') k.cyl([0.24, 0.24, w + 0.02], [0, TALL - w / 2 + 0.08, 0.5], color, { tilt: [0, 0, Math.PI / 2] });
     for (let i = 0; i < 5; i += 1) {
       const y = i * step + 0.12;
       let x = -w / 2 + 0.24;
@@ -212,6 +294,24 @@ export const PROPS = {
   /** 1.5 wide and as deep as every seat. */
   chair({ k, p, color = p.wood }) {
     k.shadow(1.3, 1.6);
+    if (isStyled(p)) {
+      const wood = p.style === 'modern' ? DARK : p.wood;
+      feet(k, p, corners(1.15, 1.5), SEAT - 0.14, wood);
+      k.box([1.4, 0.16, SEAT_DEPTH], [0, SEAT - 0.16, 0], color, { r: 0.07 });
+      if (p.style === 'modern') k.box([1.36, 1.3, 0.12], [0, SEAT + 0.05, -0.86], color, { r: 0.06 });
+      else if (p.style === 'retro') {
+        k.rod([0, SEAT, -0.84], [0, 1.9, -0.88], 0.08, wood);
+        k.ball([0.7, 0.5, 0.1], [0, 2.15, -0.88], color, { crown: false });
+      } else if (p.style === 'rustic') {
+        for (const x of [-0.56, 0.56]) k.box([0.18, 1.7, 0.16], [x, SEAT, -0.86], wood, { r: 0.03 });
+        for (const y of [1.4, 1.85, 2.3]) k.box([1, 0.24, 0.08], [0, y, -0.86], color, { r: 0.03 });
+      } else {
+        k.box([1.36, 1.75, 0.14], [0, SEAT, -0.88], wood, { r: 0.07 });
+        k.box([1.08, 1.35, 0.1], [0, SEAT + 0.2, -0.79], color, { r: 0.05 });
+        for (const x of [-0.6, 0.6]) k.ball([0.1, 0.1, 0.1], [x, 2.9, -0.88], GOLD, { sides: 10 });
+      }
+      return;
+    }
     legs(k, 1.15, 1.5, SEAT - 0.14, darker(color));
     k.box([1.4, 0.16, SEAT_DEPTH], [0, SEAT - 0.16, 0], color, { r: 0.07 });
     for (const x of [-0.58, 0.58]) k.rod([x, SEAT, -0.84], [x, 2.55, -0.9], 0.06, darker(color));
@@ -248,6 +348,10 @@ export const PROPS = {
   /** (wall) */
   sofa({ k, p, color, w = 4.6 }) {
     k.shadow(w, SEAT_DEPTH, SEAT_DEPTH / 2);
+    if (isStyled(p)) {
+      styledSofa({ k, p, color, w });
+      return;
+    }
     for (const x of [-w / 2 + 0.3, w / 2 - 0.3]) for (const z of [0.25, 1.6]) k.cyl([0.08, 0.06, 0.16], [x, 0, z], p.wood);
     k.box([w, 0.72, SEAT_DEPTH - 0.05], [0, 0.14, SEAT_DEPTH / 2], darker(color, 0.1), { r: 0.1 });
     k.box([w - 0.2, 1.6, 0.46], [0, 0.9, 0.24], color, { r: 0.18 });
@@ -308,12 +412,25 @@ export const PROPS = {
       const h = (1.24 - (panels - 1) * 0.07) / panels;
       const y = 0.28 + i * (h + 0.07);
       k.box([w - 0.2, h, 0.05], [0, y, d - 0.08], lighter(color, 0.22));
-      k.rod([-0.2, y + h * 0.75, d], [0.2, y + h * 0.75, d], 0.035, METAL);
+      if (p.style === 'rustic' || p.style === 'retro') k.ball([0.07, 0.07, 0.06], [0, y + h * 0.75, d], brass(p, GOLD));
+      else k.rod([-0.2, y + h * 0.75, d], [0.2, y + h * 0.75, d], 0.035, brass(p, METAL));
     }
-    k.box([w + 0.01, 0.15, d + 0.05], [0, TABLE - 0.15, d / 2], p.trim, { r: 0.02 });
+    k.box([w + 0.01, 0.15, d + 0.05], [0, TABLE - 0.15, d / 2], { modern: '#5A5470', rustic: p.wood, luxury: '#EFE6DA' }[p.style] ?? p.trim, { r: 0.02 });
   },
   /** (wall) */
-  upper_cabinet({ k, color, w = 1.5, h = 1.6 }) {
+  upper_cabinet({ k, p, color, w = 1.5, h = 1.6 }) {
+    if (p.style === 'rustic') { // Open shelves with plates and jars.
+      for (const y of [0, 0.85]) {
+        k.box([w, 0.1, 0.8], [0, y, 0.42], p.wood);
+        for (const x of [-w / 2 + 0.12, w / 2 - 0.12]) k.box([0.08, 0.3, 0.5], [x, y - 0.3, 0.27], darker(p.wood, 0.15));
+        for (let i = 0; i < 4; i += 1) {
+          const x = (i - 1.5) * (w - 0.3) / 4;
+          if ((i + (y ? 1 : 0)) % 2) k.cyl([0.13, 0.13, 0.42], [x, y + 0.1, 0.42], p.accents[i], { sides: 12 });
+          else k.dial(0.24, 0.05, [x, y + 0.34, 0.24], lighter(p.accents[i], 0.5));
+        }
+      }
+      return;
+    }
     k.box([w, h, 0.95], [0, 0, 0.48], color, { r: 0.02 });
     for (const side of [-1, 1]) {
       k.box([w / 2 - 0.12, h - 0.18, 0.05], [side * w * 0.25, 0.09, 0.97], lighter(color, 0.22));
@@ -398,8 +515,12 @@ export const PROPS = {
       k.cyl([0.1, 0.1, TABLE - 0.2], [0, 0.08, 0], DARK);
       k.cyl([w / 2, w / 2, 0.1], [0, TABLE - 0.1, 0], color, { sides: 32 });
     } else {
-      legs(k, w - 0.35, d - 0.35, TABLE - 0.1, darker(color), 0.1);
+      if (p.style === 'modern') for (const x of [-w / 2 + 0.5, w / 2 - 0.5]) k.box([0.14, TABLE - 0.1, d - 0.5], [x, 0, 0], DARK);
+      else if (p.style === 'rustic') for (const x of [-w / 2 + 0.5, w / 2 - 0.5]) for (const side of [-1, 1]) k.rod([x, 0, side * (d / 2 - 0.25)], [x, TABLE - 0.1, -side * (d / 2 - 0.35)], 0.11, darker(color));
+      else if (isStyled(p)) feet(k, p, corners(w - 0.35, d - 0.35), TABLE - 0.1, darker(color));
+      else legs(k, w - 0.35, d - 0.35, TABLE - 0.1, darker(color), 0.1);
       k.box([w, 0.1, d], [0, TABLE - 0.1, 0], color);
+      if (p.style === 'luxury') k.box([w * 0.34, 0.015, d + 0.06], [0, TABLE, 0], p.a, { r: 0 });
     }
     const side = w * 0.34;
     k.cyl([0.4, 0.22, 0.26], [-side, TABLE, 0.1], p.b);
@@ -415,8 +536,26 @@ export const PROPS = {
   bed({ k, p, color }) {
     const [l, w] = [5.6, 3.2];
     k.shadow(l, w, w / 2);
-    k.box([0.2, 2.5, w], [-l / 2 + 0.1, 0, w / 2], p.wood, { r: 0.08 });
-    k.box([0.16, 1.35, w], [l / 2 - 0.08, 0, w / 2], p.wood, { r: 0.06 });
+    if (p.style === 'modern') {
+      k.box([0.34, 2.1, w + 0.2], [-l / 2 + 0.05, 0, w / 2], color, { r: 0.12 });
+      k.box([0.16, 0.8, w], [l / 2 - 0.08, 0, w / 2], p.wood, { r: 0.03 });
+    } else if (p.style === 'rustic') for (const [x, h] of [[-l / 2 + 0.1, 2.7], [l / 2 - 0.1, 1.7]]) {
+      for (const z of [0.12, w - 0.12]) k.cyl([0.13, 0.15, h], [x, 0, z], p.wood);
+      for (let y = 0.7; y < h - 0.2; y += 0.42) k.rod([x, y, 0.12], [x, y, w - 0.12], 0.09, p.wood);
+    } else if (p.style === 'retro') {
+      for (const [x, h] of [[-l / 2 + 0.1, 1.5], [l / 2 - 0.08, 0.7]]) {
+        k.box([0.16, h, w], [x, 0, w / 2], p.wood, { r: 0.06 });
+        k.cyl([w / 2, w / 2, 0.15], [x, h - 0.08, w / 2], p.wood, { tilt: [0, 0, Math.PI / 2], sides: 28 });
+      }
+    } else if (p.style === 'luxury') {
+      for (const x of [-l / 2 + 0.1, l / 2 - 0.1]) for (const z of [0.12, w - 0.12]) { k.cyl([0.09, 0.12, 4.9], [x, 0, z], p.wood); k.ball([0.14, 0.14, 0.14], [x, 4.95, z], GOLD); }
+      for (const z of [0.12, w - 0.12]) k.box([l - 0.2, 0.3, 0.08], [0, 4.5, z], color);
+      k.box([0.2, 2.6, w - 0.3], [-l / 2 + 0.12, 0, w / 2], color, { r: 0.08 });
+      k.box([0.16, 1.35, w], [l / 2 - 0.08, 0, w / 2], p.wood, { r: 0.06 });
+    } else {
+      k.box([0.2, 2.5, w], [-l / 2 + 0.1, 0, w / 2], p.wood, { r: 0.08 });
+      k.box([0.16, 1.35, w], [l / 2 - 0.08, 0, w / 2], p.wood, { r: 0.06 });
+    }
     k.box([l - 0.3, 0.5, w - 0.1], [0, 0.18, w / 2], p.wood);
     k.box([l - 0.35, 0.46, w - 0.16], [0, SEAT - 0.46, w / 2], lighter(color, 0.68), { r: 0.14 });
     for (const z of [0.87, 2.33]) k.box([0.95, 0.24, 1.25], [-l / 2 + 0.85, SEAT, z], lighter(p.c, 0.5), { r: 0.11 });
@@ -463,7 +602,9 @@ export const PROPS = {
     for (const side of [-1, 1]) {
       k.box([1, 3.6, 0.05], [side * 0.54, 1.35, 1.44], lighter(color, 0.2));
       k.box([1, 0.95, 0.05], [side * 0.54, 0.2, 1.44], lighter(color, 0.2));
-      k.rod([side * 0.14, 2.4, 1.52], [side * 0.14, 3.1, 1.52], 0.04, METAL);
+      if (p.style === 'rustic') for (const y of [1.5, 4.6]) k.box([0.9, 0.14, 0.03], [side * 0.54, y, 1.47], darker(color, 0.25), { r: 0 });
+      if (p.style === 'modern' && side > 0) k.box([0.86, 3.4, 0.02], [side * 0.54, 1.45, 1.475], '#CFE6EE', { r: 0 });
+      k.rod([side * 0.14, 2.4, 1.52], [side * 0.14, 3.1, 1.52], 0.04, brass(p, METAL));
       k.rod([side * 0.54 - 0.15, 0.7, 1.52], [side * 0.54 + 0.15, 0.7, 1.52], 0.035, METAL);
     }
   },
@@ -932,16 +1073,17 @@ export const PROPS = {
 
   /* Office */
   /** Its user sits on the -z side and looks over it. The middle stays free to write. */
-  office_desk({ k, p, color = p.wood, w = 4 }) {
+  office_desk({ k, p, color = p.wood, w = 4, piled = false }) {
     k.shadow(w, TABLE_DEPTH);
     for (const side of [-1, 1]) k.box([0.12, TABLE - 0.1, TABLE_DEPTH - 0.1], [side * (w / 2 - 0.1), 0, 0], METAL);
     k.box([w - 0.3, 1, 0.06], [0, 0.55, TABLE_DEPTH / 2 - 0.2], lighter(p.a, 0.35));
     k.box([w, 0.1, TABLE_DEPTH], [0, TABLE - 0.1, 0], color);
     monitor(k, [w / 2 - 0.8, TABLE, 0.25], p.a, Math.PI + 0.75);
     k.box([0.85, 0.05, 0.3], [w / 2 - 0.95, TABLE, -0.55], PAPER);
-    // Folders in a stand, and a mug.
-    k.box([1, 0.12, 0.6], [-w / 2 + 0.7, TABLE, 0.55], DARK);
-    [p.a, p.b, p.c, p.d].forEach((c, i) => k.box([0.16, 0.75, 0.5], [-w / 2 + 0.38 + i * 0.21, TABLE + 0.1, 0.55], c, { r: 0.01 }));
+    // Folders, standing or `piled` where they would hide somebody's face, and a mug.
+    if (piled) [p.a, p.b, p.c, p.d].forEach((c, i) => k.box([0.75, 0.13, 0.55], [-w / 2 + 0.6 + (i % 2) * 0.06, TABLE + i * 0.13, 0.5], c, { r: 0.01 }));
+    else k.box([1, 0.12, 0.6], [-w / 2 + 0.7, TABLE, 0.55], DARK);
+    if (!piled) [p.a, p.b, p.c, p.d].forEach((c, i) => k.box([0.16, 0.75, 0.5], [-w / 2 + 0.38 + i * 0.21, TABLE + 0.1, 0.55], c, { r: 0.01 }));
     mug(k, [-w / 2 + 0.45, TABLE, -0.25], p.c);
   },
   swivel_chair({ k, color }) {
@@ -1640,7 +1782,8 @@ export const PROPS = {
     k.box([w, 2.3, 1.15], [0, 0.12, 0.6], color);
     for (let i = 0; i < 3; i += 1) {
       k.box([w - 0.2, 0.62, 0.05], [0, 0.22 + i * 0.72, 1.19], lighter(color, 0.16));
-      for (const x of [-w / 4, w / 4]) k.ball([0.07, 0.07, 0.06], [x, 0.53 + i * 0.72, 1.25], GOLD);
+      if (p.style === 'modern') k.rod([-w / 5, 0.72 + i * 0.72, 1.24], [w / 5, 0.72 + i * 0.72, 1.24], 0.03, DARK);
+      else for (const x of [-w / 4, w / 4]) k.ball([0.07, 0.07, 0.06], [x, 0.53 + i * 0.72, 1.25], brass(p, GOLD));
     }
     k.box([w + 0.14, 0.12, 1.28], [0, 2.42, 0.62], darker(color, 0.12));
   },

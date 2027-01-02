@@ -33,8 +33,8 @@ export const progress = (time, from, to) => easeInOut(clamp((time - from) / (to 
 /* ---------------------------------- Seeds --------------------------------- */
 
 /**
- * Dice that always fall the same way for the same text. Those of a seed only decide shapes
- * and places. Colors come from `dice.colors`, which every seed shares: see `part`.
+ * Dice that always fall the same way for the same text. Small things take their colors from
+ * `dice.colors`, which every seed shares: see `part`.
  */
 export function createDice(text, part = null) {
   let state = 2166136261;
@@ -172,6 +172,15 @@ export const PAINTS = { brush: [0.02, 0, 0], wood: [0, 0.5, 0], leaf: [0, 0, 0.6
  * receive them, 'glow' shines by itself and 'haze' is see-through. Sets have no ink lines:
  * those are for people and what they hold.
  */
+/** Triangles that were mirrored look away from the camera. This turns them back. */
+function turnInsideOut({ attributes }) {
+  for (const { array, itemSize } of Object.values(attributes)) {
+    for (let i = 0; i < array.length; i += 3 * itemSize) for (let j = 0; j < itemSize; j += 1) {
+      [array[i + itemSize + j], array[i + 2 * itemSize + j]] = [array[i + 2 * itemSize + j], array[i + itemSize + j]];
+    }
+  }
+}
+
 export class Kit {
   constructor() {
     this.matrix = new THREE.Matrix4();
@@ -214,7 +223,13 @@ export class Kit {
       geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     } else if (matrix) geometry.applyMatrix4(matrix);
     geometry.applyMatrix4(this.matrix);
+    if (this.matrix.determinant() < 0) turnInsideOut(geometry);
     this.parts[layer].push(geometry);
+  }
+
+  /** Runs `build` with left and right swapped. Letters stay readable. */
+  mirrored(build) {
+    this.within(new THREE.Matrix4().makeScale(-1, 1, 1), build);
   }
 
   /**
@@ -480,6 +495,10 @@ export class Kit {
 
   /** Block letters facing +z, centered on x, with their bottom at y. `size` is one pixel. */
   text(words, [x, y, z], size, color, options = {}) {
+    if (this.matrix.determinant() < 0) {
+      this.within(new THREE.Matrix4().makeScale(-1, 1, 1).setPosition(x, 0, 0), () => this.text(words, [0, y, z], size, color, options));
+      return;
+    }
     let left = x - (textWidth(words) * size) / 2;
     for (const letter of words) {
       const rows = glyph(letter);

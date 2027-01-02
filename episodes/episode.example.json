@@ -8,12 +8,18 @@
     "Tuni": { "character": "younger_sister" },
     "Officer": { "character": "police" }
   },
+  "homes": {
+    "Rafi": { "furniture": "rustic" }
+  },
+  "places": {
+    "Rafi's living room": { "location": "living_room", "home": "Rafi", "wallColor": "teal", "condition": "messy" }
+  },
   "parts": [
     {
       "mood": "comedy_playful",
       "scenes": [
         {
-          "location": "living_room",
+          "location": "Rafi's living room",
           "timeOfDay": "day",
           "actors": {
             "Rafi": { "at": "left", "expression": "happy" },
@@ -40,10 +46,10 @@
           ]
         },
         {
-          "location": "living_room",
+          "location": "Rafi's living room",
           "actors": { "Rafi": { "at": "center", "expression": "relieved" } },
           "beats": [
-            { "speaker": "Rafi", "text": "অফিসার, ফোনটা পেয়ে গেছি।", "transition": "iris_wipe", "camera": { "shot": "split_screen" }, "split": [{ "who": "Rafi", "location": "living_room" }, { "who": "Officer", "location": "police_station" }] },
+            { "speaker": "Rafi", "text": "অফিসার, ফোনটা পেয়ে গেছি।", "transition": "iris_wipe", "camera": { "shot": "split_screen" }, "split": [{ "who": "Rafi", "location": "Rafi's living room" }, { "who": "Officer", "location": "police_station" }] },
             { "duration": 2, "camera": { "shot": "wide", "move": "drone_orbit" }, "actors": { "Rafi": { "action": "jump", "expression": "victorious" } }, "sfx": ["victory_fanfare"], "vfx": ["heart_pop"] }
           ]
         }

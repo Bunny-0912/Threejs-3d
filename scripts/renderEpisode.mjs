@@ -10,6 +10,8 @@ import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mixSoundtrack, SAMPLE_RATE } from '../src/audio/soundEngine.js';
+import { chooseDesigns, DETAILS } from '../src/scenes/design.js';
+import { designFacts } from '../src/scenes/locations.js';
 import { checkEpisode, FORMATS, parseScript, timeEpisode } from '../src/story/scriptParser.js';
 import { createStateFile } from './episodeState.mjs';
 import { directEpisode } from '../src/story/storyDirector.js';
@@ -229,6 +231,57 @@ function printPlan(timeline, voices) {
   }
 }
 
+/**
+ * Decides what every place of the story looks like, so that none repeats the one of another
+ * story, and returns the entry for the record in episodes/designs.json. `save` writes it.
+ */
+async function lockDesigns(episode) {
+  const file = path.join(EPISODES, 'designs.json');
+  let record = {};
+  try {
+    record = JSON.parse(await readFile(file, 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw new Error(`${file} cannot be read: ${error.message}`);
+  }
+  const own = chooseDesigns(episode, record, designFacts);
+  return {
+    own,
+    others: Object.keys(record).filter((seed) => seed !== episode.seed).length,
+    async save() {
+      if (!own || JSON.stringify(record[episode.seed]) === JSON.stringify(own)) return;
+      await writeFile(`${file}.unfinished`, `${JSON.stringify({ ...record, [episode.seed]: own }, null, 1)}\n`);
+      await rename(`${file}.unfinished`, file);
+    },
+  };
+}
+
+/** What every place looks like, and what of it the script decided. */
+function printDesigns({ own, others }, { scenes, beats }) {
+  if (!own) {
+    console.log('\nPlaces: the fixed sets, the same as in every other story with "designs": "fixed".');
+    return;
+  }
+  console.log(`\nPlaces, unlike those of ${others} other ${others === 1 ? 'story' : 'stories'} in episodes/designs.json:`);
+  const all = [...scenes, ...beats.flatMap(({ split }) => split ?? [])];
+  for (const [key, { location, signature }] of Object.entries(own.places)) {
+    const scene = all.find(({ design, location: at }) => design && at === location && [design.home, design.name, at].filter(Boolean).join(' / ') === key);
+    const told = [...Object.keys(DETAILS).filter((name) => scene?.design[name] != null).map((name) => `${name} ${scene.design[name]}`), ...(scene?.wallColor ? [`wallColor ${scene.wallColor}`] : [])];
+    console.log(`  ${key}: ${signature.slice(0, 4).filter((word) => !['true', 'false'].includes(word)).join(', ')}. ${told.length ? `From the script: ${told.join(', ')}` : 'Nothing about it from the script'}`);
+  }
+}
+
+/** Every shot where the storyboard left something open and the engine chose by itself. */
+function printUnplanned({ beats }) {
+  const shotsWith = (...kinds) => beats.flatMap(({ unplanned }, i) => (unplanned.some((kind) => kinds.includes(kind)) ? [i + 1] : []));
+  const lists = [
+    ['No camera at all', shotsWith('camera')], ['No camera shot', shotsWith('shot')], ['No camera move', shotsWith('move')],
+    ['Nobody is told what to do', shotsWith('action')], ['Nobody is told what to feel', shotsWith('expression')],
+    ['Extra cuts inside a long beat ("hold": true stops them)', shotsWith('cutaway')],
+  ].filter(([, shots]) => shots.length);
+  console.log('\nNot planned, so the engine chose by itself:');
+  console.log(lists.length ? lists.map(([what, shots]) => `  ${what}: shot ${shots.join(', ')}`).join('\n') : '  Nothing. Every shot is planned.');
+}
+
 /** What keeps viewers watching, checked against the finished timing. Prints advice, stops nothing. */
 function printReview({ beats, scenes, sounds, moods, silences, duration, hero, cast }, episode) {
   const advice = [];
@@ -411,6 +464,7 @@ async function main() {
   const only = options.part ?? options.preview ?? options.approve;
   if (only !== null && !episode.parts[only - 1]) throw new Error(`There is no part ${only}: the episode has ${episode.parts.length}.`);
 
+  const designs = await lockDesigns(episode); // Before the state: a part's approval counts for its design too.
   const recordings = await listen(episode);
   const state = await createStateFile(path.join(EPISODES, 'state.json'), { episode, recordings, storyboard: path.relative(ROOT, file) });
   if (options.status) {
@@ -432,9 +486,13 @@ async function main() {
   if (silent.length) console.warn(`Warning: no voiceover for part ${silent.join(', ')}. Its timing follows the text. Put the recording in episodes/, such as part${silent[0]}.mp3.`);
   if (options.plan) {
     printPlan(timeline, voices);
+    printDesigns(designs, timeline);
+    printUnplanned(timeline);
     printReview(timeline, episode);
     return;
   }
+  // From the first pictures on, this story keeps its designs. Test sheets and drafts leave no trace.
+  if (!options.draft && !(options.sheet && options.episode)) await designs.save();
 
   const mouth = readLips(voices, timeline);
   const app = await serveApp();

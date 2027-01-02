@@ -101,6 +101,15 @@ export function buildDoor(c, materials, { x = ROOM.door, y = 0, style = 'panel',
   } else if (style === 'school') {
     inset(0.6, 1.9, -0.65, 2.4, GLASS);
     inset(w - 0.5, 0.5, -w / 2, 0.2, METAL);
+  } else if (style === 'boards') {
+    for (let i = 0; i < 5; i += 1) inset(0.4, h - 0.3, -0.25 - i * 0.45, 0.13, i % 2 ? lighter(color, 0.1) : darker(color, 0.1));
+    for (const y of [0.7, 2.9, 4]) leaf.box([w - 0.3, 0.26, thick + 0.1], [-w / 2, y, -thick / 2], darker(color, 0.25), flat);
+  } else if (style === 'slab') {
+    for (const y of [0.9, 1.8, 2.7, 3.6]) inset(w - 0.04, 0.05, -w / 2, y, darker(color, 0.28));
+  } else if (style === 'porthole') {
+    leaf.dial(0.56, thick + 0.05, [-w / 2, 3.5, -thick / 2], lighter(color, 0.35), { layer: 'wall' });
+    leaf.dial(0.42, thick + 0.07, [-w / 2, 3.5, -thick / 2], GLASS, { layer: 'wall' });
+    inset(w - 0.7, 1.5, -w / 2, 0.45, lighter(color, 0.16));
   } else for (const side of [0.29, 0.71]) {
     inset(0.75, 1.9, -w * side, 2.5, lighter(color, 0.2));
     inset(0.75, 1.5, -w * side, 0.45, lighter(color, 0.2));
@@ -195,18 +204,137 @@ export function coverFloor(k, { w, h, style = 'planks', color, accent = lighter(
   }
 }
 
+/* ------------------------------- Arranging -------------------------------- */
+
+/** Where furniture may stand along the back wall: from the door to the corner, or to the closet of a small room. */
+const ALONG = { from: DOOR.width / 2 + ROOM.door + 0.2, to: ROOM.right - 0.1, closet: 5.2, clear: -2.6 };
+export const LOW_CEILING = 6.5;
+const DOOR_STYLES = { rustic: 'boards', modern: 'slab', retro: 'porthole' };
+
+/**
+ * Gives the blocks along the back wall the places that a story's design has for them. A block
+ * is { x, w: [left, right], build(x), window, opening, deep, spare, or }: `x` is its place in the
+ * fixed set and `w` how far it reaches to both sides, `deep` how far to the left it comes out into the
+ * room, where it may not block the way from the door. Small rooms do without what is `spare`,
+ * and `or` is another way to fill the same place. `tight` blocks stand side by side.
+ */
+function arrange({ design }, blocks, tight) {
+  if (!design) return { blocks, gaps: [] };
+  const to = design.small ? ALONG.closet : ALONG.to;
+  const room = to - ALONG.from;
+  const width = (list) => list.reduce((sum, { w }) => sum + w[1] - w[0], 0);
+  let list = [...blocks];
+  while (width(list) > room + 0.3 && list.some(({ spare }) => spare)) list.splice(list.findLastIndex(({ spare }) => spare), 1);
+  const order = design.dice('order');
+  let best = null;
+  for (let tries = 0; tries < 80 && !best?.fits; tries += 1) {
+    const row = order.shuffle(list);
+    const slack = room - width(row);
+    const shares = [...row, null].map(() => (tight ? 0 : order.range(0.1, 1)));
+    if (tight) shares[order.chance(0.5) ? 0 : row.length] = 1;
+    const sum = shares.reduce((a, b) => a + b, 0);
+    const spaces = shares.map((share, i) => (slack > 0 ? (share / sum) * slack : i && i < row.length ? slack / (row.length - 1) : 0));
+    let at = ALONG.from;
+    const gaps = [];
+    const placed = row.map((block, i) => {
+      if (spaces[i] > 1.2) gaps.push([at, at + spaces[i]]);
+      at += spaces[i] - block.w[0];
+      const own = { ...block, x: at };
+      at += block.w[1];
+      return own;
+    });
+    if (spaces.at(-1) > 1.2) gaps.push([at, at + spaces.at(-1)]);
+    const fits = placed.every(({ x, deep }) => deep === undefined || x - deep >= ALONG.clear);
+    if (!best || fits) best = { blocks: placed, gaps, fits };
+  }
+  if (!best.fits) best = { blocks, gaps: [] };
+  best.blocks = best.blocks.map((block, i) => (block.or && design.dice(`instead ${i}`).chance(0.5) ? { ...block, build: block.or } : block));
+  return best;
+}
+
+/** Something for the places that stayed empty. */
+function fillGaps({ design, place, p }, gaps) {
+  const dice = design?.dice('gaps');
+  gaps.forEach(([from, to]) => {
+    const x = (from + to) / 2;
+    const kind = dice.pick(['plant', 'plant', 'picture', 'clock', 'poster']);
+    if (kind === 'plant') place('plant', x, ROOM.back + 0.8, 0, { color: p.b });
+    else if (kind === 'picture') place('picture', x, ROOM.back, 0, { y: 3.4, w: Math.min(1.7, to - from - 0.5), h: 1.2, color: p.c });
+    else if (kind === 'poster') place('poster', x, ROOM.back, 0, { y: 2.9, size: Math.min(1, (to - from) / 1.9), color: p.d });
+    else place('clock', x, ROOM.back, 0, { y: 4 });
+  });
+}
+
+/** What the years do to a wall and a floor: cracks, stains, and bricks where the plaster came off. */
+function weather({ k, p, design }, holes) {
+  const dice = design.dice('weather');
+  const free = (x, wide) => holes.every(([from, to]) => x + wide < from || x - wide > to);
+  const back = ROOM.back + 0.012;
+  const top = design.small ? LOW_CEILING : ROOM.height;
+  for (let i = 0; i < 4; i += 1) {
+    const [x, y] = [dice.range(ROOM.left + 1, ROOM.right - 1), dice.range(top - 2.6, top - 1.2)];
+    if (free(x, 1.1)) for (let row = 0; row < 4; row += 1) {
+      const half = dice.range(0.35, 0.95) * (row === 0 || row === 3 ? 0.6 : 1);
+      k.at(0, 0, back, 0, () => coverWall(k, { w: [x - half, x + half * 0.9], h: [y + row * 0.32, y + (row + 1) * 0.32], style: 'brick', color: '#A9604A' }));
+    }
+  }
+  for (let i = 0; i < 7; i += 1) {
+    let at = [dice.range(ROOM.left + 0.6, ROOM.right - 0.6), top - 0.45, back + 0.006];
+    const lean = dice.range(-0.35, 0.35);
+    for (let step = 0; step < 6; step += 1) {
+      const next = [at[0] + lean * 0.5 + dice.range(-0.22, 0.22), at[1] - dice.range(0.2, 0.46), at[2]];
+      if (!free(next[0], 0.1)) break;
+      k.rod(at, next, 0.018 * (1 - step * 0.12), darker(p.wall, 0.5), { layer: 'wall', sides: 4 });
+      at = next;
+    }
+  }
+  for (let i = 0; i < 6; i += 1) k.halo(dice.range(0.5, 1.2), [dice.range(ROOM.left + 1, ROOM.right - 1), dice.range(2.6, top - 0.8), back + 0.02], '#6E5A3C', 0.24);
+  for (let i = 0; i < 9; i += 1) k.pool(dice.range(0.35, 1), [dice.range(ROOM.left + 0.6, ROOM.right - 0.6), dice.range(ROOM.back + 1, 3)], '#4A3A30', 0.22, 0.007);
+}
+
+/** Things that nobody put away, along the sides where nobody walks. */
+function mess({ k, p, place, design }) {
+  const dice = design.dice('mess');
+  for (let i = 0; i < 26; i += 1) {
+    const right = dice.chance(0.58);
+    const [x, z] = right ? [dice.range(3.3, 7), dice.range(-4.4, 1.6)] : [dice.range(-7, -3.4), dice.range(-2.4, 1.6)];
+    const [kind, turn, tint] = [dice.pick(['paper', 'paper', 'cloth', 'ball', 'book', 'bottle']), dice.range(0, 3), dice.pick(p.accents)];
+    k.at(x, 0, z, turn, () => {
+      if (kind === 'paper') k.box([0.42, 0.012, 0.56], [0, 0, 0], '#F0EADB', { r: 0, layer: 'floor' });
+      else if (kind === 'cloth') { k.ball([0.55, 0.1, 0.4], [0, 0.05, 0], tint); k.ball([0.3, 0.14, 0.24], [0.28, 0.07, 0.12], darker(tint, 0.12)); }
+      else if (kind === 'ball') k.ball([0.13, 0.12, 0.13], [0, 0.12, 0], '#EFE8D6', { sides: 7 });
+      else if (kind === 'book') k.box([0.44, 0.1, 0.6], [0, 0, 0], tint, { r: 0.02 });
+      else k.cyl([0.09, 0.1, 0.5], [0, 0.1, 0], '#7CC7C0', { tilt: [Math.PI / 2, 0, 0], sides: 10 });
+    });
+  }
+  place('cardboard_boxes', 6.5, 0.8, 0.3);
+}
+
 /**
  * Four-square walls with a ceiling, and a door on the left of the back wall. Each wall has an
- * `upper` covering and, up to the `rail`, a `lower` one: see coverWall(). `windows` are
- * [{ x, y, w, h, curtains }], in the back wall, and `opening` is [from, to, top] of a hole in
- * it that reaches the floor. `beams` adds wooden beams to the ceiling.
+ * `upper` covering and, up to the `rail`, a `lower` one: see coverWall(). `beams` adds wooden
+ * beams to the ceiling. `along` is what stands along the back wall: see arrange(). A block's
+ * `window` is { dx, y, w, h, curtains } and its `opening` [from, to, top], a hole that reaches the
+ * floor, both seen from the block's place. The design of a story replaces all of this.
  */
-export function buildRoom(c, {
-  floor = 'planks', floorAccent, upper = 'plain', lower, rail = 2.1, lowerColor = darker(c.p.wall, 0.24), accent, trim = c.p.trim,
-  windows = [], opening, door = {}, sunlit = true, beams = false,
-} = {}) {
-  const { k, p, place, setDoor } = c;
-  const { left, right, back, front, height, overlap, door: doorX } = ROOM;
+export function buildRoom(c, { along = [], tight = false, door = {}, sunlit = true, ...settings } = {}) {
+  const { k, p, place, setDoor, design } = c;
+  const {
+    floor = 'planks', floorAccent, upper = 'plain', lower, lowerColor = darker(p.wall, 0.24), accent, trim = p.trim, beams = false,
+  } = { ...settings, ...design?.room };
+  const rail = (settings.rail ?? 2.1) * (design?.rail ?? 1);
+  const { left, right, back, front, overlap, door: doorX } = ROOM;
+  const height = c.height;
+  const { blocks, gaps } = arrange(c, along, tight);
+  const look = design?.window;
+  const windows = blocks.filter((block) => block.window && look?.count !== 0).map(({ x, w, window: { dx = 0, curtains, ...window } }) => ({
+    ...window, x: x + dx, curtains,
+    ...(look && {
+      w: Math.min(window.w * look.wide, 2 * Math.min(w[1] - dx, dx - w[0]) - 0.3), h: Math.min(window.h * look.tall, height - 1 - window.y),
+      curtains: curtains || look.always ? look.curtains : null,
+    }),
+  }));
+  const openings = blocks.filter((block) => block.opening).map(({ x, opening: [from, to, top] }) => [x + from, x + to, top]);
   const width = right - left;
   const depth = front - back + overlap;
   const start = left - overlap;
@@ -214,21 +342,24 @@ export function buildRoom(c, {
   const flat = { r: 0, layer: 'wall' };
   const shade = (color) => `#${new THREE.Color(color).multiplyScalar(0.86).getHexString()}`;
 
-  k.at(start, 0, back, 0, () => k.wall(width + 2 * overlap, height, p.wall, {
+  k.at(start, 0, back, 0, () => k.wall(width + 2 * overlap, ROOM.height, p.wall, {
     door: [doorway[0] - start, doorway[1] - start, DOOR.height],
     windows: [
       ...windows.map(({ x, y, w, h }) => [x - w / 2 - start, x + w / 2 - start, y, y + h]),
-      ...(opening ? [[opening[0] - start, opening[1] - start, 0.005, opening[2]]] : []),
+      ...openings.map(([from, to, top]) => [from - start, to - start, 0.005, top]),
     ],
   }));
-  k.at(left, 0, front, Math.PI / 2, () => k.wall(depth, height, shade(p.wall)));
-  k.at(right, 0, back - overlap, -Math.PI / 2, () => k.wall(depth, height, shade(p.wall)));
-  k.box([width + 0.7, 0.3, depth + 0.35], [0, height, (front + back) / 2], beams ? '#E9D3A8' : lighter(p.wall, 0.62), { ...flat });
+  k.at(left, 0, front, Math.PI / 2, () => k.wall(depth, ROOM.height, shade(p.wall)));
+  k.at(right, 0, back - overlap, -Math.PI / 2, () => k.wall(depth, ROOM.height, shade(p.wall)));
+  const ceiling = beams ? '#E9D3A8' : lighter(p.wall, 0.62);
+  k.box([width + 0.7, 0.3, depth + 0.35], [0, ROOM.height, (front + back) / 2], ceiling, { ...flat });
+  // A lower ceiling only shows from below, as some shots look down from above it.
+  if (height < ROOM.height) k.push('wall', new THREE.PlaneGeometry(width, depth), new THREE.Matrix4().makeRotationX(Math.PI / 2).setPosition(0, height, (front + back) / 2), ceiling, 'none');
 
   const holes = [
     [doorway[0] - 0.2, doorway[1] + 0.2, -1, DOOR.height + 0.2],
     ...windows.map(({ x, y, w, h }) => [x - w / 2, x + w / 2, y, y + h]),
-    ...(opening ? [[opening[0], opening[1], -1, opening[2]]] : []),
+    ...openings.map(([from, to, top]) => [from, to, -1, top]),
   ];
   const low = lower ? rail : 0;
   const walls = [
@@ -256,10 +387,26 @@ export function buildRoom(c, {
   if (beams) for (let x = left + 1.2; x < right; x += 2.5) k.box([0.42, 0.5, depth], [x, height - 0.62, (front + back) / 2], '#8A5330', { layer: 'wall' });
 
   coverFloor(k, { w: [left, right], h: [back, front], style: floor, color: p.floor, accent: floorAccent });
+  if (design?.small) {
+    // A closet in the corner takes away some of the room.
+    const [from, deep] = [ALONG.closet + 0.1, 2.1];
+    k.at(0, 0, back + deep, 0, () => {
+      coverWall(k, { w: [from, right], h: [0, height], style: upper, color: p.wall, accent });
+      if (lower) coverWall(k, { w: [from, right], h: [0, rail], style: lower, color: lowerColor, z: 0.01 });
+      for (const [y, tall] of [[0, 0.32], [height - 0.3, 0.3], ...(lower ? [[rail, 0.13]] : [])]) k.box([right - from + 0.06, tall, 0.08], [(from + right) / 2 - 0.03, y, 0.04], trim, flat);
+    });
+    k.at(from, 0, back, -Math.PI / 2, () => coverWall(k, { w: [0, deep], h: [0, height], style: upper, color: shade(p.wall), accent: accent && shade(accent) }));
+    k.box([right - from, height, deep - 0.02], [(from + right) / 2, 0, back + deep / 2 - 0.01], p.wall, flat);
+  }
+  if (design?.old) weather(c, holes);
+  if (design?.messy) mess(c);
   if (windows.length) buildOutside(c, windows);
   for (const { x, ...details } of windows) place('window', x, back, 0, details);
   if (sunlit) buildDaylight(c, windows);
-  setDoor({ x: doorX, ...door });
+  setDoor({ x: doorX, ...door, ...(design && { color: design.doorColor, style: door.style ?? DOOR_STYLES[design.furniture] }) });
+  for (const { x, build } of blocks) build?.(x);
+  if (look?.count === 0) for (const { x, window } of blocks) if (window && window.y < 4) place('picture', x + (window.dx ?? 0), back, 0, { y: 3.5, w: 1.7, h: 1.2 });
+  fillGaps(c, gaps);
 }
 
 /** The light that comes in through windows: [color, strength]. */
@@ -287,8 +434,9 @@ export function buildDaylight({ k, time }, windows) {
 
 /* ------------------------------ Streets and land -------------------------- */
 
-const DRESS = ['#F4D9A0', '#EDB88A', '#F2C6B4', '#DDE3C4', '#E9A88E', '#F7E8C8'];
+export const DRESS = ['#F4D9A0', '#EDB88A', '#F2C6B4', '#DDE3C4', '#E9A88E', '#F7E8C8'];
 export const ROOFS = ['#D9633F', '#C9532F', '#B8503C'];
+export const SHUTTERS = ['#3E7F78', '#2F4684', '#7A3B34', '#2F78D0', '#4F8A5E', '#8A5330'];
 
 /**
  * A house facing +z, its middle at the origin. `wall` and `roof` are colors, `style` covers

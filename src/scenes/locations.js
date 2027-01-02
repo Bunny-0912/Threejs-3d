@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import {
-  BIRCH, COLORS, DARK, DOOR, GOLD, HORIZON, LAMPLIGHT, METAL, OAK, ROOM, SEAT_DEPTH, STEEL, TABLE, TABLE_DEPTH, TALL, WALNUT, darker, lerp, mix, scatter, wallTint,
+  BIRCH, COLORS, DARK, DOOR, GOLD, HORIZON, LAMPLIGHT, METAL, OAK, ROOM, SEAT_DEPTH, STEEL, TABLE, TABLE_DEPTH, TALL, WALNUT, darker, lerp, lighter, mix, scatter, wallTint,
 } from './kit.js';
 import { PROPS, signSize } from './props.js';
 import {
-  ROOFS, STREET, buildRoom, coverWall, house, lawn, shopHouse, stones, street,
+  DRESS, ROOFS, SHUTTERS, STREET, buildRoom, coverWall, house, lawn, shopHouse, stones, street,
 } from './rooms.js';
 
 /* --------------------------------- Locations ------------------------------ */
@@ -17,6 +17,11 @@ const DESK_SEAT = -(TABLE_DEPTH / 2 + 0.3);
 const DESK_CHAIR = DESK_SEAT - SEAT_DEPTH / 2;
 const QUARTER = Math.PI / 2;
 const { red, orange, yellow, green, teal, blue, navy, purple, pink } = COLORS;
+
+/** Puts a list in the order of a story's design, or leaves it alone. */
+const shuffled = ({ design }, part) => (list) => (design ? design.dice(part).shuffle(list) : list);
+/** The same for things that have a place, [x, details]: the places stay and the things move. */
+const inOtherOrder = (c, list) => shuffled(c, 'row')(list.map(([, details]) => details)).map((details, i) => [list[i][0], details]);
 
 /** A desk whose user faces the camera, with a chair, moved `tuck` closer to the camera. */
 function workplace({ place, setSeat }, type, x, z, { chair = 'chair', color, tuck = 0, ...details } = {}) {
@@ -36,12 +41,19 @@ function benchSeat({ place, setSeat }, x, z, details = {}) {
 }
 /** Houses in a row along x at `z`, in the middle of their depth. */
 function houses(c, z, list) {
-  for (const [x, details] of list) c.k.at(x, 0, z, 0, () => house(c, details));
+  const dice = c.design?.dice(`houses ${z}`);
+  for (const [x, details] of list) c.k.at(x, 0, z, 0, () => house(c, dice ? { ...details, ...houseLook(dice, details, c.design.told) } : details));
+}
+/** The colors and the front of a house in a story of its own. */
+function houseLook(dice, { shutters }, told) {
+  return { wall: dice.pick(DRESS), roof: told.roofColor ?? dice.pick(ROOFS), style: dice.pick(['plain', 'plain', 'brick', 'boards']), shutters: shutters === null ? null : dice.pick(SHUTTERS) };
 }
 
 /**
- * `kind` picks the lights. `palette` has the colors, the same in every shot, part and episode:
- * a seed never changes them, only a story's own `wallColor` does. Its `accents` are a to e.
+ * `kind` picks the lights. `palette` has the colors of the fixed set, and its `accents` are a to
+ * e. The design of a story, see design.js, brings its own palette, order of the furniture along the back wall
+ * and, with c.sides(), on which side things stand. `mirrors` are the places that may be
+ * built with left and right swapped.
  * Walls are never near white, as the characters' white heads have to stand out. Outdoor
  * locations have `far`, what is on the horizon, and the color of the `ground`. `lamps` are
  * where up to two warm lights hang, `camera` changes the default camera pose, `road` is where
@@ -55,17 +67,27 @@ export const LOCATIONS = {
     palette: { wall: '#E9B562', floor: '#B9763C', wood: WALNUT, accents: [teal, red, yellow, blue, green] },
     build(c) {
       const { p, place, setSeat } = c;
-      buildRoom(c, { upper: 'diamonds', lower: 'planks', lowerColor: '#A9662F', rail: 2, accent: '#F3CC86', windows: [{ x: 5.9, y: 2.9, w: 2, h: 2.5, curtains: p.b }], door: { color: '#2F7F78' } });
-      place('fireplace', 2.55, BACK);
-      place('sofa', -1.35, BACK, 0, { w: 3.6, color: p.a });
-      setSeat(-1.35, BACK + SEAT_DEPTH, 0);
-      place('picture', -2.1, BACK, 0, { y: 3.4, w: 1.5, h: 1.2, color: p.d });
-      place('picture', -0.35, BACK, 0, { y: 3.6, w: 0.9, h: 0.9, color: p.c });
+      buildRoom(c, {
+        upper: 'diamonds', lower: 'planks', lowerColor: '#A9662F', rail: 2, accent: '#F3CC86', door: { color: '#2F7F78' },
+        along: [
+          { x: 2.55, w: [-2, 2], build: (x) => place('fireplace', x, BACK), or: (x) => { place('tv_stand', x, BACK); place('picture', x, BACK, 0, { y: 4.2, w: 2.2, h: 1.3, color: p.c }); } },
+          { x: -1.35, w: [-1.95, 1.95], build: (x) => {
+            place('sofa', x, BACK, 0, { w: 3.6, color: p.a });
+            setSeat(x, BACK + SEAT_DEPTH, 0);
+            place('picture', x - 0.75, BACK, 0, { y: 3.4, w: 1.5, h: 1.2, color: p.d });
+            place('picture', x + 1, BACK, 0, { y: 3.6, w: 0.9, h: 0.9, color: p.c });
+          } },
+          { x: 5.9, w: [-1.65, 1.65], window: { y: 2.9, w: 2, h: 2.5, curtains: p.b }, build: (x) => {
+            place('floor_lamp', x - 0.9, BACK + 0.8, 0, { color: p.c });
+            place('radiator', x + 0.5, BACK, 0, { w: 1.6 });
+          } },
+        ],
+      });
       place('rug', 0.4, -2.9, 0, { color: p.b, w: 6.6, d: 3.6 });
-      place('floor_lamp', 5, BACK + 0.8, 0, { color: p.c });
-      place('radiator', 6.4, BACK, 0, { w: 1.6 });
-      place('bookshelf', 7.5, -3.4, -QUARTER, { w: 2.2 });
-      place('sofa', -7.4, -2.6, QUARTER, { w: 2.4, color: p.b });
+      c.sides(() => {
+        place('bookshelf', 7.5, -3.4, -QUARTER, { w: 2.2 });
+        place('sofa', -7.4, -2.6, QUARTER, { w: 2.4, color: p.b });
+      });
       place('plant', -6.9, -5.9, 0, { color: p.d });
     },
   },
@@ -74,24 +96,38 @@ export const LOCATIONS = {
     palette: { wall: '#F2CF77', floor: '#E6D3AE', wood: BIRCH, accents: ['#3E8F7A', orange, red, blue, yellow] },
     build(c) {
       const { p, place, setSeat } = c;
-      buildRoom(c, { floor: 'checker', floorAccent: '#B9573A', upper: 'leaves', accent: '#8FB04A', lower: 'metro', lowerColor: '#2F8A70', rail: 3.1, windows: [{ x: 0.9, y: 3.3, w: 1.7, h: 2, curtains: p.c }], door: { color: '#4FA08E' } });
-      place('fridge', -2.75, BACK, 0, { color: '#E0483A' });
-      place('counter', -1.05, BACK, 0, { color: p.a, drawers: true });
-      place('kitchen_sink', 0.9, BACK, 0, { color: p.a });
-      place('counter', 2.85, BACK, 0, { color: p.a });
-      place('stove', 4.5, BACK);
-      place('counter', 6.45, BACK, 0, { color: p.a, w: 2.1 });
-      place('range_hood', 4.5, BACK, 0, { y: 4.1 });
-      place('upper_cabinet', -1.05, BACK, 0, { y: 3.9, color: p.a });
-      place('upper_cabinet', 6.5, BACK, 0, { y: 3.9, color: p.a, w: 1.9 });
-      place('hanging_utensils', 2.9, BACK, 0, { y: 3.5 });
-      place('toaster', -1, BACK + 1, 0.15, { y: TABLE, color: p.c });
-      place('coffee_maker', 6.3, BACK + 1, 0, { y: TABLE });
-      place('dining_table', 5.1, -1.1, 0, { w: 3, round: true });
-      for (const x of [-0.85, 0.85]) place('chair', 5.1 + x, -1.5 + DESK_CHAIR, 0, { color: p.b });
-      setSeat(5.1 + 0.85, -1.5 + DESK_SEAT, 0, { desk: true, reach: 0.3 });
-      place('pendant_lamp', 5.1, -1.2, 0, { y: 5.1, color: p.c });
-      place('plant', -6.6, -2.4, 0, { color: p.b });
+      buildRoom(c, {
+        floor: 'checker', floorAccent: '#B9573A', upper: 'leaves', accent: '#8FB04A', lower: 'metro', lowerColor: '#2F8A70', rail: 3.1, door: { color: '#4FA08E' }, tight: true,
+        along: [
+          { x: -2.75, w: [-0.95, 0.95], build: (x) => place('fridge', x, BACK, 0, { color: c.design ? p.e : '#E0483A' }) },
+          { x: -1.05, w: [-0.75, 0.75], build: (x) => {
+            place('counter', x, BACK, 0, { color: p.a, drawers: true });
+            place('upper_cabinet', x, BACK, 0, { y: 3.9, color: p.a });
+            place('toaster', x + 0.05, BACK + 1, 0.15, { y: TABLE, color: p.c });
+          } },
+          { x: 0.9, w: [-1.2, 1.2], window: { y: 3.3, w: 1.7, h: 2, curtains: p.c }, build: (x) => place('kitchen_sink', x, BACK, 0, { color: p.a }) },
+          { x: 2.85, w: [-0.75, 0.75], spare: true, build: (x) => {
+            place('counter', x, BACK, 0, { color: p.a });
+            place('hanging_utensils', x + 0.05, BACK, 0, { y: 3.5 });
+          } },
+          { x: 4.5, w: [-0.9, 0.9], build: (x) => {
+            place('stove', x, BACK);
+            place('range_hood', x, BACK, 0, { y: 4.1 });
+          } },
+          { x: 6.45, w: [-1.05, 1.05], spare: true, build: (x) => {
+            place('counter', x, BACK, 0, { color: p.a, w: 2.1 });
+            place('upper_cabinet', x + 0.05, BACK, 0, { y: 3.9, color: p.a, w: 1.9 });
+            place('coffee_maker', x - 0.15, BACK + 1, 0, { y: TABLE });
+          } },
+        ],
+      });
+      c.sides(() => {
+        place('dining_table', 5.1, -1.1, 0, { w: 3, round: true });
+        for (const x of [-0.85, 0.85]) place('chair', 5.1 + x, -1.5 + DESK_CHAIR, 0, { color: p.b });
+        setSeat(5.1 + 0.85, -1.5 + DESK_SEAT, 0, { desk: true, reach: 0.3 });
+        place('pendant_lamp', 5.1, -1.2, 0, { y: 5.1, color: p.c });
+        place('plant', -6.6, -2.4, 0, { color: p.b });
+      });
     },
   },
   dining_room: {
@@ -99,17 +135,27 @@ export const LOCATIONS = {
     palette: { wall: '#3F7F6E', floor: '#A8642F', wood: WALNUT, accents: [yellow, red, orange, blue, green] },
     build(c) {
       const { k, p, place, setSeat } = c;
-      buildRoom(c, { floor: 'herringbone', upper: 'stripes', accent: '#4B8D7B', lower: 'panels', lowerColor: '#F0DDB4', rail: 2.3, windows: [{ x: 2.2, y: 2.9, w: 2.6, h: 2.7, curtains: p.a }], door: { color: '#8A5330' } });
-      place('rug', 2, -4, 0, { color: p.b, w: 6.6, d: 3.4 });
-      place('dining_table', 2, -3.6, 0, { w: 4.6 });
-      for (const x of [-1.5, 0, 1.5]) place('chair', 2 + x, -3.6 + DESK_CHAIR + 0.2, 0, { color: p.b });
-      setSeat(2, -3.6 + DESK_SEAT, 0, { desk: true });
-      for (const x of [-1, 1]) k.at(2 + x * 0.75, TABLE, -3.7, 0, () => { k.cyl([0.12, 0.2, 0.3], [0, 0, 0], GOLD); k.cyl([0.06, 0.06, 0.5], [0, 0.3, 0], '#F7F1E0'); k.ball([0.06, 0.13, 0.06], [0, 0.9, 0], '#FFC34A', { layer: 'glow' }); });
-      place('pendant_lamp', 2, -3.7, 0, { y: 4.9, color: p.a });
-      place('dresser', 5.9, BACK, 0, { w: 2.6, color: p.wood });
-      place('picture', 5.9, BACK, 0, { y: 3.5, w: 2, h: 1.5, color: p.d });
-      place('clock', -1.3, BACK, 0, { y: 4.3 });
-      place('dresser', -1.9, BACK, 0, { w: 2, color: p.wood });
+      buildRoom(c, {
+        floor: 'herringbone', upper: 'stripes', accent: '#4B8D7B', lower: 'panels', lowerColor: '#F0DDB4', rail: 2.3, door: { color: '#8A5330' },
+        along: [
+          { x: 2, w: [-2.4, 2.5], deep: 2.4, window: { dx: 0.2, y: 2.9, w: 2.6, h: 2.7, curtains: p.a }, build: (x) => {
+            place('rug', x, -4, 0, { color: p.b, w: 6.6, d: 3.4 });
+            place('dining_table', x, -3.6, 0, { w: 4.6 });
+            for (const dx of [-1.5, 0, 1.5]) place('chair', x + dx, -3.6 + DESK_CHAIR + 0.2, 0, { color: p.b });
+            setSeat(x, -3.6 + DESK_SEAT, 0, { desk: true });
+            for (const side of [-1, 1]) k.at(x + side * 0.75, TABLE, -3.7, 0, () => { k.cyl([0.12, 0.2, 0.3], [0, 0, 0], GOLD); k.cyl([0.06, 0.06, 0.5], [0, 0.3, 0], '#F7F1E0'); k.ball([0.06, 0.13, 0.06], [0, 0.9, 0], '#FFC34A', { layer: 'glow' }); });
+            place('pendant_lamp', x, -3.7, 0, { y: 4.9, color: p.a });
+          } },
+          { x: 5.9, w: [-1.4, 1.4], build: (x) => {
+            place('dresser', x, BACK, 0, { w: 2.6, color: p.wood });
+            place('picture', x, BACK, 0, { y: 3.5, w: 2, h: 1.5, color: p.d });
+          } },
+          { x: -1.9, w: [-1.1, 1.2], spare: true, build: (x) => {
+            place('clock', x + 0.6, BACK, 0, { y: 4.3 });
+            place('dresser', x, BACK, 0, { w: 2, color: p.wood });
+          }, or: (x) => place('bookshelf', x, BACK, 0, { w: 2 }) },
+        ],
+      });
       place('plant', -6.8, -2.6, 0, { color: p.c });
     },
   },
@@ -118,15 +164,23 @@ export const LOCATIONS = {
     palette: { wall: '#4F7FC0', floor: '#B87B45', wood: '#A9662F', accents: [navy, orange, yellow, red, teal] },
     build(c) {
       const { p, place, setBed } = c;
-      buildRoom(c, { upper: 'dots', accent: '#8FB4E4', lower: 'plain', lowerColor: '#2F5496', rail: 2.3, windows: [{ x: 2.9, y: 3, w: 2.1, h: 2.3, curtains: p.b }], door: { color: '#E9D3A8' } });
-      place('nightstand', -2.9, BACK);
-      place('bed', 0.5, BACK, 0, { color: p.a });
-      setBed(0.5, BACK + 1.6);
-      place('picture', -1.6, BACK, 0, { y: 3.5, w: 1.8, h: 1.3, color: p.c });
-      place('wardrobe', 5.8, BACK, 0, { color: p.wood });
-      workplace(c, 'study_desk', 5.3, -1.6, { color: p.b, tuck: 0.55, w: 3.4 });
+      buildRoom(c, {
+        upper: 'dots', accent: '#8FB4E4', lower: 'plain', lowerColor: '#2F5496', rail: 2.3, door: { color: '#E9D3A8' },
+        along: [
+          { x: 0.5, w: [-4, 4.05], deep: 2.8, window: { dx: 2.4, y: 3, w: 2.1, h: 2.3, curtains: p.b }, build: (x) => {
+            place('nightstand', x - 3.4, BACK);
+            place('bed', x, BACK, 0, { color: p.a });
+            setBed(x, BACK + 1.6);
+            place('picture', x - 2.1, BACK, 0, { y: 3.5, w: 1.8, h: 1.3, color: p.c });
+          } },
+          { x: 5.8, w: [-1.2, 1.3], spare: true, build: (x) => place('wardrobe', x, BACK, 0, { color: p.wood }), or: (x) => { place('dresser', x, BACK, 0, { w: 2.3, color: p.wood }); place('mirror', x, BACK, 0, { y: 2.9, w: 1.7, h: 2.1 }); } },
+        ],
+      });
+      c.sides(() => {
+        workplace(c, 'study_desk', 5.3, -1.6, { color: p.b, tuck: 0.55, w: 3.4 });
+        place('bookshelf', -7.5, -2.8, QUARTER, { w: 2.2 });
+      });
       place('rug', -0.2, -1.9, 0, { color: p.d, w: 5, d: 3, round: true });
-      place('bookshelf', -7.5, -2.8, QUARTER, { w: 2.2 });
     },
   },
   kids_room: {
@@ -134,18 +188,27 @@ export const LOCATIONS = {
     palette: { wall: '#7CC3D9', floor: '#D69A58', wood: BIRCH, accents: [red, yellow, green, blue, pink] },
     build(c) {
       const { p, place, setBed, setSeat } = c;
-      buildRoom(c, { upper: 'stars', accent: '#F7E08A', lower: 'planks', lowerColor: '#F3E3BE', rail: 1.9, windows: [{ x: -1.9, y: 2.9, w: 1.9, h: 2.2, curtains: p.b }], door: { color: p.a } });
-      place('bed', 2.2, BACK, 0, { color: p.a });
-      setBed(2.2, BACK + 1.6);
-      place('space_poster', 1.4, BACK, 0, { y: 3.1 });
-      place('sign', 4, BACK, 0, { y: 4, words: 'PLAY', color: p.e, size: 0.085 });
-      place('toy_shelf', 6.3, BACK, 0, { w: 2.2, color: p.b });
-      place('toy_box', -5.6, -2.5, 0.35, { color: p.d });
+      buildRoom(c, {
+        upper: 'stars', accent: '#F7E08A', lower: 'planks', lowerColor: '#F3E3BE', rail: 1.9, door: { color: p.a },
+        along: [
+          { x: -1.9, w: [-1.6, 1.6], spare: true, window: { y: 2.9, w: 1.9, h: 2.2, curtains: p.b } },
+          { x: 2.2, w: [-2.8, 2.85], deep: 2.8, build: (x) => {
+            place('bed', x, BACK, 0, { color: p.a });
+            setBed(x, BACK + 1.6);
+            place('space_poster', x - 0.8, BACK, 0, { y: 3.1 });
+            place('sign', x + 1.8, BACK, 0, { y: 4, words: 'PLAY', color: p.e, size: 0.085 });
+          } },
+          { x: 6.3, w: [-1.15, 1.15], build: (x) => place('toy_shelf', x, BACK, 0, { w: 2.2, color: p.b }) },
+        ],
+      });
       place('rug', 0, -1.9, 0, { color: p.d, w: 5.6, d: 3.6, round: true });
       place('bunting', -3.4, BACK + 0.2, 0, { y: 6.9, w: 10.6, sag: 0.8 });
-      place('coffee_table', 5.6, -1.4, 0, { w: 2.2, color: p.c });
-      place('stool', 5.6, -2.9, 0, { color: p.a });
-      setSeat(5.6, -2.55, 0);
+      c.sides(() => {
+        place('toy_box', -5.6, -2.5, 0.35, { color: p.d });
+        place('coffee_table', 5.6, -1.4, 0, { w: 2.2, color: p.c });
+        place('stool', 5.6, -2.9, 0, { color: p.a });
+        setSeat(5.6, -2.55, 0);
+      });
     },
   },
   bathroom: {
@@ -153,18 +216,30 @@ export const LOCATIONS = {
     palette: { wall: '#7FC4B4', floor: '#F0E3CB', wood: BIRCH, accents: [orange, red, blue, yellow, green] },
     build(c) {
       const { k, p, place, setSeat } = c;
-      buildRoom(c, { floor: 'checker', floorAccent: '#3F9C93', upper: 'plain', lower: 'tiles', lowerColor: '#2F9C90', rail: 3.4, windows: [{ x: 5.3, y: 3.8, w: 1.7, h: 1.6 }], door: { color: '#F3E3BE' } });
-      place('washstand', -1.9, BACK, 0, { color: p.a });
-      place('toilet', 0.95, BACK);
-      setSeat(0.95, BACK + 1.65, 0);
-      place('bathtub', 5, BACK);
-      k.rod([2.6, 6, BACK + 2.1], [7.4, 6, BACK + 2.1], 0.05, GOLD);
-      for (let i = 0; i < 5; i += 1) k.cyl([0.15, 0.18, 5.4], [2.75 + i * 0.27, 0.5, BACK + 2.1 + (i % 2) * 0.08], i % 2 ? '#F7F1E0' : p.b, { sides: 10 });
-      place('towel', 2.05, BACK, 0, { y: 2.6, color: p.d });
+      buildRoom(c, {
+        floor: 'checker', floorAccent: '#3F9C93', upper: 'plain', lower: 'tiles', lowerColor: '#2F9C90', rail: 3.4, door: { color: '#F3E3BE' },
+        along: [
+          { x: -1.9, w: [-2, 1.35], build: (x) => {
+            place('washstand', x, BACK, 0, { color: p.a });
+            place('trash_can', x - 1.55, BACK + 0.7, 0, { color: p.d });
+          } },
+          { x: 0.95, w: [-0.95, 1.6], build: (x) => {
+            place('toilet', x, BACK);
+            setSeat(x, BACK + 1.65, 0);
+            place('towel', x + 1.1, BACK, 0, { y: 2.6, color: p.d });
+          } },
+          { x: 5, w: [-2.45, 2.45], window: { dx: 0.3, y: 3.8, w: 1.7, h: 1.6 }, build: (x) => {
+            place('bathtub', x, BACK);
+            k.rod([x - 2.4, 6, BACK + 2.1], [x + 2.4, 6, BACK + 2.1], 0.05, GOLD);
+            for (let i = 0; i < 5; i += 1) k.cyl([0.15, 0.18, 5.4], [x - 2.25 + i * 0.27, 0.5, BACK + 2.1 + (i % 2) * 0.08], i % 2 ? '#F7F1E0' : p.b, { sides: 10 });
+          } },
+        ],
+      });
       place('rug', 1.2, -3.2, 0, { color: p.c, w: 3.4, d: 2, round: true });
-      place('trash_can', -3.45, BACK + 0.7, 0, { color: p.d });
-      place('plant', 6.8, -3, 0, { color: p.a });
-      place('dresser', -7.5, -2.8, QUARTER, { w: 2.2, color: '#F3E3BE' });
+      c.sides(() => {
+        place('plant', 6.8, -3, 0, { color: p.a });
+        place('dresser', -7.5, -2.8, QUARTER, { w: 2.2, color: '#F3E3BE' });
+      });
     },
   },
   garage: {
@@ -172,16 +247,26 @@ export const LOCATIONS = {
     palette: { wall: '#C4633F', floor: '#A7A3A0', wood: OAK, accents: [red, blue, yellow, green, orange] },
     build(c) {
       const { k, p, place } = c;
-      buildRoom(c, { floor: 'slabs', upper: 'brick', lower: 'plain', lowerColor: '#4A6282', rail: 1.8, trim: '#D8C7A4', beams: true, door: { color: p.b }, opening: [2.1, 7.1, TALL] });
-      place('workbench', -0.9, BACK, 0, { w: 3.8 });
-      place('tool_rack', -0.9, BACK, 0, { y: 2.9, w: 3.6 });
-      place('garage_door', 4.6, BACK, 0, { w: 5, color: '#E7D3A4' });
-      place('tire_stack', 2.8, BACK + 1.5);
-      place('barrel', 6.6, BACK + 1.2, 0, { color: p.b });
-      place('tool_chest', 6, -3, -0.9);
-      place('crates', -5.9, -2, 0.2);
-      place('shop_lamp', -0.9, -4.4, 0, { y: 5.4 });
-      place('shop_lamp', 4.6, -3.4, 0, { y: 5.4 });
+      buildRoom(c, {
+        floor: 'slabs', upper: 'brick', lower: 'plain', lowerColor: '#4A6282', rail: 1.8, trim: '#D8C7A4', beams: true, door: { color: p.b },
+        along: [
+          { x: -0.9, w: [-2.1, 2.1], build: (x) => {
+            place('workbench', x, BACK, 0, { w: 3.8 });
+            place('tool_rack', x, BACK, 0, { y: 2.9, w: 3.6 });
+            place('shop_lamp', x, -4.4, 0, { y: 5.4 });
+          } },
+          { x: 4.6, w: [-2.6, 2.75], opening: [-2.5, 2.5, TALL], build: (x) => {
+            place('garage_door', x, BACK, 0, { w: 5, color: '#E7D3A4' });
+            place('tire_stack', x - 1.8, BACK + 1.5);
+            place('barrel', x + 2, BACK + 1.2, 0, { color: p.b });
+            place('shop_lamp', x, -3.4, 0, { y: 5.4 });
+          } },
+        ],
+      });
+      c.sides(() => {
+        place('tool_chest', 6, -3, -0.9);
+        place('crates', -5.9, -2, 0.2);
+      });
       k.disc(0.8, [3.6, -2.6], '#6F6B76', 2, 0.55);
       k.disc(0.3, [2.7, -2], '#6F6B76', 2, 0.6);
     },
@@ -196,29 +281,30 @@ export const LOCATIONS = {
       const step = 0.3;
       const from = door - DOOR.width / 2 - ROOM.left;
       const windows = [[1.9, 2.9, 1.8, 2.2], [5.2, 2.9, 1.8, 2.2]];
+      const roof = c.design?.roof ?? '#D9633F';
       k.at(ROOM.left, 0, BACK, 0, () => k.wall(15, 7.4, p.wall, { door: [from, from + DOOR.width, DOOR.height + step] }));
       k.at(0, 0, BACK, 0, () => {
-        coverWall(k, { w: [-7.5, 7.5], h: [0, 7.4], style: 'brick', color: p.wall, holes: [[door - DOOR.width / 2, door + DOOR.width / 2, -1, DOOR.height + step]] });
+        coverWall(k, { w: [-7.5, 7.5], h: [0, 7.4], style: c.design?.siding ?? 'brick', color: p.wall, holes: [[door - DOOR.width / 2, door + DOOR.width / 2, -1, DOOR.height + step]] });
         for (const x of [-7.4, 7.4]) for (let y = 0, i = 0; y < 7.2; y += 0.6, i += 1) k.box([i % 2 ? 0.5 : 0.8, 0.55, 0.12], [x - Math.sign(x) * (i % 2 ? 0.1 : 0.25), y, 0.05], '#EFE3C9', { layer: 'wall', r: 0.02 });
         k.box([15.2, 0.6, 0.2], [0, 0, 0.05], '#CFC4B2', { layer: 'wall', r: 0.02 });
       });
       k.box([0.4, 7.4, 6], [-7.35, 0, BACK - 3.2], darker(p.wall, 0.2), { r: 0 });
       k.box([0.4, 7.4, 6], [7.35, 0, BACK - 3.2], darker(p.wall, 0.2), { r: 0 });
       // The roof with rows of tiles, its gutter and the downspout.
-      for (let i = 0; i < 7; i += 1) k.box([16.6, 0.16, 1], [0, 7.5 + i * 0.52, BACK + 1 - i * 0.82], i % 2 ? '#D9633F' : '#CC5734', { layer: 'wall', r: 0.05, tilt: [0.56, 0, 0] });
+      for (let i = 0; i < 7; i += 1) k.box([16.6, 0.16, 1], [0, 7.5 + i * 0.52, BACK + 1 - i * 0.82], i % 2 ? roof : mix(roof, '#B23F22', 0.3), { layer: 'wall', r: 0.05, tilt: [0.56, 0, 0] });
       k.rod([-8.3, 7.4, BACK + 1.45], [8.3, 7.4, BACK + 1.45], 0.15, '#F7F1E0');
       k.rod([6.6, 7.4, BACK + 1.4], [6.6, 6.7, BACK + 0.2], 0.09, '#F7F1E0');
       k.rod([6.6, 6.7, BACK + 0.2], [6.6, 0.2, BACK + 0.2], 0.09, '#F7F1E0');
       // Stone steps, and a little roof over the door.
       k.box([4.4, step, 2.6], [door + 0.4, 0, BACK + 1.3], '#D9CDB6', { layer: 'floor', r: 0.03 });
       k.box([3.2, step / 2, 0.6], [door, 0, BACK + 2.9], '#E6DCC8', { layer: 'floor', r: 0.03 });
-      k.gable([3.6, 1.1, 2], [door, 5.7, BACK + 0.6], '#D9633F');
+      k.gable([3.6, 1.1, 2], [door, 5.7, BACK + 0.6], roof);
       for (const side of [-1, 1]) k.rod([door + side * 1.6, 5.7, BACK + 1.4], [door + side * 1.6, 4.9, BACK + 0.1], 0.09, '#8A5330');
       const on = time !== 'day';
       k.box([0.34, 0.5, 0.3], [door + 1.75, 3.7, BACK + 0.3], on ? LAMPLIGHT : '#F6EBC8', { layer: on ? 'glow' : 'solid' });
       k.cyl([0.05, 0.3, 0.2], [door + 1.75, 4.2, BACK + 0.3], DARK, { sides: 6 });
       if (on) { k.halo(1.6, [door + 1.75, 3.95, BACK + 0.7], LAMPLIGHT, 0.55); k.pool(2.4, [door + 1, BACK + 1.6], LAMPLIGHT, 0.35, step + 0.03); }
-      setDoor({ x: door, y: step, color: '#E0483A' });
+      setDoor({ x: door, y: step, color: c.design?.told.doorColor ?? (c.design ? p.b : '#E0483A') });
       for (const [x, y, w, h] of windows) {
         place('window', x, BACK, 0, { y, w, h, outside: true, flowers: true });
         for (const side of [-1, 1]) {
@@ -242,12 +328,13 @@ export const LOCATIONS = {
     },
   },
   backyard: {
-    label: 'Backyard', kind: 'sunny', far: 'village', ground: '#63B83C', lamps: YARD_LAMPS, camera: { zoom: 1.2, y: 2 },
+    label: 'Backyard', kind: 'sunny', mirrors: true, far: 'village', ground: '#63B83C', lamps: YARD_LAMPS, camera: { zoom: 1.2, y: 2 },
     palette: { wall: '#F4D9A0', floor: OAK, wood: OAK, accents: [blue, red, yellow, green, orange] },
     build(c) {
       const { k, p, place } = c;
       // A wooden fence with a hedge and roofs behind it.
-      for (let x = -20; x < 20; x += 0.62) k.box([0.56, 2.7 + 0.12 * (Math.round(x / 0.62) % 2), 0.12], [x, 0, -9.4], scatter(x, 3) > 0.5 ? '#C98A4B' : '#BD7D40', { r: 0.03 });
+      const fence = c.design ? c.design.dice('fence').pick([OAK, '#E6DCC6', '#7CA0B8', '#A9604A', '#8FA36A', BIRCH]) : OAK;
+      for (let x = -20; x < 20; x += 0.62) k.box([0.56, 2.7 + 0.12 * (Math.round(x / 0.62) % 2), 0.12], [x, 0, -9.4], scatter(x, 3) > 0.5 ? fence : c.design ? mix(fence, '#8A5330', 0.25) : '#BD7D40', { r: 0.03 });
       for (const y of [0.6, 2]) k.box([40, 0.16, 0.1], [0, y, -9.28], '#A9662F', { layer: 'wall' });
       place('hedge', -6, -10.6, 0, { w: 24, h: 3.6, d: 1.6 });
       place('hedge', 15, -10.6, 0, { w: 12, h: 3.6, d: 1.6 });
@@ -272,12 +359,18 @@ export const LOCATIONS = {
     palette: { wall: '#F0CD7C', floor: '#C98A4B', wood: BIRCH, accents: [red, blue, yellow, green, orange] },
     build(c) {
       const { p, place } = c;
-      buildRoom(c, { upper: 'plain', lower: 'planks', lowerColor: '#2F8A74', rail: 2.1, windows: [{ x: 6, y: 2.8, w: 2.1, h: 2.7 }], door: { style: 'school', color: p.b } });
+      buildRoom(c, {
+        upper: 'plain', lower: 'planks', lowerColor: '#2F8A74', rail: 2.1, door: { style: 'school', color: p.b },
+        along: [
+          { x: 0.5, w: [-3.15, 3.15], build: (x) => place('blackboard', x, BACK, 0, { y: 2.6, w: 5.8 }), or: (x) => place('whiteboard', x, BACK, 0, { y: 2.6, w: 5.8 }) },
+          { x: 4.4, w: [-0.75, 0.7], spare: true, build: (x) => {
+            place('clock', x, BACK, 0, { y: 4.9 });
+            place('calendar', x - 0.05, BACK, 0, { y: 3, color: p.a });
+          } },
+          { x: 6, w: [-1.35, 1.4], window: { y: 2.8, w: 2.1, h: 2.7 }, build: (x) => place('radiator', x, BACK, 0, { w: 2.4 }) },
+        ],
+      });
       place('sign', ROOM.door, BACK, 0, { y: 5.15, words: 'ROOM 12', size: 0.05, color: navy });
-      place('blackboard', 0.5, BACK, 0, { y: 2.6, w: 5.8 });
-      place('clock', 4.4, BACK, 0, { y: 4.9 });
-      place('calendar', 4.35, BACK, 0, { y: 3, color: p.a });
-      place('radiator', 6, BACK, 0, { w: 2.4 });
       workplace(c, 'teacher_desk', 5, -3.4, { color: p.a, tuck: 0.3 });
       const turn = Math.PI - 0.3;
       for (const [x, z] of [[-6.05, -2.3], [-3.9, -2.4], [-6.05, 1.4]]) place('student_desk', x, z, turn, { color: p.b });
@@ -289,17 +382,27 @@ export const LOCATIONS = {
     palette: { wall: '#E9C88C', floor: '#CFC8B4', wood: OAK, accents: ['#2F78D0', red, teal, yellow, green] },
     build(c) {
       const { p, place } = c;
-      buildRoom(c, { floor: 'terrazzo', upper: 'plain', lower: 'plain', lowerColor: '#3F6A9C', rail: 2.3, door: { style: 'school', color: p.b } });
+      buildRoom(c, {
+        floor: 'terrazzo', upper: 'plain', lower: 'plain', lowerColor: '#3F6A9C', rail: 2.3, door: { style: 'school', color: p.b },
+        along: [
+          { x: -3.5, w: [-0.35, 0.35], build: (x) => place('fire_extinguisher', x, BACK) },
+          { x: -0.75, w: [-2.45, 2.45], build: (x) => place('lockers', x, BACK, 0, { color: p.a, count: 5 }) },
+          { x: 3, w: [-1.3, 1.3], build: (x) => {
+            place('bulletin_board', x, BACK, 0, { y: 2.8, w: 2.3 });
+            benchSeat(c, x, BACK, { w: 2.1, color: p.d });
+          } },
+          { x: 5.9, w: [-1.45, 1.45], spare: true, build: (x) => {
+            place('closed_door', x, BACK, 0, { color: p.b, number: '21' });
+            place('sign', x, BACK, 0, { y: 5.2, words: 'MUSIC', size: 0.06, color: navy });
+          }, or: (x) => { place('drinking_fountain', x, BACK); place('wall_map', x, BACK, 0, { y: 3.4 }); } },
+        ],
+      });
       place('exit_sign', ROOM.door, BACK, 0, { y: 5.15 });
-      place('fire_extinguisher', -3.5, BACK);
-      place('lockers', -0.75, BACK, 0, { color: p.a, count: 5 });
-      place('bulletin_board', 3, BACK, 0, { y: 2.8, w: 2.3 });
-      benchSeat(c, 3, BACK, { w: 2.1, color: p.d });
-      place('closed_door', 5.9, BACK, 0, { color: p.b, number: '21' });
-      place('sign', 5.9, BACK, 0, { y: 5.2, words: 'MUSIC', size: 0.06, color: navy });
-      place('trash_can', -6.4, -2.6, 0, { color: p.c });
-      place('lockers', 7.5, -2.4, -QUARTER, { color: p.a, count: 3 });
-      place('lockers', -7.5, 0.6, QUARTER, { color: p.a, count: 4 });
+      c.sides(() => {
+        place('trash_can', -6.4, -2.6, 0, { color: p.c });
+        place('lockers', 7.5, -2.4, -QUARTER, { color: p.a, count: 3 });
+        place('lockers', -7.5, 0.6, QUARTER, { color: p.a, count: 4 });
+      });
     },
   },
   school_cafeteria: {
@@ -307,14 +410,23 @@ export const LOCATIONS = {
     palette: { wall: '#F0C65E', floor: '#E4D8BC', wood: BIRCH, accents: ['#2E8B6B', orange, yellow, red, blue] },
     build(c) {
       const { p, place, setSeat } = c;
-      buildRoom(c, { floor: 'terrazzo', upper: 'plain', lower: 'metro', lowerColor: '#CC5A3A', rail: 2.6, door: { style: 'school', color: p.a }, windows: [{ x: -2.5, y: 3.2, w: 1.5, h: 2.2 }] });
-      place('serving_counter', 1.6, BACK, 0, { color: p.a });
-      place('menu_board', 1.6, BACK, 0, { y: 3.4, w: 4.2, title: 'LUNCH' });
-      place('juice_dispenser', 3.8, BACK + 0.9, 0, { y: TABLE });
-      place('vending_machine', 6.2, BACK, 0, { color: p.d });
-      place('cafeteria_table', -5.5, -1.1, 0, { color: p.c, w: 3.2 });
-      place('cafeteria_table', 5.1, -1.1, 0, { color: p.c, w: 3.4 });
-      setSeat(5.1, -1.1 - 1.375, 0, { desk: true });
+      buildRoom(c, {
+        floor: 'terrazzo', upper: 'plain', lower: 'metro', lowerColor: '#CC5A3A', rail: 2.6, door: { style: 'school', color: p.a },
+        along: [
+          { x: 1.6, w: [-2.9, 2.9], build: (x) => {
+            place('serving_counter', x, BACK, 0, { color: p.a });
+            place('menu_board', x, BACK, 0, { y: 3.4, w: 4.2, title: 'LUNCH' });
+            place('juice_dispenser', x + 2.2, BACK + 0.9, 0, { y: TABLE });
+          } },
+          { x: 6.2, w: [-1.15, 1.15], build: (x) => place('vending_machine', x, BACK, 0, { color: p.d }) },
+          { x: -2.5, w: [-1, 1], spare: true, window: { y: 3.2, w: 1.5, h: 2.2 } },
+        ],
+      });
+      c.sides(() => {
+        place('cafeteria_table', -5.5, -1.1, 0, { color: p.c, w: 3.2 });
+        place('cafeteria_table', 5.1, -1.1, 0, { color: p.c, w: 3.4 });
+        setSeat(5.1, -1.1 - 1.375, 0, { desk: true });
+      });
       for (const x of [-1.5, 3]) place('pendant_lamp', x, -4.4, 0, { y: 5.9, color: p.d });
     },
   },
@@ -323,13 +435,18 @@ export const LOCATIONS = {
     palette: { wall: '#7A3B34', floor: '#A8642F', wood: '#8A5330', accents: [green, red, yellow, blue, orange] },
     build(c) {
       const { p, place } = c;
-      buildRoom(c, { floor: 'herringbone', upper: 'stripes', accent: '#864339', lower: 'panels', lowerColor: '#6E4026', rail: 2.2, trim: '#C98A4B', beams: true, windows: [{ x: 1.1, y: 2.9, w: 2.3, h: 2.9, curtains: p.a }], door: { color: '#A9662F' } });
-      for (const x of [-2.75, -0.95, 3.15, 4.95, 6.7]) place('bookshelf', x, BACK, 0, { w: 1.72 });
+      const shelf = (x, spare = false) => ({ x, spare, w: [-0.88, 0.88], build: (at) => place('bookshelf', at, BACK, 0, { w: 1.72 }) });
+      buildRoom(c, {
+        floor: 'herringbone', upper: 'stripes', accent: '#864339', lower: 'panels', lowerColor: '#6E4026', rail: 2.2, trim: '#C98A4B', beams: true, door: { color: '#A9662F' },
+        along: [
+          shelf(-2.75), shelf(-0.95), shelf(3.15), shelf(4.95, true), shelf(6.7, true),
+          { x: 1.1, w: [-1.2, 1.2], window: { y: 2.9, w: 2.3, h: 2.9, curtains: p.a }, build: (x) => place('sofa', x, BACK, 0, { w: 2, color: p.b }) },
+        ],
+      });
       place('bookshelf', -7.5, -3.4, QUARTER, { w: 3 });
       place('bookshelf', 7.5, -3.2, -QUARTER, { w: 3 });
       place('rug', 1, -3.2, 0, { color: p.a, w: 6, d: 3.4 });
       workplace(c, 'teacher_desk', 4.3, -3, { color: p.a, w: 3 });
-      place('sofa', 1.1, BACK, 0, { w: 2, color: p.b });
       place('pendant_lamp', 4.3, -3.2, 0, { y: 5, color: p.a });
       place('floor_lamp', -6.5, -5.9, 0, { color: p.c });
     },
@@ -339,17 +456,27 @@ export const LOCATIONS = {
     palette: { wall: '#6FB4C4', floor: '#DDD8C8', wood: BIRCH, accents: ['#2F78D0', orange, yellow, green, red] },
     build(c) {
       const { p, place, setSeat } = c;
-      buildRoom(c, { floor: 'tiles', upper: 'plain', lower: 'tiles', lowerColor: '#E8DDBF', rail: 2.5, door: { style: 'school', color: p.b } });
-      place('periodic_table', -0.9, BACK, 0, { y: 3.1, w: 4 });
-      place('lab_bench', -0.9, BACK + 1.05, 0, { w: 4.4 });
-      place('skeleton', 2.7, BACK + 1);
-      place('trophy_case', 5.2, BACK, 0, { w: 2.6 });
-      place('lab_bench', 5, -2.2, 0, { w: 3.6 });
-      place('stool', 4.9, -3.75, 0, { color: p.c });
-      setSeat(4.9, -3.4, 0);
-      place('lab_bench', -5.9, -1.2, 0.2, { w: 2.8 });
-      place('fire_extinguisher', -3.45, BACK);
-      place('clock', 2.7, BACK, 0, { y: 5.1 });
+      buildRoom(c, {
+        floor: 'tiles', upper: 'plain', lower: 'tiles', lowerColor: '#E8DDBF', rail: 2.5, door: { style: 'school', color: p.b },
+        along: [
+          { x: -0.9, w: [-2.25, 2.3], build: (x) => {
+            place('periodic_table', x, BACK, 0, { y: 3.1, w: 4 });
+            place('lab_bench', x, BACK + 1.05, 0, { w: 4.4 });
+          } },
+          { x: 2.7, w: [-0.75, 0.75], build: (x) => {
+            place('skeleton', x, BACK + 1);
+            place('clock', x, BACK, 0, { y: 5.1 });
+          } },
+          { x: 5.2, w: [-1.45, 1.45], spare: true, build: (x) => place('trophy_case', x, BACK, 0, { w: 2.6 }) },
+          { x: -3.45, w: [-0.3, 0.3], build: (x) => place('fire_extinguisher', x, BACK) },
+        ],
+      });
+      c.sides(() => {
+        place('lab_bench', 5, -2.2, 0, { w: 3.6 });
+        place('stool', 4.9, -3.75, 0, { color: p.c });
+        setSeat(4.9, -3.4, 0);
+        place('lab_bench', -5.9, -1.2, 0.2, { w: 2.8 });
+      });
     },
   },
   principal_office: {
@@ -357,16 +484,28 @@ export const LOCATIONS = {
     palette: { wall: '#3F5F9C', floor: '#9C5B2C', wood: WALNUT, accents: [red, yellow, green, blue, orange] },
     build(c) {
       const { p, place } = c;
-      buildRoom(c, { upper: 'stripes', accent: '#4B6DAE', lower: 'panels', lowerColor: '#7A4727', rail: 2.3, trim: '#C98A4B', windows: [{ x: 1.8, y: 2.9, w: 2.5, h: 2.7, curtains: p.a }], door: { color: '#8A5330' } });
-      place('rug', 1.9, -3.6, 0, { color: p.a, w: 6.4, d: 4 });
-      workplace(c, 'teacher_desk', 1.9, -3.7, { chair: 'swivel_chair', color: p.c, w: 4, tuck: 0.1 });
-      place('trophy_case', -1.7, BACK, 0, { w: 2.6 });
-      place('bookshelf', 4.7, BACK, 0, { w: 2 });
-      place('us_flag', 6.35, BACK, 0, { y: 3 });
-      place('dresser', 6.55, BACK, 0, { w: 1.7 });
-      place('picture', -1.7, BACK, 0, { y: 5, w: 1.6, h: 1.1, color: p.b });
-      place('sofa', -7.4, -2.4, QUARTER, { w: 2.6, color: p.c });
-      place('plant', 6.7, -3, 0, { color: p.b });
+      buildRoom(c, {
+        upper: 'stripes', accent: '#4B6DAE', lower: 'panels', lowerColor: '#7A4727', rail: 2.3, trim: '#C98A4B', door: { color: '#8A5330' },
+        along: [
+          { x: 1.9, w: [-1.95, 1.75], deep: 2.2, window: { dx: -0.1, y: 2.9, w: 2.5, h: 2.7, curtains: p.a }, build: (x) => {
+            place('rug', x, -3.6, 0, { color: p.a, w: 6.4, d: 4 });
+            workplace(c, 'teacher_desk', x, -3.7, { chair: 'swivel_chair', color: p.c, w: 4, tuck: 0.1 });
+          } },
+          { x: -1.7, w: [-1.45, 1.45], build: (x) => {
+            place('trophy_case', x, BACK, 0, { w: 2.6 });
+            place('picture', x, BACK, 0, { y: 5, w: 1.6, h: 1.1, color: p.b });
+          } },
+          { x: 4.7, w: [-1.05, 1.05], build: (x) => place('bookshelf', x, BACK, 0, { w: 2 }) },
+          { x: 6.55, w: [-0.9, 0.9], spare: true, build: (x) => {
+            place('us_flag', x - 0.2, BACK, 0, { y: 3 });
+            place('dresser', x, BACK, 0, { w: 1.7 });
+          } },
+        ],
+      });
+      c.sides(() => {
+        place('sofa', -7.4, -2.4, QUARTER, { w: 2.6, color: p.c });
+        place('plant', 6.7, -3, 0, { color: p.b });
+      });
     },
   },
   school_gym: {
@@ -374,15 +513,23 @@ export const LOCATIONS = {
     palette: { wall: '#C4633F', floor: '#DDA052', wood: BIRCH, accents: [blue, red, yellow, green, orange] },
     build(c) {
       const { k, p, place, setSeat } = c;
-      buildRoom(c, { upper: 'brick', lower: 'planks', lowerColor: '#2F5FA6', rail: 2.6, trim: '#F0DDB4', door: { style: 'school', color: p.c }, windows: [{ x: -1.6, y: 5.5, w: 2.4, h: 1.4 }, { x: 5.9, y: 5.5, w: 2.4, h: 1.4 }] });
+      buildRoom(c, {
+        upper: 'brick', lower: 'planks', lowerColor: '#2F5FA6', rail: 2.6, trim: '#F0DDB4', door: { style: 'school', color: p.c },
+        along: [
+          { x: -2, w: [-1.6, 1.7], window: { dx: 0.4, y: 5.5, w: 2.4, h: 1.4 }, build: (x) => place('wall_bars', x, BACK, 0, { w: 2.8 }) },
+          { x: 2.2, w: [-1.7, 1.7], build: (x) => place('basketball_hoop', x, BACK + 0.4) },
+          { x: 6, w: [-1.45, 1.45], deep: 1.4, window: { dx: -0.1, y: 5.5, w: 2.4, h: 1.4 }, build: (x) => {
+            place('bleachers', x, BACK, 0, { w: 2.8, color: p.b });
+            setSeat(x, BACK + 3.7, 0);
+          } },
+        ],
+      });
       for (const [w, d, x, z] of [[14, 0.14, 0, -4.6], [0.14, 10.6, -6.6, 0.7], [0.14, 10.6, 6.6, 0.7]]) k.flat([w, d], [x, z], '#F7F1E0', 3, 'none');
       for (const [r, color, level] of [[1.9, '#F7F1E0', 2.4], [1.76, p.b, 2.8]]) k.disc(r, [0, -1.5], color, level);
-      place('wall_bars', -2, BACK, 0, { w: 2.8 });
-      place('basketball_hoop', 2.2, BACK + 0.4);
-      place('bleachers', 6, BACK, 0, { w: 2.8, color: p.b });
-      setSeat(6, BACK + 3.7, 0);
-      place('ball_cart', -6, -2.3, 0.3);
-      place('gym_mat', 5.4, -1.8, 0, { color: p.a });
+      c.sides(() => {
+        place('ball_cart', -6, -2.3, 0.3);
+        place('gym_mat', 5.4, -1.8, 0, { color: p.a });
+      });
       place('bunting', -4, BACK + 0.4, 0, { y: 7.3, w: 11.3, sag: 0.4 });
     },
   },
@@ -391,18 +538,26 @@ export const LOCATIONS = {
     palette: { wall: '#F0C65E', floor: '#D9D3C2', wood: BIRCH, accents: ['#2F78D0', red, yellow, green, orange] },
     build(c) {
       const { p, place } = c;
-      buildRoom(c, { floor: 'checker', floorAccent: '#4F7FC0', upper: 'plain', lower: 'tiles', lowerColor: '#3F86C4', rail: 4.6, door: { color: p.b } });
-      place('sink_row', -0.75, BACK, 0, { color: p.a, w: 5 });
-      place('toilet_stalls', 4.9, BACK, 0, { color: p.b });
-      place('hand_dryer', 2.35, BACK, 0, { y: 0.2 });
-      place('trash_can', 2.3, BACK + 0.7, 0, { color: p.d });
+      buildRoom(c, {
+        floor: 'checker', floorAccent: '#4F7FC0', upper: 'plain', lower: 'tiles', lowerColor: '#3F86C4', rail: 4.6, door: { color: p.b },
+        along: [
+          { x: -0.75, w: [-2.65, 2.6], build: (x) => place('sink_row', x, BACK, 0, { color: p.a, w: 5 }) },
+          { x: 4.9, w: [-2.2, 2.3], build: (x) => place('toilet_stalls', x, BACK, 0, { color: p.b }) },
+          { x: 2.35, w: [-0.5, 0.5], build: (x) => {
+            place('hand_dryer', x, BACK, 0, { y: 0.2 });
+            place('trash_can', x - 0.05, BACK + 0.7, 0, { color: p.d });
+          } },
+        ],
+      });
       place('sign', ROOM.door, BACK, 0, { y: 5.2, words: 'WC', size: 0.07, color: navy });
-      place('radiator', -7.5, -2, QUARTER, { w: 2.4 });
-      place('towel', 7.5, -2.4, -QUARTER, { y: 2.2, color: p.c });
+      c.sides(() => {
+        place('radiator', -7.5, -2, QUARTER, { w: 2.4 });
+        place('towel', 7.5, -2.4, -QUARTER, { y: 2.2, color: p.c });
+      });
     },
   },
   school_gate: {
-    label: 'In front of the school', kind: 'sunny', far: 'village', ground: '#DCCFB8', lift: STREET.curb, road: true,
+    label: 'In front of the school', kind: 'sunny', mirrors: true, far: 'village', ground: '#DCCFB8', lift: STREET.curb, road: true,
     lamps: [[-4.5, 6, -1], [5.5, 6, -4]], camera: { zoom: 1.26, y: 2.15 },
     palette: { wall: '#C4633F', floor: '#DCCFB8', wood: OAK, accents: [blue, yellow, red, green, orange] },
     build(c) {
@@ -415,13 +570,13 @@ export const LOCATIONS = {
       k.at(1.5, y, -18.4, 0, () => {
         const wing = (x, w, h) => {
           k.box([w, h, 5], [x, 0, -2.5], p.wall, { r: 0 });
-          coverWall(k, { w: [x - w / 2 + 0.01, x + w / 2 - 0.01], h: [0.6, h], style: 'brick', color: p.wall, z: 0.012 });
+          coverWall(k, { w: [x - w / 2 + 0.01, x + w / 2 - 0.01], h: [0.6, h], style: c.design?.siding ?? 'brick', color: p.wall, z: 0.012 });
           k.box([w + 0.1, 0.6, 5.1], [x, 0, -2.45], '#CFC4B2', { r: 0 });
           k.box([w + 0.3, 0.4, 5.4], [x, h, -2.4], '#EFE3C9', { r: 0 });
         };
         for (const side of [-1, 1]) {
           wing(side * 9.2, 13, 7.6);
-          k.gable([13, 2.3, 5], [side * 9.2, 8, -2.5], '#B8503C');
+          k.gable([13, 2.3, 5], [side * 9.2, 8, -2.5], c.design?.roof ?? '#B8503C');
           for (let i = 0; i < 5; i += 1) for (const at of [1.4, 4.7]) k.at(side * 9.2 + (i - 2) * 2.45, at, 0, 0, () => {
             k.box([1.7, 2.2, 0.1], [0, -0.1, 0.05], '#F7F1E0', { r: 0 });
             k.box([1.45, 1.95, 0.05], [0, 0, 0.1], lit, { r: 0, layer: 'glow' });
@@ -432,7 +587,7 @@ export const LOCATIONS = {
         }
         k.at(0, 0, 0.6, 0, () => {
           wing(0, 5.8, 9.6);
-          k.gable([5.8, 2.8, 5], [0, 10, -2.5], '#B8503C');
+          k.gable([5.8, 2.8, 5], [0, 10, -2.5], c.design?.roof ?? '#B8503C');
           k.box([3.2, 3.6, 0.14], [0, 0, 0.06], '#EFE3C9', { r: 0 });
           for (const x of [-0.68, 0.68]) { k.box([1.25, 3.2, 0.1], [x, 0, 0.14], p.a, { r: 0 }); k.box([0.75, 1.3, 0.05], [x, 1.5, 0.2], lit, { r: 0, layer: 'glow' }); }
           k.box([4.4, 0.24, 1.1], [0, 0, 0.6], '#E6DCC8', { r: 0 });
@@ -458,7 +613,7 @@ export const LOCATIONS = {
     },
   },
   playground: {
-    label: 'Playground', kind: 'sunny', far: 'village', ground: '#63B83C', lamps: YARD_LAMPS, camera: { zoom: 1.2, y: 2 },
+    label: 'Playground', kind: 'sunny', mirrors: true, far: 'village', ground: '#63B83C', lamps: YARD_LAMPS, camera: { zoom: 1.2, y: 2 },
     palette: { wall: '#E9A88E', floor: OAK, wood: OAK, accents: [red, blue, yellow, green, orange] },
     build(c) {
       const { k, p, place } = c;
@@ -479,13 +634,13 @@ export const LOCATIONS = {
     },
   },
   sports_field: {
-    label: 'Sports field', kind: 'sunny', far: 'village', ground: '#63B83C', lamps: YARD_LAMPS, camera: { zoom: 1.24, y: 2.05 },
+    label: 'Sports field', kind: 'sunny', mirrors: true, far: 'village', ground: '#63B83C', lamps: YARD_LAMPS, camera: { zoom: 1.24, y: 2.05 },
     palette: { wall: '#F4D9A0', floor: OAK, wood: OAK, accents: [blue, red, yellow, green, orange] },
     build(c) {
       const { k, p, place } = c;
       // A red track with white lanes across the picture, and the striped pitch behind it.
       for (let i = 0; i < 10; i += 1) k.flat([5, 15], [(i - 4.5) * 5, -13.4], i % 2 ? '#6CC242' : '#58AC34', 1, 'none');
-      k.flat([160, 7.4], [0, -1.6], '#CE4A32', 1, 'none');
+      k.flat([160, 7.4], [0, -1.6], c.design ? c.design.dice('track').pick(['#CE4A32', '#3F7FB8', '#A9604A', '#D9873F']) : '#CE4A32', 1, 'none');
       for (let i = 0; i <= 5; i += 1) k.flat([160, 0.09], [0, 2.1 - i * 1.48], '#F7F1E0', 2, 'none');
       k.flat([0.16, 7.4], [-5.2, -1.6], '#F7F1E0', 3, 'none');
       for (let i = 0; i < 5; i += 1) k.within(new THREE.Matrix4().makeRotationX(-QUARTER).setPosition(-6, 0.004, 1.65 - i * 1.48), () => k.text(String(i + 1), [0, 0, 0], 0.11, '#F7F1E0', { layer: 'floor' }));
@@ -512,18 +667,28 @@ export const LOCATIONS = {
     palette: { wall: '#F0DCA8', floor: '#E4DECB', wood: OAK, accents: [red, green, yellow, blue, orange] },
     build(c) {
       const { p, place, setSeat } = c;
-      buildRoom(c, { floor: 'tiles', upper: 'plain', lower: 'plain', lowerColor: '#3E9E58', rail: 1.6, door: { style: 'glass', color: p.b } });
-      place('fridge_case', -0.95, BACK, 0, { w: 4.6 });
-      place('sign', -0.95, BACK, 0, { y: 4.7, words: 'FRESH MILK', color: p.b, size: 0.07 });
-      place('grocery_shelf', 3.4, BACK + 0.7, 0, { color: p.a, w: 3.4 });
-      place('grocery_shelf', 6.4, BACK + 0.7, 0, { color: p.a, w: 2.1 });
-      place('grocery_shelf', 6.9, -2.9, -QUARTER, { color: p.a, w: 3 });
-      place('aisle_sign', 3.4, -5.2, 0, { y: 6.1, words: 'AISLE 5', color: p.b });
-      place('aisle_sign', -1, -5.2, 0, { y: 6.1, words: 'AISLE 4', color: p.b });
-      place('produce_bins', -6, -2.6, 0.5, { w: 2.8 });
-      place('checkout', 5.2, -0.3, 0, { color: p.a });
-      place('stool', 5.2, -1.6, 0, { color: p.d });
-      setSeat(5.2, -1.25, 0);
+      buildRoom(c, {
+        floor: 'tiles', upper: 'plain', lower: 'plain', lowerColor: '#3E9E58', rail: 1.6, door: { style: 'glass', color: p.b },
+        along: [
+          { x: -0.95, w: [-2.4, 2.4], build: (x) => {
+            place('fridge_case', x, BACK, 0, { w: 4.6 });
+            place('sign', x, BACK, 0, { y: 4.7, words: 'FRESH MILK', color: p.b, size: 0.07 });
+            place('aisle_sign', x - 0.05, -5.2, 0, { y: 6.1, words: 'AISLE 4', color: p.b });
+          } },
+          { x: 3.4, w: [-1.8, 1.8], build: (x) => {
+            place('grocery_shelf', x, BACK + 0.7, 0, { color: p.a, w: 3.4 });
+            place('aisle_sign', x, -5.2, 0, { y: 6.1, words: 'AISLE 5', color: p.b });
+          } },
+          { x: 6.4, w: [-1.15, 1.1], spare: true, build: (x) => place('grocery_shelf', x, BACK + 0.7, 0, { color: p.a, w: 2.1 }) },
+        ],
+      });
+      c.sides(() => {
+        place('grocery_shelf', 6.9, -2.9, -QUARTER, { color: p.a, w: 3 });
+        place('produce_bins', -6, -2.6, 0.5, { w: 2.8 });
+        place('checkout', 5.2, -0.3, 0, { color: p.a });
+        place('stool', 5.2, -1.6, 0, { color: p.d });
+        setSeat(5.2, -1.25, 0);
+      });
       place('shopping_cart', -3.4, -4.6, 0.5, { color: p.a });
     },
   },
@@ -532,17 +697,25 @@ export const LOCATIONS = {
     palette: { wall: '#8E5BB8', floor: '#D69A58', wood: BIRCH, accents: [yellow, red, blue, green, pink] },
     build(c) {
       const { p, place, setSeat } = c;
-      buildRoom(c, { floor: 'checker', floorAccent: '#F0DDB4', upper: 'stars', accent: '#F5D02E', lower: 'planks', lowerColor: '#F5B82E', rail: 1.7, door: { style: 'glass', color: p.b } });
-      place('toy_shelf', -1.55, BACK, 0, { w: 3.6, color: p.b });
-      place('toy_shelf', 5.9, BACK, 0, { w: 3, color: p.c });
-      place('cafe_counter', 2.35, BACK + 0.1, 0, { color: p.d, w: 3.6 });
-      place('sign', 2.35, BACK, 0, { y: 4.6, words: 'TOYS', size: 0.13, color: p.b });
-      place('toy_box', -5.9, -2.4, 0.4, { color: p.c });
-      place('toy_shelf', 7.5, -2.4, -QUARTER, { w: 2.4, color: p.a });
+      buildRoom(c, {
+        floor: 'checker', floorAccent: '#F0DDB4', upper: 'stars', accent: '#F5D02E', lower: 'planks', lowerColor: '#F5B82E', rail: 1.7, door: { style: 'glass', color: p.b },
+        along: [
+          { x: -1.55, w: [-1.9, 1.9], build: (x) => place('toy_shelf', x, BACK, 0, { w: 3.6, color: p.b }) },
+          { x: 5.9, w: [-1.6, 1.5], spare: true, build: (x) => place('toy_shelf', x, BACK, 0, { w: 3, color: p.c }) },
+          { x: 2.35, w: [-1.9, 1.9], build: (x) => {
+            place('cafe_counter', x, BACK + 0.1, 0, { color: p.d, w: 3.6 });
+            place('sign', x, BACK, 0, { y: 4.6, words: 'TOYS', size: 0.13, color: p.b });
+          } },
+        ],
+      });
       place('rug', 0.5, -2.4, 0, { color: p.c, w: 5.6, d: 3, round: true });
       place('bunting', -7, BACK + 0.9, 0, { y: 7.4, w: 14, sag: 1 });
-      place('stool', 5, -2.6, 0, { color: p.b });
-      setSeat(5, -2.25, 0);
+      c.sides(() => {
+        place('toy_box', -5.9, -2.4, 0.4, { color: p.c });
+        place('toy_shelf', 7.5, -2.4, -QUARTER, { w: 2.4, color: p.a });
+        place('stool', 5, -2.6, 0, { color: p.b });
+        setSeat(5, -2.25, 0);
+      });
     },
   },
   bakery: {
@@ -550,16 +723,24 @@ export const LOCATIONS = {
     palette: { wall: '#E9A868', floor: '#B9573A', wood: OAK, accents: [blue, orange, yellow, red, green] },
     build(c) {
       const { p, place, setSeat } = c;
-      buildRoom(c, { floor: 'tiles', upper: 'plain', lower: 'metro', lowerColor: '#F3E3BE', rail: 2.7, beams: true, door: { style: 'glass', color: p.a }, windows: [] });
-      place('bread_shelf', -1.95, BACK, 0, { y: 2.2, w: 3.2 });
-      place('bread_shelf', 1.55, BACK, 0, { y: 2.2, w: 3.2 });
-      place('brick_oven', 5.5, BACK);
-      place('cafe_counter', -0.1, BACK + 1.1, 0, { color: p.a, w: 5.6 });
-      place('sign', -0.15, BACK, 0, { y: 5.8, words: 'BAKERY', size: 0.11, color: p.a });
-      for (const x of [-1.9, 1.7]) place('pendant_lamp', x, -4.6, 0, { y: 5.2, color: p.d });
-      place('cafe_table', 5.7, -1.4, 0, { parasol: false, color: p.d });
-      setSeat(5.7 - 1.55 + SEAT_DEPTH / 2, -1.4, QUARTER);
-      place('crates', -6.2, -2.3, 0.2);
+      buildRoom(c, {
+        floor: 'tiles', upper: 'plain', lower: 'metro', lowerColor: '#F3E3BE', rail: 2.7, beams: true, door: { style: 'glass', color: p.a },
+        along: [
+          { x: -0.1, w: [-3.5, 3.3], build: (x) => {
+            place('bread_shelf', x - 1.85, BACK, 0, { y: 2.2, w: 3.2 });
+            place('bread_shelf', x + 1.65, BACK, 0, { y: 2.2, w: 3.2 });
+            place('cafe_counter', x, BACK + 1.1, 0, { color: p.a, w: 5.6 });
+            place('sign', x - 0.05, BACK, 0, { y: c.design?.small ? 5 : 5.8, words: 'BAKERY', size: 0.11, color: p.a });
+            for (const dx of [-1.8, 1.8]) place('pendant_lamp', x + dx, -4.6, 0, { y: 5.2, color: p.d });
+          } },
+          { x: 5.5, w: [-1.85, 1.9], spare: true, build: (x) => place('brick_oven', x, BACK) },
+        ],
+      });
+      c.sides(() => {
+        place('cafe_table', 5.7, -1.4, 0, { parasol: false, color: p.d });
+        setSeat(5.7 - 1.55 + SEAT_DEPTH / 2, -1.4, QUARTER);
+        place('crates', -6.2, -2.3, 0.2);
+      });
     },
   },
   cafe: {
@@ -567,15 +748,26 @@ export const LOCATIONS = {
     palette: { wall: '#B8573A', floor: '#A8642F', wood: OAK, accents: ['#2E8B6B', yellow, red, blue, orange] },
     build(c) {
       const { p, place, setSeat } = c;
-      buildRoom(c, { upper: 'brick', lower: 'panels', lowerColor: '#2F7A62', rail: 2.2, trim: '#E9C88C', door: { style: 'glass', color: p.a }, windows: [{ x: 5.5, y: 3, w: 2.4, h: 2.5, curtains: p.b }] });
-      place('cafe_counter', 0.4, BACK, 0, { color: p.a, w: 4.8 });
-      place('menu_board', 0.4, BACK, 0, { y: 3.9, w: 4.2, title: 'CAFE' });
-      place('booth', 5.5, BACK, 0, { color: p.c });
-      setSeat(5.5, BACK + 1.82, 0, { desk: true });
-      for (const [x, z] of [[5.5, -3.8], [-0.9, -4.9], [1.7, -4.9]]) place('pendant_lamp', x, z, 0, { y: 5.5, color: p.b });
-      place('cafe_table', -5.7, -1.6, 0, { parasol: false, color: p.b });
-      place('plant', 3.35, BACK + 0.7, 0, { color: p.b });
-      place('stool', 3.3, -3.6, 0, { color: p.c });
+      buildRoom(c, {
+        upper: 'brick', lower: 'panels', lowerColor: '#2F7A62', rail: 2.2, trim: '#E9C88C', door: { style: 'glass', color: p.a },
+        along: [
+          { x: 5.5, w: [-1.8, 1.8], window: { y: 3, w: 2.4, h: 2.5, curtains: p.b }, build: (x) => {
+            place('booth', x, BACK, 0, { color: p.c });
+            setSeat(x, BACK + 1.82, 0, { desk: true });
+            place('pendant_lamp', x, -3.8, 0, { y: 5.5, color: p.b });
+          } },
+          { x: 0.4, w: [-2.5, 2.5], build: (x) => {
+            place('cafe_counter', x, BACK, 0, { color: p.a, w: 4.8 });
+            place('menu_board', x, BACK, 0, { y: 3.9, w: 4.2, title: 'CAFE' });
+            for (const dx of [-1.3, 1.3]) place('pendant_lamp', x + dx, -4.9, 0, { y: 5.5, color: p.b });
+          } },
+          { x: 3.35, w: [-0.45, 0.35], build: (x) => {
+            place('plant', x, BACK + 0.7, 0, { color: p.b });
+            place('stool', x - 0.05, -3.6, 0, { color: p.c });
+          } },
+        ],
+      });
+      c.sides(() => place('cafe_table', -5.7, -1.6, 0, { parasol: false, color: p.b }));
     },
   },
   restaurant: {
@@ -583,15 +775,28 @@ export const LOCATIONS = {
     palette: { wall: '#F0D08A', floor: '#F3E6CC', wood: BIRCH, accents: [red, teal, yellow, blue, orange] },
     build(c) {
       const { p, place, setSeat } = c;
-      buildRoom(c, { floor: 'checker', floorAccent: '#D2452F', upper: 'stripes', accent: '#F5DDA4', lower: 'metro', lowerColor: '#D2452F', rail: 2.2, door: { style: 'glass', color: p.a }, windows: [{ x: -1.4, y: 2.9, w: 3.4, h: 2.4 }, { x: 5.2, y: 2.9, w: 3.2, h: 2.4 }] });
-      place('booth', -1.4, BACK, 0, { color: p.b });
-      place('booth', 5.2, BACK, 0, { color: p.b });
-      setSeat(5.2, BACK + 1.82, 0, { desk: true });
-      place('jukebox', 2, BACK);
-      for (const x of [-1.4, 5.2]) place('pendant_lamp', x, -3.9, 0, { y: 5.4, color: p.a });
-      place('sign', 2, BACK, 0, { y: 4.6, words: 'DINER', size: 0.1, color: p.a });
-      for (const x of [5, 6.6]) place('stool', x, -1, 0, { color: p.a });
-      place('dining_table', -6.1, -1.5, 0, { round: true, w: 1.9 });
+      buildRoom(c, {
+        floor: 'checker', floorAccent: '#D2452F', upper: 'stripes', accent: '#F5DDA4', lower: 'metro', lowerColor: '#D2452F', rail: 2.2, door: { style: 'glass', color: p.a },
+        along: [
+          { x: -1.4, w: [-1.85, 1.85], window: { y: 2.9, w: 3.4, h: 2.4 }, build: (x) => {
+            place('booth', x, BACK, 0, { color: p.b });
+            place('pendant_lamp', x, -3.9, 0, { y: 5.4, color: p.a });
+          } },
+          { x: 5.2, w: [-1.85, 1.85], window: { y: 2.9, w: 3.2, h: 2.4 }, build: (x) => {
+            place('booth', x, BACK, 0, { color: p.b });
+            setSeat(x, BACK + 1.82, 0, { desk: true });
+            place('pendant_lamp', x, -3.9, 0, { y: 5.4, color: p.a });
+          } },
+          { x: 2, w: [-1.15, 1.15], spare: true, build: (x) => {
+            place('jukebox', x, BACK);
+            place('sign', x, BACK, 0, { y: 4.6, words: 'DINER', size: 0.1, color: p.a });
+          } },
+        ],
+      });
+      c.sides(() => {
+        for (const x of [5, 6.6]) place('stool', x, -1, 0, { color: p.a });
+        place('dining_table', -6.1, -1.5, 0, { round: true, w: 1.9 });
+      });
     },
   },
   office: {
@@ -599,17 +804,25 @@ export const LOCATIONS = {
     palette: { wall: '#4F92A8', floor: '#8C93A6', wood: BIRCH, accents: [orange, blue, yellow, green, red] },
     build(c) {
       const { p, place } = c;
-      buildRoom(c, { floor: 'tiles', upper: 'plain', lower: 'plain', lowerColor: '#3B7186', rail: 1.5, door: { style: 'glass', color: '#DFAE70' }, windows: [{ x: 1.2, y: 2.4, w: 4.2, h: 3.2 }] });
-      place('water_cooler', -3.3, BACK);
-      place('chart', -2.15, BACK, 0, { y: 3.3, w: 1.5, h: 1.3 });
-      place('printer', -1.95, BACK);
+      buildRoom(c, {
+        floor: 'tiles', upper: 'plain', lower: 'plain', lowerColor: '#3B7186', rail: 1.5, door: { style: 'glass', color: '#DFAE70' },
+        along: [
+          { x: 1.2, w: [-2.3, 2.3], window: { y: 2.4, w: 4.2, h: 3.2 }, build: (x) => place('clock', x - 2.2, BACK, 0, { y: 6.1 }) },
+          { x: -3.3, w: [-0.5, 0.5], build: (x) => place('water_cooler', x, BACK) },
+          { x: -1.95, w: [-0.95, 0.85], build: (x) => {
+            place('chart', x - 0.2, BACK, 0, { y: 3.3, w: 1.5, h: 1.3 });
+            place('printer', x, BACK);
+          } },
+          { x: 4.8, w: [-1.2, 1.45], spare: true, build: (x) => {
+            place('bookshelf', x, BACK, 0, { w: 2.2 });
+            place('wall_ac', x + 0.7, BACK, 0, { y: 6 });
+          } },
+          { x: 6.75, w: [-0.5, 0.5], spare: true, build: (x) => place('plant', x, BACK + 0.8, 0, { color: p.a }) },
+        ],
+      });
       workplace(c, 'office_desk', 4.9, -2.9, { chair: 'swivel_chair', color: p.a });
-      place('bookshelf', 4.8, BACK, 0, { w: 2.2 });
-      place('wall_ac', 5.5, BACK, 0, { y: 6 });
-      place('plant', 6.75, BACK + 0.8, 0, { color: p.a });
       place('office_desk', -6, -1.9, 0.3, { w: 2.8 });
       place('glass_partition', 7.4, -1, QUARTER, { w: 2.8 });
-      place('clock', -1, BACK, 0, { y: 6.1 });
     },
   },
   meeting_room: {
@@ -617,15 +830,25 @@ export const LOCATIONS = {
     palette: { wall: '#D9875A', floor: '#7C6A8C', wood: BIRCH, accents: [blue, yellow, red, teal, green] },
     build(c) {
       const { p, place, setSeat } = c;
-      buildRoom(c, { floor: 'carpet', upper: 'plain', lower: 'boards', lowerColor: '#8A5330', rail: 2.4, door: { style: 'glass', color: navy }, windows: [{ x: 6, y: 2.9, w: 2.2, h: 2.8 }] });
-      place('projector_screen', 1.3, BACK, 0, { y: 3, w: 5 });
-      place('meeting_table', 1.9, -3.7, 0, { w: 5.4 });
-      for (const x of [-1.75, 0, 1.75]) place('swivel_chair', 1.9 + x, -3.7 - 2, 0, { color: p.a });
-      setSeat(1.9 - 1.75, -3.7 - 1.35, 0, { desk: true });
-      place('plant', -2.9, BACK + 0.8, 0, { color: p.b });
-      place('dresser', 6.6, -2.6, -QUARTER, { color: '#DFAE70', w: 2.6 });
-      place('water_cooler', -6.9, -3, QUARTER);
-      place('pendant_lamp', 1.9, -3.9, 0, { y: 6, color: p.b });
+      buildRoom(c, {
+        floor: 'carpet', upper: 'plain', lower: 'boards', lowerColor: '#8A5330', rail: 2.4, door: { style: 'glass', color: navy },
+        along: [
+          { x: 1.3, w: [-2.6, 3.35], deep: 2.2, build: (x) => {
+            place('projector_screen', x, BACK, 0, { y: 3, w: 5 });
+            const table = x + 0.6;
+            place('meeting_table', table, -3.7, 0, { w: 5.4 });
+            for (const dx of [-1.75, 0, 1.75]) place('swivel_chair', table + dx, -3.7 - 2, 0, { color: p.a });
+            setSeat(table - 1.75, -3.7 - 1.35, 0, { desk: true });
+            place('pendant_lamp', table, -3.9, 0, { y: 6, color: p.b });
+          } },
+          { x: -2.9, w: [-0.55, 0.55], build: (x) => place('plant', x, BACK + 0.8, 0, { color: p.b }) },
+          { x: 6, w: [-1.3, 1.4], spare: true, window: { y: 2.9, w: 2.2, h: 2.8 } },
+        ],
+      });
+      c.sides(() => {
+        place('dresser', 6.6, -2.6, -QUARTER, { color: '#DFAE70', w: 2.6 });
+        place('water_cooler', -6.9, -3, QUARTER);
+      });
     },
   },
   police_station: {
@@ -633,16 +856,26 @@ export const LOCATIONS = {
     palette: { wall: '#8FA9C8', floor: '#8E8A94', wood: WALNUT, accents: [blue, red, yellow, green, orange] },
     build(c) {
       const { p, place } = c;
-      buildRoom(c, { floor: 'tiles', upper: 'plain', lower: 'blocks', lowerColor: '#3F5F9C', rail: 2.6, door: { style: 'school', color: navy } });
+      buildRoom(c, {
+        floor: 'tiles', upper: 'plain', lower: 'blocks', lowerColor: '#3F5F9C', rail: 2.6, door: { style: 'school', color: navy },
+        along: [
+          { x: -1.6, w: [-1.8, 1.8], build: (x) => {
+            place('case_board', x, BACK, 0, { y: 2.8, w: 3.4 });
+            place('dresser', x, BACK, 0, { w: 3, color: STEEL });
+            place('shop_lamp', x + 0.6, -4.6, 0, { y: 5.9, color: p.c });
+          } },
+          { x: 4.9, w: [-2.5, 2.5], deep: 2.4, build: (x) => place('jail_cell', x, BACK, 0, { w: 4.8 }) },
+          { x: 1.5, w: [-0.7, 0.7], spare: true, build: (x) => {
+            place('clock', x - 0.15, BACK, 0, { y: 4.5 });
+            place('water_cooler', x, BACK);
+          } },
+        ],
+      });
       place('sign', ROOM.door, BACK, 0, { y: 5.2, words: 'POLICE', size: 0.06, color: navy });
-      place('case_board', -1.6, BACK, 0, { y: 2.8, w: 3.4 });
-      place('jail_cell', 4.9, BACK, 0, { w: 4.8 });
-      place('dresser', -1.6, BACK, 0, { w: 3, color: STEEL });
-      place('clock', 1.35, BACK, 0, { y: 4.5 });
-      place('water_cooler', 1.5, BACK);
-      workplace(c, 'office_desk', 5.1, -1.4, { chair: 'swivel_chair', color: p.a, w: 3.4, tuck: 0.3 });
-      place('bench', -7.4, -2, QUARTER, { w: 3 });
-      place('shop_lamp', -1, -4.6, 0, { y: 5.9, color: p.c });
+      c.sides(() => {
+        workplace(c, 'office_desk', 5.1, -1.4, { chair: 'swivel_chair', color: p.a, w: 3.4, tuck: 0.3, piled: true });
+        place('bench', -7.4, -2, QUARTER, { w: 3 });
+      });
     },
   },
   hospital_room: {
@@ -650,27 +883,37 @@ export const LOCATIONS = {
     palette: { wall: '#8CCBC0', floor: '#DCE0DC', wood: BIRCH, accents: [blue, teal, orange, red, yellow] },
     build(c) {
       const { p, place, setBed } = c;
-      buildRoom(c, { floor: 'tiles', upper: 'plain', lower: 'plain', lowerColor: '#3FA096', rail: 2.3, door: { style: 'school', color: '#F0DDB4' }, windows: [{ x: 4.9, y: 2.9, w: 2.4, h: 2.5, curtains: p.c }] });
-      place('iv_stand', -2.9, BACK + 0.8);
-      place('hospital_bed', 0.6, BACK, 0, { color: p.a });
-      setBed(0.6, BACK + 1.5);
-      place('red_cross', 0.4, BACK, 0, { y: 4.1 });
-      place('heart_monitor', 4.1, BACK + 0.8);
-      place('medicine_cart', 6.3, BACK + 1, 0, { color: p.a });
-      place('clock', 2.4, BACK, 0, { y: 4.2 });
-      chairSeat(c, 'chair', 5, -2.7, -0.35, { color: p.c });
-      place('privacy_curtain', -6.5, -2.9, 0.25, { color: p.b, w: 2 });
+      buildRoom(c, {
+        floor: 'tiles', upper: 'plain', lower: 'plain', lowerColor: '#3FA096', rail: 2.3, door: { style: 'school', color: '#F0DDB4' },
+        along: [
+          { x: 0.6, w: [-4, 2.9], deep: 2.8, build: (x) => {
+            place('iv_stand', x - 3.5, BACK + 0.8);
+            place('hospital_bed', x, BACK, 0, { color: p.a });
+            setBed(x, BACK + 1.5);
+            place('red_cross', x - 0.2, BACK, 0, { y: 4.1 });
+            place('clock', x + 1.8, BACK, 0, { y: 4.2 });
+          } },
+          { x: 4.9, w: [-1.7, 2.3], spare: true, window: { y: 2.9, w: 2.4, h: 2.5, curtains: p.c }, build: (x) => {
+            place('heart_monitor', x - 0.8, BACK + 0.8);
+            place('medicine_cart', x + 1.4, BACK + 1, 0, { color: p.a });
+          } },
+        ],
+      });
+      c.sides(() => {
+        chairSeat(c, 'chair', 5, -2.7, -0.35, { color: p.c });
+        place('privacy_curtain', -6.5, -2.9, 0.25, { color: p.b, w: 2 });
+      });
     },
   },
   cinema_hall: {
     label: 'Cinema', kind: 'cinema', gloss: 0.2, lamps: [[1.7, 4, -4.5], [0, 5, 1.5]],
     palette: { wall: '#6E2F52', floor: '#4B2F55', wood: WALNUT, accents: [red, yellow, purple, blue, orange] },
     build(c) {
-      const { place, setSeat } = c;
+      const { p, place, setSeat } = c;
       buildRoom(c, { floor: 'carpet', upper: 'stripes', accent: '#7C3A5E', lower: 'panels', lowerColor: '#4B2547', rail: 2.2, trim: '#E0A83E', sunlit: false, door: { color: '#A8323A' } });
       place('exit_sign', ROOM.door, BACK, 0, { y: 5.15 });
       place('cinema_screen', 1.7, BACK, 0, { y: 1.5, w: 7.8, h: 4.2 });
-      for (const side of [-1, 1]) for (const [x, rise] of [[3.9, 0], [6.25, 0.45]]) place('theater_row', side * x, -0.1, -side * QUARTER, { rise, color: '#D2382F' });
+      for (const side of [-1, 1]) for (const [x, rise] of [[3.9, 0], [6.25, 0.45]]) place('theater_row', side * x, -0.1, -side * QUARTER, { rise, color: c.design ? p.a : '#D2382F' });
       setSeat(3.9 - 0.92, -0.1, -QUARTER);
       for (const side of [-1, 1]) place('aisle_lights', side * 2.3, -0.1, QUARTER, { w: 4.6 });
       place('aisle_lights', 1.7, -4.9, 0, { w: 7.8 });
@@ -682,23 +925,35 @@ export const LOCATIONS = {
     palette: { wall: '#3F4A78', floor: '#8A8CA0', wood: OAK, accents: [orange, red, yellow, teal, blue] },
     build(c) {
       const { p, place, setSeat } = c;
-      buildRoom(c, { floor: 'slabs', upper: 'plain', lower: 'blocks', lowerColor: '#E07A2E', rail: 1.9, trim: '#F0DDB4', door: { style: 'glass', color: p.a } });
-      place('dumbbell_rack', -1.3, BACK, 0, { w: 4 });
-      place('mirror', -1.3, BACK, 0, { y: 2.6, w: 4, h: 3 });
-      place('barbell_rack', 2.9, BACK);
-      place('treadmill', 5.6, BACK + 1.9, 0, { color: p.b });
-      place('sign', 5.9, BACK, 0, { y: 5, words: 'STRONG', size: 0.085, color: p.b });
-      place('bench_press', 5, -1.9, 0, { color: p.b });
-      setSeat(5, -1.9 + 1.6, 0);
-      place('punching_bag', -5.9, -3.2, 0, { y: 1.4, color: p.b });
-      place('gym_mat', -5.2, -0.9, 0, { color: p.e });
-      place('clock', 2.9, BACK, 0, { y: 5.2 });
+      buildRoom(c, {
+        floor: 'slabs', upper: 'plain', lower: 'blocks', lowerColor: '#E07A2E', rail: 1.9, trim: '#F0DDB4', door: { style: 'glass', color: p.a },
+        along: [
+          { x: -1.3, w: [-2.15, 2.15], build: (x) => {
+            place('dumbbell_rack', x, BACK, 0, { w: 4 });
+            place('mirror', x, BACK, 0, { y: 2.6, w: 4, h: 3 });
+          } },
+          { x: 2.9, w: [-1.75, 1.5], build: (x) => {
+            place('barbell_rack', x, BACK);
+            place('clock', x, BACK, 0, { y: 5.2 });
+          } },
+          { x: 5.6, w: [-1.4, 1.95], spare: true, build: (x) => {
+            place('treadmill', x, BACK + 1.9, 0, { color: p.b });
+            place('sign', x + 0.3, BACK, 0, { y: 5, words: 'STRONG', size: 0.085, color: p.b });
+          } },
+        ],
+      });
+      c.sides(() => {
+        place('bench_press', 5, -1.9, 0, { color: p.b });
+        setSeat(5, -1.9 + 1.6, 0);
+        place('punching_bag', -5.9, -3.2, 0, { y: 1.4, color: p.b });
+        place('gym_mat', -5.2, -0.9, 0, { color: p.e });
+      });
     },
   },
 
   /* ---- Town, outdoors ---- */
   city_street: {
-    label: 'City street', kind: 'sunny', far: 'city', ground: '#DCCFB8', lift: STREET.curb, road: true,
+    label: 'City street', kind: 'sunny', mirrors: true, far: 'city', ground: '#DCCFB8', lift: STREET.curb, road: true,
     lamps: [[-4.5, 6, -1], [5.5, 6, -4]], camera: { zoom: 1.26, y: 2.15 },
     palette: { wall: '#E9A88E', floor: '#DCCFB8', wood: OAK, accents: [red, blue, green, yellow, purple] },
     build(c) {
@@ -706,8 +961,8 @@ export const LOCATIONS = {
       const { near, far, curb: y, shops } = STREET;
       street(c);
       const names = dice.shuffle(['BAKERY', 'BOOKS', 'GAMES', 'PIZZA', 'TOYS', 'CAFE', 'MUSIC', 'DELI', 'MARKET', 'SHOES']);
-      const walls = [['#C4633F', 'brick'], ['#F0C98A', 'plain'], ['#B8503C', 'brick'], ['#8FB8D0', 'plain'], ['#E9A07A', 'plain'], ['#A9604A', 'brick'], ['#E6D3A0', 'plain']];
-      const accents = ['#2F6FB0', red, '#2E8B6B', '#D9822F', purple, teal];
+      const walls = shuffled(c, 'fronts')([['#C4633F', 'brick'], ['#F0C98A', 'plain'], ['#B8503C', 'brick'], ['#8FB8D0', 'plain'], ['#E9A07A', 'plain'], ['#A9604A', 'brick'], ['#E6D3A0', 'plain']]);
+      const accents = shuffled(c, 'shops')(['#2F6FB0', red, '#2E8B6B', '#D9822F', purple, teal]);
       let index = 0;
       for (const side of [-1, 1]) {
         let edge = -2.8;
@@ -737,17 +992,17 @@ export const LOCATIONS = {
     },
   },
   village_square: {
-    label: 'Village square', kind: 'sunny', far: 'village', ground: '#DCCBA6', lamps: YARD_LAMPS, camera: { zoom: 1.24, y: 2.1 },
+    label: 'Village square', kind: 'sunny', mirrors: true, far: 'village', ground: '#DCCBA6', lamps: YARD_LAMPS, camera: { zoom: 1.24, y: 2.1 },
     palette: { wall: '#F0C98A', floor: '#DCCBA6', wood: OAK, accents: [red, blue, yellow, green, orange] },
     build(c) {
       const { k, p, place, setSeat } = c;
       k.courses({ w: [-26, 26], h: [-16, 9], z: 1, size: [1.15, 0.72], gap: 0.06, color: '#DCCBA6', joint: '#B49C77', vary: 0.18, floor: true });
-      const shops = [
+      const shops = inOtherOrder(c, [
         [-21.4, { w: 6.6, h: 10, wall: '#E9A07A', accent: '#2E8B6B', words: 'BOOKS', shutters: '#2F4684' }], [-14.6, { w: 6.6, h: 11.4, wall: '#F0C98A', accent: blue, words: 'BANK', shutters: '#3E7F78', balcony: true }],
         [-7.8, { w: 6.6, h: 10.2, wall: '#C4633F', accent: '#2F4684', words: 'POST', style: 'brick' }], [-1, { w: 6.6, h: 11.8, wall: '#E98F7A', accent: red, words: 'BAKERY', shutters: '#3E7F78', balcony: true }],
         [5.8, { w: 6.6, h: 10.2, wall: '#F4DDA4', accent: '#2E8B6B', words: 'CAFE', shutters: '#B8503C' }], [12.6, { w: 6.6, h: 11.2, wall: '#B8503C', accent: orange, words: 'FLOWERS', style: 'brick', balcony: true }],
         [19.4, { w: 6.6, h: 10.4, wall: '#8FB8D0', accent: purple, words: 'TOYS', shutters: '#F7F1E0' }],
-      ];
+      ]);
       shops.forEach(([x, details], i) => k.at(x, 0, -16, 0, () => shopHouse(c, { ...details, roof: ROOFS[i % 3], show: i * 2 })));
       place('fountain', 0.2, -8.6);
       place('market_stall', -7.4, -6.2, 0.35, { color: p.a });
@@ -763,7 +1018,7 @@ export const LOCATIONS = {
     },
   },
   alley: {
-    label: 'Alley', kind: 'sunny', far: 'city', ground: '#8E8A94', lamps: [[-4.6, 4.6, -5], [3.6, 4.6, -6.5]], camera: { zoom: 1.16, y: 1.95 },
+    label: 'Alley', kind: 'sunny', mirrors: true, far: 'city', ground: '#8E8A94', lamps: [[-4.6, 4.6, -5], [3.6, 4.6, -6.5]], camera: { zoom: 1.16, y: 1.95 },
     palette: { wall: '#B8573A', floor: '#8E8A94', wood: OAK, accents: [green, blue, red, yellow, orange] },
     build(c) {
       const { k, p, place, setSeat, time } = c;
@@ -781,9 +1036,11 @@ export const LOCATIONS = {
           k.box([1.6, 0.08, 0.05], [0, 1, 0.18], '#D9CDB6', { r: 0 });
         });
       });
-      side(-7.8, QUARTER, '#A9503A');
-      side(7.8, -QUARTER, '#8C5A6A');
-      for (const [x, w, h, color] of [[-4.9, 6, 13, '#C4633F'], [5.3, 5.2, 11, '#D08A5A']]) k.at(x, 0, -10, 0, () => {
+      const bricks = shuffled(c, 'bricks')(['#A9503A', '#8C5A6A', '#C4633F', '#D08A5A', ...(c.design ? ['#6C7FA6', '#A98A5A', '#7A5A4A'] : [])]);
+      if (c.design?.told.wallColor) bricks.forEach((_, i) => { bricks[i] = i % 2 ? darker(p.wall, 0.12 * i) : lighter(p.wall, 0.05 * i); });
+      side(-7.8, QUARTER, bricks[0]);
+      side(7.8, -QUARTER, bricks[1]);
+      for (const [x, w, h, color] of [[-4.9, 6, 13, bricks[2]], [5.3, 5.2, 11, bricks[3]]]) k.at(x, 0, -10, 0, () => {
         k.box([w, h, 6], [0, 0, -3], color, { r: 0 });
         coverWall(k, { w: [-w / 2, w / 2], h: [0, h], style: 'brick', color, z: 0.01 });
         k.box([w + 0.2, 0.4, 6.2], [0, h, -2.95], '#D9CDB6', { r: 0 });
@@ -807,7 +1064,7 @@ export const LOCATIONS = {
     },
   },
   park: {
-    label: 'Park', kind: 'sunny', far: 'village', ground: '#63B83C', lamps: YARD_LAMPS, camera: { zoom: 1.22, y: 2.05 },
+    label: 'Park', kind: 'sunny', mirrors: true, far: 'village', ground: '#63B83C', lamps: YARD_LAMPS, camera: { zoom: 1.22, y: 2.05 },
     palette: { wall: '#F4D9A0', floor: '#E6D3A4', wood: OAK, accents: [red, blue, yellow, green, orange] },
     build(c) {
       const { k, p, place } = c;
@@ -839,7 +1096,7 @@ export const LOCATIONS = {
     },
   },
   train_station: {
-    label: 'Train station', kind: 'sunny', far: 'village', ground: '#B5A58C', lift: 0, lamps: [[-4, 5.6, -3], [4, 5.6, -3]], camera: { zoom: 1.22, y: 2.05 },
+    label: 'Train station', kind: 'sunny', mirrors: true, far: 'village', ground: '#B5A58C', lift: 0, lamps: [[-4, 5.6, -3], [4, 5.6, -3]], camera: { zoom: 1.22, y: 2.05 },
     palette: { wall: '#F0C98A', floor: '#DCCFB8', wood: OAK, accents: [blue, red, yellow, green, orange] },
     build(c) {
       const { k, p, place, time } = c;
@@ -852,12 +1109,13 @@ export const LOCATIONS = {
       for (const z of [-8.1, -6.9]) k.box([120, 0.12, 0.16], [0, 0.05, z], METAL, { r: 0 });
       place('train', 2, -8.4, 0, { y: -0.35, color: p.a, cars: 3 });
       // The roof of the platform, with a clock and a sign.
+      const posts = c.design ? c.design.dice('posts').pick(['#28604F', '#2F4684', '#7A3B34', '#4A4A66']) : '#28604F';
       for (const x of [-12.6, -4.6, 4.6, 12.6]) {
-        k.rod([x, 0, -4.6], [x, 5.9, -4.6], 0.13, '#28604F');
-        k.cyl([0.22, 0.3, 0.5], [x, 0, -4.6], '#28604F');
-        for (const side of [-1, 1]) k.rod([x, 4.9, -4.6], [x + side * 1, 5.9, -4.6], 0.07, '#28604F');
+        k.rod([x, 0, -4.6], [x, 5.9, -4.6], 0.13, posts);
+        k.cyl([0.22, 0.3, 0.5], [x, 0, -4.6], posts);
+        for (const side of [-1, 1]) k.rod([x, 4.9, -4.6], [x + side * 1, 5.9, -4.6], 0.07, posts);
       }
-      k.box([40, 0.22, 3.6], [0, 5.9, -4.5], '#D2452F', { r: 0 });
+      k.box([40, 0.22, 3.6], [0, 5.9, -4.5], c.design?.roof ?? '#D2452F', { r: 0 });
       for (let x = -19.5; x < 20; x += 0.5) k.box([0.44, 0.46, 0.06], [x, 5.5, -2.68], Math.round(x * 2) % 2 ? '#F7F1E0' : '#F5D9A0', { r: 0.02 });
       const size = 0.085;
       const [w, h] = signSize('STATION', size);
@@ -917,7 +1175,7 @@ export const LOCATIONS = {
 
   /* ---- Nature ---- */
   beach: {
-    label: 'Beach', kind: 'sunny', far: 'coast', ground: '#F0CF85', lamps: YARD_LAMPS, camera: { zoom: 1.24, y: 2.1 },
+    label: 'Beach', kind: 'sunny', mirrors: true, far: 'coast', ground: '#F0CF85', lamps: YARD_LAMPS, camera: { zoom: 1.24, y: 2.1 },
     palette: { wall: '#F4D9A0', floor: '#F0CF85', wood: OAK, accents: [red, blue, yellow, teal, orange] },
     build(c) {
       const { k, p, place, time, dice } = c;
@@ -955,7 +1213,7 @@ export const LOCATIONS = {
     },
   },
   forest: {
-    label: 'Forest', kind: 'sunny', far: 'forest', ground: '#4F9A38', lamps: [[4.8, 1.6, -4.4], [-5, 5, -4]], camera: { zoom: 1.2, y: 2 },
+    label: 'Forest', kind: 'sunny', mirrors: true, far: 'forest', ground: '#4F9A38', lamps: [[4.8, 1.6, -4.4], [-5, 5, -4]], camera: { zoom: 1.2, y: 2 },
     palette: { wall: '#6CB53C', floor: '#C79A62', wood: OAK, accents: [orange, red, yellow, blue, green] },
     build(c) {
       const { k, p, place, setSeat } = c;
@@ -979,7 +1237,7 @@ export const LOCATIONS = {
     },
   },
   mountain_lake: {
-    label: 'Mountain lake', kind: 'sunny', far: 'lake', ground: '#63B83C', lamps: YARD_LAMPS, camera: { zoom: 1.24, y: 2.1 },
+    label: 'Mountain lake', kind: 'sunny', mirrors: true, far: 'lake', ground: '#63B83C', lamps: YARD_LAMPS, camera: { zoom: 1.24, y: 2.1 },
     palette: { wall: '#8C9DB8', floor: OAK, wood: OAK, accents: [red, blue, yellow, green, orange] },
     build(c) {
       const { k, place, time } = c;
@@ -1012,6 +1270,27 @@ export const LOCATIONS = {
   },
 };
 
+/**
+ * What a story's design may add outdoors, [type, x, z, turn, details]: about half of these,
+ * where they block neither people nor vehicles.
+ */
+export const EXTRAS = {
+  front_yard: [['tree', 8.6, -4.6, 0, { size: 0.8, kind: 'blossom' }], ['lamp_post', -7.2, -2.4, 0, { h: 4 }], ['flower_bed', 1.6, -5.9, 0, { w: 2.2 }], ['bush', 7.4, -3.6], ['barrel', -5.4, -5.9]],
+  backyard: [['swing_set', -11, -5, 0.2], ['cafe_table', 9.6, -5.2], ['lamp_post', 8.9, -7.6, 0, { h: 4.2 }], ['flower_bed', 2.8, -8.6, 0, { w: 3 }], ['crates', -9.4, -4.6, 0.3]],
+  school_gate: [['flower_bed', -1.5, -17.2, 0, { y: 0.15, w: 3 }], ['bush', -14, -16.6, 0, { y: 0.15 }], ['hedge', 15, -16.8, 0, { y: 0.15, w: 7, h: 1.2 }]],
+  playground: [['slide', -10.5, -3.6, 0.3], ['lamp_post', 9.8, -5.6, 0, { h: 4.6 }], ['flower_bed', -2.9, -9.2, 0, { w: 3 }], ['rock', 10.2, -2.6, 0, { size: 0.9 }], ['cafe_table', -9.8, -7.2], ['bush', 4.4, -9.4]],
+  sports_field: [['market_stall', 11.4, -7.4, -0.3, { goods: 'fruit' }], ['lamp_post', -9.4, -6.4], ['lamp_post', 3.2, -6.6], ['bush', -4.2, -8.6], ['flower_bed', 1.2, -8.4, 0, { w: 4 }], ['tree', -12.4, -7.6, 0, { size: 1.1 }], ['tree', 4.6, -9.6, 0, { size: 1.05, kind: 'blossom' }], ['bunting', -7, -7.6, 0, { y: 5, w: 14, sag: 0.9 }]],
+  village_square: [['bench', -3.6, -9.6, 0], ['flower_bed', -9, -12.6, 0, { w: 3 }], ['market_stall', -13, -7.4, 0.5, { goods: 'flowers' }], ['crates', 9.8, -6.4, 0.2], ['tree', 9.4, -11.6, 0, { size: 0.9, kind: 'blossom' }]],
+  alley: [['crates', -6.4, -3.4, 0.4], ['cardboard_boxes', 6.5, -3.2, -0.2], ['tire_stack', -6.7, -8.3, 0, { count: 3 }], ['trash_can', 2.6, -9.1], ['lamp_post', 6.7, -7.2, 0, { h: 4.6 }]],
+  park: [['cafe_table', 9.8, -4.9], ['rock', -10.8, -4.6, 0, { size: 1.1 }], ['bench', 1.7, -5.4, 0, { w: 2.4 }], ['flower_bed', 1.6, -6.4, 0, { w: 3 }], ['tree', -4.9, -7.6, 0, { size: 1, kind: 'birch' }], ['mushrooms', -5.9, -4.1]],
+  train_station: [['crates', -5.9, -4.5, 0.2], ['barrel', 9.9, -4.5], ['plant', -3.5, -5], ['plant', 3.6, -5], ['cardboard_boxes', 3.5, -5, 0.2]],
+  railway_crossing: [['tree', -8.6, -12.6, 0, { size: 1.1 }], ['tree', 9.4, -12.2, 0, { size: 1.15 }], ['rock', 9.4, -4.9, 0, { size: 0.9 }], ['hedge', -9.6, -4.6, 0, { w: 4, h: 1.2 }], ['crates', 6.1, -10.6, 0.3], ['flower_bed', -7.6, -2.2, 0, { w: 2.4 }]],
+  beach: [['rowboat', -9.4, -5.4, 0.5], ['parasol', 9.6, -3.9], ['crates', -7.6, -3.4, 0.3], ['rock', 2.6, -9.4, 0, { size: 1 }], ['tree', -12.6, -5.6, 0, { kind: 'palm', size: 1.05 }], ['barrel', 9.9, -5.4]],
+  forest: [['rock', -3.1, -7, 0, { size: 1.3 }], ['log', 4.4, -6.9, -0.2], ['mushrooms', 2.3, -6.9], ['crates', 9.1, -4.6, 0.4], ['flower_bed', -8.2, -3.8, 0, { w: 2 }], ['lamp_post', -6.9, -4.9, 0, { h: 3.9 }]],
+  mountain_lake: [['tent', 8.4, -5.2, -0.5], ['campfire', -7.4, -3.7], ['lamp_post', 4.6, -5.1, 0, { h: 4 }], ['cafe_table', 9.2, -3.9], ['parasol', -8.2, -4.8], ['mushrooms', -6.6, -5.1], ['tree', 8.6, -6.4, 0, { kind: 'birch', size: 1.2 }]],
+  city_street: [['plant', -4, -13.9, 0, { y: 0.15 }], ['bench', 6.6, -14.9, 0, { y: 0.15 }], ['trash_can', 1.8, -14, 0, { y: 0.15 }], ['bicycle_rack', -11.6, -14.4, 0, { y: 0.15 }]],
+};
+
 /** The Environment menu's sections. */
 export const LOCATION_SECTIONS = {
   Home: ['living_room', 'kitchen', 'dining_room', 'bedroom', 'kids_room', 'bathroom', 'garage', 'front_yard', 'backyard'],
@@ -1020,9 +1299,12 @@ export const LOCATION_SECTIONS = {
   'Town & outdoors': ['city_street', 'village_square', 'alley', 'park', 'train_station', 'railway_crossing', 'beach', 'forest', 'mountain_lake'],
 };
 
-/** The fixed colors of a location, with a story's own wall color if it has one. */
-export function paletteOf(location, wallColor) {
-  const { wall, accents, wood = OAK, trim = '#F6E9CC', floor } = LOCATIONS[location].palette;
+/** What design.js has to know about a location. */
+export const designFacts = (location) => (LOCATIONS[location] ? { indoors: !LOCATIONS[location].far, original: LOCATIONS[location].palette } : null);
+
+/** The colors of a location: those of a story's design, or the fixed ones. A scene's own wall color wins. */
+export function paletteOf(location, wallColor, design) {
+  const { wall, accents, wood = OAK, trim = '#F6E9CC', floor, style = 'classic' } = design?.palette ?? LOCATIONS[location].palette;
   const [a, b, c, d, e] = accents;
-  return { floor, wood, trim, a, b, c, d, e, accents, wall: wallColor ? wallTint(wallColor) : wall };
+  return { floor, wood, trim, style, a, b, c, d, e, accents, wall: wallColor ? wallTint(wallColor) : wall };
 }

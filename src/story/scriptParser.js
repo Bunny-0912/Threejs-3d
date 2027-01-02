@@ -1,3 +1,5 @@
+import { detailProblem, detailsFor } from '../scenes/design.js';
+import { LOCATION_FACTS } from '../scenes/environments.js';
 import { CATALOG, findLocation, ROADS, SPOTS } from './catalog.js';
 
 /*
@@ -29,8 +31,11 @@ const listOf = (value) => (value == null ? [] : Array.isArray(value) ? value : [
  *   AUTO_TRIM_SILENCE: true
  *   CAST: Rafi = friend_blue, Mina = mom
  *
+ *   HOME Rafi = furniture: rustic, condition: old
+ *   PLACE Rafi's kitchen = kitchen, home: Rafi, size: small, wallColor: blue
+ *
  *   PART 1 (suspense_mystery)
- *   SCENE living_room, night
+ *   SCENE Rafi's kitchen, night
  *   [title: The Lost Phone]
  *   RAFI (angry, closeup, slow_push_in): Where is my phone?
  *   [Mina: walk_through_door, shocked | side_angle_doorway, door_creak]
@@ -112,7 +117,7 @@ export function parseScript(text) {
     const content = raw.trim();
     if (!content || content.startsWith('#')) return;
 
-    const header = content.match(/^(TITLE|SEED|FORMAT|HERO|PACE|VOICE_SPEED|AUTO_TRIM_SILENCE|CAST)\s*:\s*(.+)$/);
+    const header = content.match(/^(TITLE|SEED|FORMAT|HERO|PACE|DESIGNS|VOICE_SPEED|AUTO_TRIM_SILENCE|CAST)\s*:\s*(.+)$/);
     if (header) {
       const [, key, value] = header;
       if (key === 'VOICE_SPEED') episode.voiceSpeed = Number(value);
@@ -128,6 +133,19 @@ export function parseScript(text) {
       }
       return;
     }
+    const described = content.match(/^(PLACE|HOME)\s+([^=]+?)\s*=\s*(.+)$/);
+    if (described) {
+      const [, kind, name, words] = described;
+      const details = {};
+      for (const word of words.split(',').map((item) => item.trim()).filter(Boolean)) {
+        const [, key, value] = word.match(/^(\w+)\s*:\s*(.+)$/) ?? [];
+        if (key) details[key] = value;
+        else if (kind === 'PLACE' && !details.location) details.location = word;
+        else fail(line, `"${word}" is not a detail. Write for example "size: small".`);
+      }
+      (episode[kind === 'PLACE' ? 'places' : 'homes'] ??= {})[name] = details;
+      return;
+    }
     const partStart = content.match(/^PART\s+\d+\s*(?:\(([^)]*)\))?$/i);
     if (partStart) {
       addPart();
@@ -137,10 +155,13 @@ export function parseScript(text) {
     }
     const sceneStart = content.match(/^SCENE\s+(.+)$/i);
     if (sceneStart) {
-      const [place, timeOfDay] = sceneStart[1].split(',').map((item) => item.trim());
-      const location = findLocation(place);
-      if (!location) fail(line, `unknown location "${place}". Use one of: ${CATALOG.location.join(', ')}.`);
-      addScene({ location, ...(timeOfDay && { timeOfDay }) });
+      const [place, ...words] = sceneStart[1].split(',').map((item) => item.trim());
+      const named = Object.keys(episode.places ?? {}).some((name) => name.toLowerCase() === place.toLowerCase());
+      const location = named ? place : findLocation(place);
+      if (!location) fail(line, `unknown location "${place}". Use a PLACE of this script or one of: ${CATALOG.location.join(', ')}.`);
+      const home = words.find((word) => /^home\s*:/i.test(word))?.replace(/^home\s*:\s*/i, '');
+      const timeOfDay = words.find((word) => !/^home\s*:/i.test(word));
+      addScene({ location, ...(home && { home }), ...(timeOfDay && { timeOfDay }) });
       return;
     }
     if (!scene) fail(line, 'Say where this happens first, such as "SCENE playground".');
@@ -174,11 +195,11 @@ const BEAT_KEYS = [
   'speaker', 'to', 'text', 'duration', 'at', 'camera', 'actors', 'vehicles', 'door', 'sfx', 'vfx', 'transition', 'filters', 'mood',
   'title', 'bubble', 'subtitle', 'split', 'react', 'reveal',
 ];
-const EPISODE_KEYS = ['title', 'seed', 'format', 'fps', 'subtitles', 'voiceSpeed', 'autoTrimSilence', 'pace', 'hero', 'music', 'cast', 'parts'];
+const EPISODE_KEYS = ['title', 'seed', 'format', 'fps', 'subtitles', 'voiceSpeed', 'autoTrimSilence', 'pace', 'hero', 'music', 'cast', 'designs', 'homes', 'places', 'parts'];
 const PART_KEYS = ['part', 'mood', 'voiceover', 'scenes'];
 const MEMBER_KEYS = ['character', 'hair', 'hairColor', 'look', 'lids'];
-const SCENE_KEYS = ['location', 'timeOfDay', 'wallColor', 'props', 'actors', 'beats'];
-const SPLIT_KEYS = ['who', 'location', 'timeOfDay', 'action', 'expression', 'prop'];
+const SCENE_KEYS = ['location', 'home', 'timeOfDay', 'wallColor', 'props', 'actors', 'beats'];
+const SPLIT_KEYS = ['who', 'location', 'home', 'timeOfDay', 'action', 'expression', 'prop'];
 
 /**
  * Returns a complete copy of an episode, with every default filled in. Throws one error
@@ -192,12 +213,25 @@ export function checkEpisode(source) {
     if (value == null || CATALOG[kind].includes(value)) return;
     report(where, `unknown ${kind} "${value}". Use one of: ${CATALOG[kind].join(', ')}`);
   };
-  /** The exact location that was asked for. Another one is never used in its place. */
+  const placeNamed = (name) => Object.entries(episode.places ?? {}).find(([key]) => key.toLowerCase() === String(name).trim().toLowerCase());
+  /**
+   * The exact location that was asked for, or the one that a place of the story is at. Another
+   * one is never used in its place. Also says what is known about its design, if it has one.
+   */
   const locate = (where, holder) => {
-    const location = findLocation(holder.location);
-    if (location) holder.location = location;
+    const [name, place] = placeNamed(holder.location) ?? [];
+    const location = place ? place.location : findLocation(holder.location);
+    if (place && holder.home != null && place.home != null && holder.home !== place.home) report(where, `"${name}" belongs to the home "${place.home}", not "${holder.home}"`);
+    const home = holder.home ?? place?.home ?? '';
+    delete holder.home;
+    if (typeof home !== 'string') report(where, '"home" must be a name');
+    if (place?.props) holder.props ??= place.props;
+    if (location && CATALOG.location.includes(location)) holder.location = location;
     else if (holder.location == null) report(where, 'needs a "location"');
-    else check(where, 'location', holder.location);
+    else if (!place) check(where, 'location', holder.location);
+    const { location: at, home: whose, props, ...details } = place ?? {};
+    const outdoors = Boolean(LOCATION_FACTS[holder.location]?.outdoors);
+    holder.design = episode.designs === 'fixed' ? null : { home, ...(name && { name }), ...detailsFor(episode.homes?.[home] ?? {}, holder.location, outdoors), ...details };
   };
   const checkKeys = (where, object, keys) => {
     for (const key of Object.keys(object)) if (!keys.includes(key)) report(where, `unknown setting "${key}". Use: ${keys.join(', ')}`);
@@ -232,6 +266,32 @@ export function checkEpisode(source) {
     check(`cast ${id}`, 'character', member.character);
     check(`cast ${id}`, 'hair', member.hair);
     for (const key of Object.keys(member.look ?? {})) check(`cast ${id}`, 'look', key);
+  }
+
+  // What the script says about homes and places.
+  episode.designs ??= 'per_story';
+  if (!['per_story', 'fixed'].includes(episode.designs)) report('episode', 'designs must be "per_story" or "fixed"');
+  if (episode.designs === 'fixed' && (episode.homes || episode.places)) report('episode', 'homes and places need "designs": "per_story"');
+  const checkDetails = (where, details, location) => {
+    for (const [key, value] of Object.entries(details)) {
+      const problem = detailProblem(key, value, location, Boolean(LOCATION_FACTS[location]?.outdoors));
+      if (problem) report(where, problem);
+    }
+  };
+  for (const [name, details] of Object.entries(episode.homes ?? {})) checkDetails(`home "${name}"`, details);
+  for (const [name, place] of Object.entries(episode.places ?? {})) {
+    const where = `place "${name}"`;
+    const { location, home, props, ...details } = place;
+    place.location = findLocation(location ?? name);
+    if (!place.location) {
+      if (location == null) report(where, 'needs a "location"');
+      else check(where, 'location', location);
+      continue;
+    }
+    if (findLocation(name) && findLocation(name) !== place.location) report(where, `is the name of another location, ${findLocation(name)}`);
+    if (!LOCATION_FACTS[place.location]) report(where, `${place.location} has nothing to design`);
+    if (home != null && typeof home !== 'string') report(where, '"home" must be a name');
+    checkDetails(where, details, place.location);
   }
   const known = (where, id) => {
     if (!Object.hasOwn(episode.cast, id)) report(where, `"${id}" is not in the cast`);

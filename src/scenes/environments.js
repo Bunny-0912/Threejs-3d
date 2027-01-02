@@ -1,19 +1,21 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { actionPose, DOOR_ACTION, RIG } from '../engine/characterSystem/heroCharacter.js';
+import { designOf } from './design.js';
 import { paintGround } from './paint.js';
 import {
   DARK, DOOR, FIELD, Kit, LAMP_COLOR, LEAF, LIGHTING, ROOM, SEAT, SHADOWS, SKIES, SUN, TABLE, TAU, UP, clamp, createDice, createMaterials, darker, lerp, lighter, progress,
 } from './kit.js';
-import { LOCATION_SECTIONS, LOCATIONS, paletteOf, ROOM_LAMPS } from './locations.js';
+import { designFacts, EXTRAS, LOCATION_SECTIONS, LOCATIONS, paletteOf, ROOM_LAMPS } from './locations.js';
 import { OWN_COLOR, PROP_TYPES, PROPS } from './props.js';
-import { buildDoor, buildSky, buildSurroundings, STREET } from './rooms.js';
+import { buildDoor, buildSky, buildSurroundings, LOW_CEILING, STREET } from './rooms.js';
 
 /*
  * Sets for the stories: 40 locations, standing on y = 0. They are in locations.js, made with the
  * walls, houses and skies of rooms.js and the furniture of props.js. Everything in a set
- * follows from its location and the episode's seed, so the parts of a video rendered on
- * different days match exactly. The seed only arranges small things: colors are fixed.
+ * follows from its location, the episode's seed and what the script says about it, so the parts
+ * of a video rendered on different days match exactly and another story looks different: see
+ * design.js. Without a design, the seed only arranges small things and the colors are fixed.
  *
  * Rooms are 15 wide, 13 deep and 8 high, and open towards the camera (+z) like a stage. The
  * characters stand at `characterAnchor`. The floor around it, and the way from there to the
@@ -129,9 +131,10 @@ const CHARACTER_SPOT = { x: 0, y: 0, z: 1.5 };
 /**
  * The set of a scene. Add `object` to it, and light it by `look`.
  *
- * env.build({ location, seed, wallColor, timeOfDay, props }) replaces the set. The seed and
- * time of day stay locked when left out, and so do the wall color and props while the
- * location is the same. `props` changes the furniture:
+ * env.build({ location, seed, design, wallColor, timeOfDay, props }) replaces the set. The seed
+ * and time of day stay locked when left out, and so do the design, wall color and props while
+ * the location is the same. `design` is what design.js knows about the place: {} leaves all of
+ * it to the seed, and null is the fixed set. `props` changes the furniture:
  *
  *   { hide: ['rug'], add: [{ type: 'plant', at: [3, -3.6], turn: 0.5, color: '#4D96FF' }] }
  *
@@ -185,7 +188,7 @@ export function createEnvironment() {
   paper.visible = false;
   object.add(paper);
 
-  let settings = { location: OPEN_FIELD, seed: DEFAULT_SEED, wallColor: null, timeOfDay: 'day', props: null };
+  let settings = { location: OPEN_FIELD, seed: DEFAULT_SEED, wallColor: null, timeOfDay: 'day', props: null, design: {} };
   let driving = false; // A vehicle is on the road, which takes the city street.
   let built = null; // What the set was built from.
   let shown = settings;
@@ -248,7 +251,7 @@ export function createEnvironment() {
   function build(options = {}) {
     const given = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined));
     const moved = given.location !== undefined && given.location !== settings.location;
-    const next = { ...settings, ...(moved && { wallColor: null, props: null }), ...given };
+    const next = { ...settings, ...(moved && { wallColor: null, props: null, design: settings.design && {} }), ...given };
     next.seed = String(next.seed);
     next.timeOfDay = String(next.timeOfDay).toLowerCase();
     check(next);
@@ -260,7 +263,7 @@ export function createEnvironment() {
   /** Builds what has to show now, unless it is there already. */
   function refresh() {
     const away = driving && settings.location !== VEHICLE_LOCATION;
-    shown = away ? { ...settings, location: VEHICLE_LOCATION, wallColor: null, props: null } : settings;
+    shown = away ? { ...settings, location: VEHICLE_LOCATION, wallColor: null, props: null, design: settings.design && {} } : settings;
     const key = JSON.stringify(shown);
     if (key !== built) {
       clear();
@@ -272,7 +275,7 @@ export function createEnvironment() {
     return env;
   }
 
-  function construct({ location, seed, timeOfDay: time, wallColor, props }) {
+  function construct({ location, seed, timeOfDay: time, wallColor, props, design: spec }) {
     if (location === OPEN_FIELD) {
       room.value.set(0, 0, 0);
       look = fieldLook(time);
@@ -280,14 +283,19 @@ export function createEnvironment() {
       return;
     }
     const { hide, add } = listOf(props);
-    const { kind, ground, far, lamps: spots = ROOM_LAMPS, build: furnish } = LOCATIONS[location];
+    const { kind, ground, far, lamps: places = ROOM_LAMPS, build: furnish, mirrors = false } = LOCATIONS[location];
+    const design = designOf(location, seed, spec && wallColor ? { ...spec, wallColor } : spec, designFacts(location));
+    const swapped = Boolean(mirrors && design?.mirrored);
+    // Lamps move to the other side along with what stands under them.
+    const spots = places.map(([x, y, z]) => [swapped || (!far && design?.mirrored && Math.abs(x) > 3.9 && z > -4) ? -x : x, y, z]);
+    const height = design?.small ? LOW_CEILING : ROOM.height;
     // Every part has dice of its own, so an override or another time of day changes
     // nothing else.
     const diceFor = (part) => createDice(`${seed}|${location}|${part}`, `${location}|${part}`);
-    const p = paletteOf(location, wallColor);
+    const p = paletteOf(location, wallColor, design);
     const sky = SKIES[time];
     if (far) room.value.set(0, 0, 0);
-    else room.value.set(ROOM.right, ROOM.back, ROOM.height);
+    else room.value.set(ROOM.right, ROOM.back, height);
     const k = new Kit();
     const front = new Kit(); // Between a vehicle and its camera.
     const blink = [new Kit(), new Kit()];
@@ -299,24 +307,52 @@ export function createEnvironment() {
       // Props with a color of their own keep it unless they get another.
       const color = details.color ?? (OWN_COLOR.has(type) ? undefined : own);
       if (!added && hide.includes(type)) return;
+      if (design && !added) {
+        if (type === 'tree') {
+          const grown = design.dice(`tree ${counts[type]}`);
+          if (details.kind) details.kind = design.trees[details.kind] ?? details.kind;
+          details.size = (details.size ?? 1) * grown.range(0.84, 1.12);
+          x += grown.range(-0.5, 0.5);
+        }
+        // Under a low ceiling lamps hang lower, and what was up there has to go.
+        if (design.small && y > 4.9) {
+          if (!['pendant_lamp', 'shop_lamp', 'sign', 'exit_sign'].includes(type)) return;
+          if (type.endsWith('lamp')) y = 4.7;
+        }
+      }
       kit.at(x, y, z, turn, () => PROPS[type]({ k: kit, p, dice, time, sky, blink, y, ...details, color }));
     };
+    let flipped = false; // Whether left and right are swapped just now.
+    const mirrored = (build) => {
+      flipped = true;
+      const kits = [k, front, ...blink];
+      kits.reduce((inner, kit) => () => kit.mirrored(inner), build)();
+      flipped = false;
+    };
     const c = {
-      k, front, p, time, sky, diceFor, dice: diceFor('layout'),
+      k, front, p, time, sky, diceFor, dice: diceFor('layout'), design, height,
+      /** What stands at the sides of a room, which a design may swap. */
+      sides: (build) => (design?.mirrored ? mirrored(build) : build()),
       place: (type, x, z, turn = 0, details = {}) => put(type, x, z, turn, details),
       setDoor(spec) {
         door = { ...buildDoor(c, materials, spec), x: spec.x ?? ROOM.door, y: spec.y ?? 0 };
       },
       /** `x` and `z` are the middle of the seat's front edge. */
       setSeat(x, z, rotationY, { y = 0, desk = false, reach } = {}) {
-        seat = { position: new THREE.Vector3(x, SEAT + y, z), rotationY, desk, reach };
+        seat = { position: new THREE.Vector3(flipped ? -x : x, SEAT + y, z), rotationY: flipped ? -rotationY : rotationY, desk, reach };
       },
       /** `x` and `z` are the middle of the bed, whose head is at -x. */
       setBed(x, z) {
         bed = { position: new THREE.Vector3(x - 0.72, SEAT, z), rotationY: Math.PI / 2 };
       },
     };
-    furnish(c);
+    const extras = design ? (EXTRAS[location] ?? []).filter((_, i) => design.dice(`extra ${i}`).chance(0.5)) : [];
+    const furnishAll = () => {
+      furnish(c);
+      for (const [type, ...at] of extras) c.place(type, ...at);
+    };
+    if (swapped) mirrored(furnishAll);
+    else furnishAll();
     if (far) buildSurroundings(c, far);
     add.forEach(({ type, at: [x, z] = [3.2, -3.6], turn = 0, ...details }) => put(type, x, z, turn, { ...details, added: true }));
 

@@ -10,8 +10,8 @@ This repo turns a story script plus the user's own voiceover recordings into a f
 4. **Save tokens.** For engine changes, only check that `npm run build` passes. Take no browser screenshots and make no test videos unless asked. When the picture itself changes, one `--sheet` of `episodes/look_check.json` shows all 40 locations at once. Render when the user asks for an episode.
 5. **Music and effects come from `src/audio/soundEngine.js`.** They are synthesized, so there is nothing to license. Add no audio files except the voiceover.
 6. **Everything drawn is a pure function of time.** No `Math.random()`, clocks or accumulated deltas. Use `createRandom(seed)`.
-7. **Keep the locked look**, described under "Look". Never randomize a color, and only give somebody a `look`, `hair` or `hairColor` when the user asks: the preset's own clothes, hair and skin are final.
-8. **Film the place the script names.** If the catalog has no such place, ask the user. Never put another one in its stead.
+7. **Keep the locked look**, described under "Look". Only the places differ from story to story, by the story's `seed` and its script, and never within a story. Never change a character's colors: only give somebody a `look`, `hair` or `hairColor` when the user asks: the preset's own clothes, hair and skin are final.
+8. **Film the place the script names.** If the catalog has no such place, ask the user. Never put another one in its stead. What the script says about a place, such as "a small, old blue kitchen", goes into `places` or `homes`. Never leave such words out, and never invent a detail as if the script had said it.
 9. When the user corrects something that counts for every video, add it to this file as a rule.
 10. **No captions.** Subtitles are off, and there are no title cards, unless the user asks. The voice tells the story.
 11. **Never render the final before every part is approved.** `--final` refuses. Only pass `--approve` after the user said yes to that part's preview, and `--skip-approval` only when they say so.
@@ -31,7 +31,11 @@ Do not render before step 5 is done.
    - or any names, listed in each part's `"voiceover"`: `"intro.mp3"` or `["a.mp3", "b.mp3"]`
 
    Remove the last episode's recordings from `episodes/` first: every audio file there is matched to a part.
-2. **Set up.** Choose a new `seed` for a new video, such as `EP-2042`, and keep it for all parts of that video. It decides the music and how small things are arranged, never a color. Define the cast once, so clothes never change.
+2. **Set up.** Choose a new `seed` for a new video, such as `EP-2042`, and keep it for all parts of that video. It decides the music and what every place looks like. Define the cast once, so clothes never change.
+
+   Then read the whole script for its places. Write each home under `homes` and each place the script describes, or that comes back, under `places`, with every detail the script gives: size, age, mess, colors, style, windows. The seed fills in the rest. `--plan` prints each design and which of it came from the script.
+
+   `episodes/designs.json` keeps the designs of all stories, so that a new one never gets one that was used before. The first `--sheet` or `--preview` adds the story. Commit it, and never delete it.
 3. **Plan every beat** in `episodes/episode.json`. A beat is one camera shot. For each one decide:
 
    | Question | Setting |
@@ -50,6 +54,7 @@ Do not render before step 5 is done.
    - `at` always means the **uploaded** recording, before trimming and speeding up. The script converts it, so `at` stays right when `voiceSpeed` or `autoTrimSilence` changes.
    - Long pauses are trimmed, so silent beats have no room of their own. Put titles `over` a spoken line and entrances under one. To keep the recording's pauses for silent beats, set `"autoTrimSilence": false`.
    - The ranges do not say which words are in them. If the match is unclear, ask the user for the time of each line.
+   Then read "Not planned, so the engine chose by itself" at the end. Plan those shots: what people do, what they feel, the camera. Cuts inside a long beat are normal. Tell the user which shots you left to the engine, and why.
 5. **Show the user the beat table** (time, line, shot and move, actions, sounds, mood) and get a yes, unless they said to go ahead.
 6. **Check the pictures:** `npm run episode -- --sheet`, then look at `episodes/output/sheet.png` and send it to the user. Nobody may be cut off by the edge, no heads may touch, and every place has to be the one in the script. Shots are numbered, so the user can correct them by number.
 7. **Preview, part by part** (a part is a chapter of about 2.5 minutes): `npm run episode -- --preview 1` makes its contact sheet, with the start, middle and end of every numbered shot, and a 720p video with the finished sound. Send the user both and **wait**. They correct by shot number: change only those beats and preview again, with `--note "what they said"`. Add what counts for every video to this file. After a yes: `npm run episode -- --approve 1`. Then the next part.
@@ -71,7 +76,7 @@ npm run episode -- --final     # Film what is missing, then make final_episode.m
 - `--draft`: half size at 15 fps, in `episodes/output/draft`. `--force`: film again. `--episode <file>`: another storyboard.
 - Needs `npm install`, `ffmpeg`, and Playwright with Chromium. Claude Code on the web has the last two. Do not install Playwright there.
 - `--sheet --part 1` draws the contact sheet of one part alone.
-- Progress is in `episodes/state.json`, by seed. Commit it with the storyboard and the recordings: a cloud container is temporary. A part whose storyboard, cast or recording changes needs its approval again.
+- Progress is in `episodes/state.json`, by seed. Commit it with the storyboard, the recordings and `episodes/designs.json`: a cloud container is temporary. A part whose storyboard, cast or recording changes needs its approval again.
 - Filming in software is slow: about 0.2 to 0.3 s for each 720p frame on 4 cores, so 15 to 25 minutes for a 2.5 minute part, and about twice that in 1080p. The script prints the time left after the first frames. Run it in the background and do not poll quickly.
 - A changed beat only refilms its part, unless it moves later parts. Changed engine code refilms everything.
 - `episodes/output/` is not in git and a cloud container is temporary, so send the user the finished video. Storyboards and voiceovers in `episodes/` are not ignored.
@@ -102,7 +107,7 @@ npm run episode -- --final     # Film what is missing, then make final_episode.m
 }
 ```
 
-**Episode:** `title`, `seed`, `format` (`16:9`, `9:16`, `1:1`), `fps` (30), `hero` (who the story is about; otherwise whoever is `hero`, or the first of the cast), `pace` (`fast` or `as_written`), `subtitles` (false), `voiceSpeed` (1.10), `autoTrimSilence` (true), `music.volume` (0.35), `cast`, `parts`.
+**Episode:** `title`, `seed`, `format` (`16:9`, `9:16`, `1:1`), `fps` (30), `hero` (who the story is about; otherwise whoever is `hero`, or the first of the cast), `pace` (`fast` or `as_written`), `subtitles` (false), `voiceSpeed` (1.10), `autoTrimSilence` (true), `music.volume` (0.35), `cast`, `homes`, `places`, `designs` (`per_story`, or `fixed` for the same hand-made sets in every story), `parts`.
 
 **Voiceover processing:** happens to every uploaded recording before timing and lip-sync. The uploaded files are never changed.
 
@@ -115,7 +120,32 @@ A beat's `duration` is in seconds of the finished video.
 
 **Cast member:** `character`, `lids` (`flat` for tough characters; the villain has them already, `normal` takes them off), `hair`, `hairColor`, `look` with `skinColor`, `outfitStyle`, `bottoms`, `topColor`, `pantsColor`, `shoeColor`. `narrator` is always available as a speaker and is never seen.
 
-**Part:** `mood`, `voiceover`, `scenes`. **Scene:** `location`, `timeOfDay` (`day`, `sunset`, `night`), `wallColor`, `props`, `actors`, `beats`. `location` is required, and so it is in each half of a `split`. Plain words such as "The Playground" or "gym" are understood, and an unknown place or a misspelled setting is an error.
+**Part:** `mood`, `voiceover`, `scenes`. **Scene:** `location` (one of the catalog or a name from `places`), `home` (whose it is), `timeOfDay` (`day`, `sunset`, `night`), `wallColor`, `props`, `actors`, `beats`. `location` is required, and so it is in each half of a `split`. Plain words such as "The Playground" or "gym" are understood, and an unknown place or a misspelled setting is an error.
+
+**Places of the story:** every location gets a design of its own in each story, and keeps it in all parts.
+
+```json
+"homes": { "Rafi": { "furniture": "rustic", "condition": "old" }, "Mina": { "furniture": "modern" } },
+"places": {
+  "Rafi's kitchen": { "location": "kitchen", "home": "Rafi", "size": "small", "wallColor": "blue" },
+  "Dhaka office": { "location": "office", "windows": "large", "props": { "add": [{ "type": "plant", "at": [3, -4] }] } }
+}
+```
+
+A scene then says `"location": "Rafi's kitchen"`, or `"location": "bedroom", "home": "Rafi"` for the other rooms of that home. Two homes never share a design, and all rooms of a home share its furniture style and wood. Two places with different names differ too. Everything may be left out. Details of a place win over those of its home:
+
+| Detail | Values |
+| --- | --- |
+| `wallColor`, `lowerColor`, `floorColor`, `accentColor`, `doorColor`, `curtains`, `roofColor` | `"#4F7FC0"` or a word: red, orange, yellow, green, teal, blue, sky, navy, purple, pink, brown, beige, gray, black, white, mint, olive, gold. `curtains` may be `none`. |
+| `wallStyle`, `lowerStyle` | `plain`, `brick`, `blocks`, `metro`, `tiles`, `boards`, `planks`, `stripes`, `panels`, `dots`, `diamonds`, `stars`, `leaves`. `lowerStyle` is the wall below the rail and may be `none`. |
+| `floorStyle` | `planks`, `herringbone`, `tiles`, `checker`, `terrazzo`, `slabs`, `carpet` |
+| `furniture` | `classic`, `modern`, `rustic`, `retro`, `luxury` (only when the script says so) |
+| `wood` | `birch`, `oak`, `walnut`, `cherry`, `cream`, `gray` |
+| `windows` | `none`, `small`, `normal`, `large` |
+| `size` | `small` (low ceiling, closer walls), `normal` |
+| `condition` | `new`, `old` (faded, cracks), `messy`, `old_messy` |
+
+Outdoors only the walls, roof and door of `front_yard`, the walls and roof of `school_gate`, the walls of `alley` and a few other roofs can be told. The checker names a detail that would change nothing. Furniture may stand on the other side in another story, so look at the sheet when a shot depends on the seat or the bed.
 
 **Beat:**
 
@@ -134,7 +164,7 @@ A beat's `duration` is in seconds of the finished video.
 | `filters`, `mood` | Filters for this beat; music from here on |
 | `title` | `"Text"` or `{ "text", "sub", "style": "card" or "over", "color", "accent" }` |
 | `bubble`, `subtitle` | `"bubble": true` shows a speech bubble instead of a subtitle; `"subtitle": false` hides it |
-| `split` | For `split_screen`: two of `{ "who", "location", "timeOfDay", "action", "expression", "prop" }` |
+| `split` | For `split_screen`: two of `{ "who", "location", "home", "timeOfDay", "action", "expression", "prop" }` |
 | `reveal` | `true` before a big reveal or punchline: 0.3 s of silence, cut into the recording too. The music breaks off and nothing else sounds |
 | `react` | `false` stops the automatic look at an opening door |
 
@@ -170,7 +200,7 @@ Add `speaker` and `text` to keep the pair talking meanwhile. The door, its creak
 
 ### Written scripts
 
-A screenplay in `episodes/script.txt` works too, when there is no `episode.json`. It has fewer settings, so prefer JSON for finished episodes.
+A screenplay in `episodes/script.txt` works too, when there is no `episode.json`. It has fewer settings, so prefer JSON for finished episodes. `HOME` and `PLACE` lines take the details above.
 
 ```text
 TITLE: The Lost Phone
@@ -178,9 +208,11 @@ SEED: EP-2041
 VOICE_SPEED: 1.10
 AUTO_TRIM_SILENCE: true
 CAST: Rafi = friend_blue, Mina = mom
+HOME Rafi = furniture: rustic, condition: old
+PLACE Rafi's kitchen = kitchen, home: Rafi, size: small, wallColor: blue
 
 PART 1 (suspense_mystery)
-SCENE living_room, night
+SCENE Rafi's kitchen, night
 RAFI (angry, closeup, slow_push_in, at: 2.1): Where is my phone?
 [Mina: walk_through_door, shocked | side_angle_doorway]
 NARRATOR (reveal): Nobody knew.
@@ -309,7 +341,7 @@ One move a shot, and it still travels at the cut.
 
 - **Characters:** bold ink outlines in deep violet `#240A5C`, also around the things they hold. Round eyes, almost all ink, with small highlights, and a small mouth. Hair has fine strand lines and a few glossy strokes, and sleeves have two light strokes. Ball heads, a third of the height and without a neck. Everybody has the same white skin, `#FFFFFF`, never green or any other color unless asked. Heads have a thin lavender crescent along the upper left edge, `#CFC3EC`, and a soft shade towards the chin, `#E2D8F0`, and hands are shaded as softly. Skin takes the color of the scene's light, set by `skin` in `LIGHTING` of `src/scenes/kit.js`: white in the sun, off-white indoors, cream at sunset, pale lavender blue at night. Clothes have a soft gradient, two darker bands, and creases where elbows and knees bend.
 - **Sets:** real 3D pieces with clean surfaces: no brush strokes and nothing that looks like a flat painting. No ink outlines on sets, furniture, trees and vehicles, so that the people stand out. Full brick walls, wallpaper patterns, metro tiles, planks and checkered floors are built brick by brick. Round leafy trees, grass blades, houses with red roofs and shutters, and mountains with snow. Hard, slanted sunlight with clear shadows, polished floors that reflect, and a few blurred leaves close to the camera in some `wide` and `medium` shots.
-- **Colors:** rich and saturated. Each location has one fixed `palette` in `src/scenes/locations.js`. Only a scene's `wallColor` changes it. Walls are never near white, so the white heads stand out.
+- **Colors:** rich and saturated. Colors are fixed per story: the design of a place decides them, from the story's seed and script, and they stay the same in all its parts. Walls are never near white, so the white heads stand out.
 
 ## Directing well
 
@@ -335,6 +367,7 @@ One move a shot, and it still travels at the cut.
 - `src/camera/cameraDirector.js`: every shot and move. `depthOfField.js`: the lens blur
 - `src/audio/soundEngine.js`: music, effects and the mix
 - `src/episode.js`: `window.loadEpisode()`, `window.seek(t)`, `window.captureFrame(t)`
-- `src/scenes/locations.js`: the 40 sets and their palettes. To add one: an entry in `LOCATIONS` and its name in `LOCATION_SECTIONS`; the catalog follows
+- `src/scenes/design.js`: what a place looks like in one story: details from the script, choices by seed, and the record that prevents repeats
+- `src/scenes/locations.js`: the 40 sets, their fixed palettes and what may stand where. To add one: an entry in `LOCATIONS` and its name in `LOCATION_SECTIONS`; the catalog follows
 - `src/scenes/rooms.js`: walls, floors, doors, houses, streets, lawns, horizon and sky. `props.js`: furniture and things. `kit.js`: shapes, materials, ink and light. `environments.js`: puts a set on the stage. `paint.js`: wood grain, grass and the shade in corners
 - `src/engine/characterSystem/`, `src/props/`, `src/scenes/`: characters, vehicles, locations. The README describes them.

@@ -139,7 +139,7 @@ The Environment menu puts the characters in one of 40 sets from `src/scenes/loca
 - **Shops & work (11):** `supermarket`, `toy_shop`, `bakery`, `cafe`, `restaurant`, `office`, `meeting_room`, `police_station`, `hospital_room`, `cinema_hall`, `gym`
 - **Town & outdoors (9):** `city_street`, `village_square`, `alley`, `park`, `train_station`, `railway_crossing`, `beach`, `forest`, `mountain_lake`
 
-The **Episode Seed** arranges furniture and small props. Colors are fixed for each location and never change with it. It stays locked, and the browser remembers it, so parts 1, 2 and 3 of a video match. Write it down to use it in another browser. **New Video Variation** makes a new seed: only press it for a new episode.
+The **Episode Seed** designs every set: its layout, colors, wallpaper, floor, windows and furniture style. The same seed always gives the same design. It stays locked, and the browser remembers it, so parts 1, 2 and 3 of a video match. Write it down to use it in another browser. **New Video Variation** makes a new seed: only press it for a new episode.
 
 Every indoor set and `front_yard` have a hinged door, and the `open_door` action uses it. In code:
 
@@ -149,6 +149,7 @@ scene.add(env.object);
 env.build({
   location: 'living_room',
   seed: 'EP-1001',
+  design: { home: 'Rafi', furniture: 'rustic', condition: 'old' }, // null for the fixed set.
   wallColor: '#A9CFE4',
   timeOfDay: 'night',
   props: { hide: ['rug'], add: [{ type: 'plant', at: [2, -3], color: '#4D96FF' }] },
@@ -158,4 +159,4 @@ env.build({
 env.useDoor(hero, time); // Or env.closeDoor().
 ```
 
-Settings left out stay as they were, except that a new location starts without the last one's `wallColor` and `props`. `env.look` has the colors for the scene's lights, sky and ground. The demo scene applies them: there, call `setEnvironment()` with the same options.
+Settings left out stay as they were, except that a new location starts without the last one's `design`, `wallColor` and `props`. `DETAILS` in `src/scenes/design.js` has everything a design can say. `env.look` has the colors for the scene's lights, sky and ground. The demo scene applies them: there, call `setEnvironment()` with the same options.
