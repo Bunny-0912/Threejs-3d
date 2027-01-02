@@ -6,14 +6,14 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 export const OUTLINE_COLOR = '#1B1D36';
 
 /**
- * Brightness ramp with one step between shade and light. The step runs from `from` to
- * `to`, where 0 faces away from the light, 0.5 is side-on and 1 faces it.
+ * Brightness ramp: 0 faces away from the light, 0.5 is side-on and 1 faces it. Each of
+ * `steps` is [from, to, share], and together the shares make 1.
  */
-function createRamp(from, to) {
+function createRamp(...steps) {
   const size = 128;
   const data = new Uint8Array(size);
   for (let i = 0; i < size; i += 1) {
-    data[i] = 255 * THREE.MathUtils.smoothstep(i / (size - 1), from, to);
+    data[i] = 255 * steps.reduce((sum, [from, to, share = 1]) => sum + share * THREE.MathUtils.smoothstep(i / (size - 1), from, to), 0);
   }
   const texture = new THREE.DataTexture(data, size, 1, THREE.RedFormat);
   texture.minFilter = THREE.LinearFilter;
@@ -22,11 +22,12 @@ function createRamp(from, to) {
   return texture;
 }
 
-const crisp = createRamp(0.5, 0.54);
+/** For characters: a soft gradient with two darker bands, the second deep in the shade. */
+const banded = createRamp([0.49, 0.56, 0.6], [0.56, 0.86, 0.2], [0.24, 0.31, 0.2]);
 /** Broad, soft steps, like a painted backdrop. For sets. */
-export const paintRamp = createRamp(0.12, 0.92);
+export const paintRamp = createRamp([0.12, 0.92]);
 /** Everything in full light: for the head, which paints its own shadow. */
-const bright = createRamp(-2, -1);
+const bright = createRamp([-2, -1]);
 /** The shade on heads, '#DCD8F0' on pure white. */
 export const CRESCENT_COLOR = '#DCD8F0';
 
@@ -62,7 +63,35 @@ export function createToonLights() {
 }
 
 export function toonMaterial(color, options = {}) {
-  return new THREE.MeshToonMaterial({ color, gradientMap: crisp, toneMapped: false, ...options });
+  return new THREE.MeshToonMaterial({ color, gradientMap: banded, toneMapped: false, ...options });
+}
+
+/**
+ * Cloth for sleeves and trousers, with creases on the inside of a bent elbow or knee. The
+ * limb says where in its `fold` attribute: how far along it a point is, from 0 to 1, how
+ * much it faces the inside of the bend, and how sharp the bend is. Other meshes have none.
+ */
+export function clothMaterial(color, options = {}) {
+  const material = toonMaterial(color, options);
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = `attribute vec3 fold;\nvarying vec3 vFold;\n${shader.vertexShader}`.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nvFold = fold;',
+    );
+    shader.fragmentShader = `varying vec3 vFold;\n${shader.fragmentShader}`.replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+      float inside = smoothstep(-0.25, 0.75, vFold.y);
+      float line = 0.0;
+      // Three lines that run together towards the inside of the joint.
+      for (int i = -1; i <= 1; i++) {
+        float at = 0.5 + float(i) * (0.035 + 0.05 * (1.0 - inside));
+        line = max(line, 1.0 - smoothstep(0.003, 0.012, abs(vFold.x - at)));
+      }
+      float shade = 0.5 * (1.0 - smoothstep(0.0, 0.13, abs(vFold.x - 0.5))) * smoothstep(0.1, 1.0, vFold.y);
+      diffuseColor.rgb *= mix(vec3(1.0), vec3(0.66, 0.64, 0.76), vFold.z * max(line * inside, shade));`,
+    );
+  };
+  return material;
 }
 
 /** Material for an inverted hull: back faces only, pushed outwards by `width`. */

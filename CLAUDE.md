@@ -13,7 +13,11 @@ This repo turns a story script plus the user's own voiceover recordings into a f
 7. **Keep the locked look**, described under "Look". Never randomize a color, and only give somebody a `look`, `hair` or `hairColor` when the user asks: the preset's own clothes, hair and skin are final.
 8. **Film the place the script names.** If the catalog has no such place, ask the user. Never put another one in its stead.
 9. When the user corrects something that counts for every video, add it to this file as a rule.
-10. Use names exactly as written below. The checker lists every mistake in a storyboard at once.
+10. **No captions.** Subtitles are off, and there are no title cards, unless the user asks. The voice tells the story.
+11. **Never render the final before every part is approved.** `--final` refuses. Only pass `--approve` after the user said yes to that part's preview, and `--skip-approval` only when they say so.
+12. Start every session that continues an episode with `npm run episode -- --status`, and go on from there. Never redo an approved part.
+13. Never claim an exact match with another channel. Style only: no character, frame or line of theirs.
+14. Use names exactly as written below. The checker lists every mistake in a storyboard at once.
 
 ## Workflow: from script to video
 
@@ -46,21 +50,27 @@ Do not render before step 5 is done.
    - The ranges do not say which words are in them. If the match is unclear, ask the user for the time of each line.
 5. **Show the user the beat table** (time, line, shot and move, actions, sounds, mood) and get a yes, unless they said to go ahead.
 6. **Check the pictures:** `npm run episode -- --sheet`, then look at `episodes/output/sheet.png` and send it to the user. Nobody may be cut off by the edge, no heads may touch, and every place has to be the one in the script. Shots are numbered, so the user can correct them by number.
-7. **Render:** `npm run episode -- --final`. For episodes of several minutes, make parts of about 2.5 minutes, render them one by one with `--part`, and wait for a yes after each. Finished parts are kept and reused.
-8. **Report** the file, its length, and anything that was guessed.
+7. **Preview, part by part** (a part is a chapter of about 2.5 minutes): `npm run episode -- --preview 1` makes its contact sheet, with the start, middle and end of every numbered shot, and a 720p video with the finished sound. Send the user both and **wait**. They correct by shot number: change only those beats and preview again, with `--note "what they said"`. Add what counts for every video to this file. After a yes: `npm run episode -- --approve 1`. Then the next part.
+8. **Render:** `npm run episode -- --final`, once all parts are approved: 1920x1080, 30 fps, -14 LUFS, music fading 5 s in and out. It looks for black and frozen pictures itself.
+9. **Report** the file, its length, and anything that was guessed.
 
 ### Commands
 
 ```bash
 npm run episode -- --plan      # Check the storyboard and print its timing. Renders nothing.
 npm run episode -- --sheet     # Every shot small in one picture: episodes/output/sheet.png
+npm run episode -- --preview 1 # One part in 720p, with its contact sheet: episodes/output/preview/
+npm run episode -- --approve 1 # Lock a part after the user's yes
+npm run episode -- --status    # What is done and what comes next
 npm run episode -- --part 1    # Film one part: episodes/output/part_1.mp4
 npm run episode -- --final     # Film what is missing, then make final_episode.mp4
 ```
 
 - `--draft`: half size at 15 fps, in `episodes/output/draft`. `--force`: film again. `--episode <file>`: another storyboard.
 - Needs `npm install`, `ffmpeg`, and Playwright with Chromium. Claude Code on the web has the last two. Do not install Playwright there.
-- Filming in software is slow. The script prints the time left after the first frames. Run it in the background and do not poll quickly.
+- `--sheet --part 1` draws the contact sheet of one part alone.
+- Progress is in `episodes/state.json`, by seed. Commit it with the storyboard and the recordings: a cloud container is temporary. A part whose storyboard, cast or recording changes needs its approval again.
+- Filming in software is slow: about 0.2 to 0.3 s for each 720p frame on 4 cores, so 15 to 25 minutes for a 2.5 minute part, and about twice that in 1080p. The script prints the time left after the first frames. Run it in the background and do not poll quickly.
 - A changed beat only refilms its part, unless it moves later parts. Changed engine code refilms everything.
 - `episodes/output/` is not in git and a cloud container is temporary, so send the user the finished video. Storyboards and voiceovers in `episodes/` are not ignored.
 
@@ -90,7 +100,7 @@ npm run episode -- --final     # Film what is missing, then make final_episode.m
 }
 ```
 
-**Episode:** `title`, `seed`, `format` (`16:9`, `9:16`, `1:1`), `fps` (30), `subtitles` (true), `voiceSpeed` (1.10), `autoTrimSilence` (true), `music.volume` (0.5), `cast`, `parts`.
+**Episode:** `title`, `seed`, `format` (`16:9`, `9:16`, `1:1`), `fps` (30), `hero` (who the story is about; otherwise whoever is `hero`, or the first of the cast), `pace` (`fast` or `as_written`), `subtitles` (false), `voiceSpeed` (1.10), `autoTrimSilence` (true), `music.volume` (0.35), `cast`, `parts`.
 
 **Voiceover processing:** happens to every uploaded recording before timing and lip-sync. The uploaded files are never changed.
 
@@ -101,7 +111,7 @@ npm run episode -- --final     # Film what is missing, then make final_episode.m
 
 A beat's `duration` is in seconds of the finished video.
 
-**Cast member:** `character`, `hair`, `hairColor`, `look` with `skinColor`, `outfitStyle`, `bottoms`, `topColor`, `pantsColor`, `shoeColor`. `narrator` is always available as a speaker and is never seen.
+**Cast member:** `character`, `lids` (`flat` for tough characters; the villain has them already, `normal` takes them off), `hair`, `hairColor`, `look` with `skinColor`, `outfitStyle`, `bottoms`, `topColor`, `pantsColor`, `shoeColor`. `narrator` is always available as a speaker and is never seen.
 
 **Part:** `mood`, `voiceover`, `scenes`. **Scene:** `location`, `timeOfDay` (`day`, `sunset`, `night`), `wallColor`, `props`, `actors`, `beats`. `location` is required, and so it is in each half of a `split`. Plain words such as "The Playground" or "gym" are understood, and an unknown place or a misspelled setting is an error.
 
@@ -112,7 +122,7 @@ A beat's `duration` is in seconds of the finished video.
 | `speaker`, `to`, `text` | Who says what to whom. Write the words exactly as recorded. |
 | `at` | When it starts, in seconds from the start of its recording |
 | `duration` | Its length. Otherwise the recording or the text decides. |
-| `camera` | `shot`, `move`, `on` (a cast name or `vehicle`), `to` (the second person), `with` (only these people), `side` (1 or -1, mirrors it) |
+| `camera` | `shot`, `move`, `on` (a cast name or `vehicle`), `to` (the second person), `with` (only these people), `side` (1 or -1, mirrors it), `hold` (`true` keeps a long beat in one shot) |
 | `actors` | `{ "Rafi": { ... } }`, see below. Also brings in somebody new. |
 | `vehicles` | `[{ "type": "taxi", "driver": "Rafi", "direction": "forward" or "backward", "brake": true, "color", "from", "to", "speed", "id" }]` |
 | `door` | `open`, `close`, `slam` |
@@ -123,9 +133,10 @@ A beat's `duration` is in seconds of the finished video.
 | `title` | `"Text"` or `{ "text", "sub", "style": "card" or "over", "color", "accent" }` |
 | `bubble`, `subtitle` | `"bubble": true` shows a speech bubble instead of a subtitle; `"subtitle": false` hides it |
 | `split` | For `split_screen`: two of `{ "who", "location", "timeOfDay", "action", "expression", "prop" }` |
+| `reveal` | `true` before a big reveal or punchline: 0.3 s of silence, cut into the recording too. The music breaks off and nothing else sounds |
 | `react` | `false` stops the automatic look at an opening door |
 
-**Actor:** `at`, `action`, `expression`, `prop` (`none` puts it away), `lookAt` (a cast name, `camera`, `door`, `vehicle` or a point), `turn` (radians), `enter` and `exit` (`door`, `left`, `right`), `run`, `speed`, `pop` (a bounce).
+**Actor:** `at`, `action`, `expression`, `prop` (`none` puts it away), `lookAt` (a cast name, `camera`, `door`, `vehicle` or a point), `turn` (radians), `enter` and `exit` (`door`, `left`, `right`), `run`, `speed`, `pop` (a bounce), `target` (whom a `punch` or `kick` is meant for).
 
 **Spots for `at`:** `center`, `left`, `right`, `far_left`, `far_right`, `back`, `back_left`, `back_right`, `front`, `door`, `seat`, `bed`, or `[x, z]`. A new `at` makes somebody walk there.
 
@@ -135,7 +146,16 @@ A beat's `duration` is in seconds of the finished video.
 
 ### Done automatically
 
-Breathing, blinking, nodding, hand-held camera sway, gestures while talking, and eyes that follow the speaker. Listeners turn to the door with a `shocked` face when somebody enters. Footsteps and door sounds are always added. Action and vehicle sounds are added only in beats **without** `sfx`. Heavy impact sounds shake the camera. A missing shot or move is chosen to fit. Music drops to 25% while the voice speaks.
+- **Cutting:** a beat longer than 2.3 s is cut into shots of 1.0 to 2.3 s: your shot first, then the speaker, the listener's face, over the shoulder. Cuts fall just before a word. So write one beat per sentence, and give `camera` only where it matters. `"hold": true` or `"pace": "as_written"` turns it off.
+- **Opening:** without a `camera`, the first shot is the hero with `floor_rise`. A `villain` is first seen from a `low_angle`.
+- **Fights:** whoever strikes steps up to the `target` (otherwise the one spoken to, or the closest), both face each other, and only the target takes the blow. Nobody walks through anybody.
+- **Body:** moves wind up, strike and settle. Eyes turn first, then the head, then the body. Feet stay locked to the floor. Fear trembles and crouches.
+- **Lens:** the room blurs behind close shots, and over a shoulder the closer person does.
+- **Sound:** at most 5 automatic effects in 20 s and 4 in the first 20 s, steps going first. Yours always stay. Music is at 20% of the voice, effects at 30%.
+
+`--plan` ends with a review of pacing, opening, sounds and the turn at 55%. Act on it, or tell the user why not.
+
+Breathing, blinking, nodding, hand-held camera sway, gestures while talking, and eyes that follow the speaker. Listeners turn to the door with a `shocked` face when somebody enters. Action and vehicle sounds are added only in beats **without** `sfx`. Heavy impacts shake the camera for 0.4 s. A missing shot or move is chosen to fit.
 
 ### Two talk while a third walks in
 
@@ -159,10 +179,9 @@ CAST: Rafi = friend_blue, Mina = mom
 
 PART 1 (suspense_mystery)
 SCENE living_room, night
-[title: The Lost Phone]
 RAFI (angry, closeup, slow_push_in, at: 2.1): Where is my phone?
 [Mina: walk_through_door, shocked | side_angle_doorway]
-NARRATOR: Nobody knew.
+NARRATOR (reveal): Nobody knew.
 ```
 
 ## Catalog
@@ -259,11 +278,15 @@ No door: `playground`, `city_street`, `railway_crossing`, `open_field`. There, d
 | `bullet_time_orbit` | The big hit, with action at 0.3x speed |
 | `follow_track` | Walking, running, vehicles |
 | `drone_orbit`, `drone_flyover` | Outdoors, openings and endings |
+| `floor_rise` | The very first shot: from the shoes up to the faces, with a push |
+| `focus_pull` | From one person to another, best with `over_shoulder` |
 | `camera_shake` | Impacts |
 
 Indoors the camera stays within x ±6.5 and z ±5.5, so it never goes through a wall. `medium` and `low_angle` take in whoever stands beside the subject if there is room. Anybody the edge of a shot would cut in half is left out of that shot.
 
-**Transitions (4):** `cut`, `fade_black`, `whip_pan`, `iris_wipe`. **Filters (3):** `letterbox_bars`, `flashback_sepia`, `bw_memory`. **Cartoon effects (6):** `impact_burst`, `running_dust`, `sweat_drop`, `anger_vein`, `question_mark`, `heart_pop`. Titles, subtitles and bubbles show Bangla and English.
+One move a shot, and it still travels at the cut.
+
+**Transitions (5):** `cut`, `fade_black`, `whip_pan`, `iris_wipe`, `eye_dive` (into somebody's eye and out in a memory: only for flashbacks, with `flashback_sepia`, after and before a `closeup`). **Filters (3):** `letterbox_bars`, `flashback_sepia`, `bw_memory`. **Cartoon effects (6):** `impact_burst`, `running_dust`, `sweat_drop`, `anger_vein`, `question_mark`, `heart_pop`. Titles, subtitles and bubbles show Bangla and English.
 
 ### Music moods (6)
 
@@ -279,14 +302,17 @@ Indoors the camera stays within x ±6.5 and z ±5.5, so it never goes through a 
 
 ## Look
 
-- **Characters:** ink outlines in dark indigo `#1B1D36`. White ball heads, a third of the height, without a neck, and with one soft lavender crescent, `#DCD8F0`.
+- **Characters:** ink outlines in dark indigo `#1B1D36`. White ball heads, a third of the height, without a neck, and with one soft lavender crescent, `#DCD8F0`. Clothes have a soft gradient, two darker bands, and creases where elbows and knees bend.
 - **Sets:** no outlines at all. Painted light and shade, pools of warm window light, polished floors that reflect, haze in the distance, and a blurred piece close to the camera in `wide` and `medium` shots.
 - **Colors:** each location has one fixed pastel palette, in `PALETTES` of `src/scenes/environments.js`. Only a scene's `wallColor` changes it.
 
 ## Directing well
 
-- Hook viewers in the first 3 seconds with a question, a shock or action. Put the title after it, or `over` it.
-- Keep shots at 1.5 to 4 seconds. Split long lines into beats with different shots.
+- The hero is in the very first picture. The line of the first 2.5 seconds is a contradiction, and the rule or secret of the story is told by second 6.
+- Shots last 1.0 to 2.3 seconds, joined by hard cuts. Use other transitions only for a change of time or place.
+- At about 55% something physically turns: mark that beat with `"reveal": true` and change the `mood`. Right after it, one slower, cooler moment inside the hero.
+- Sounds: 10 to 15 moments a minute, 2 to 4 in the first 20 seconds, and only what is seen.
+- End on a silent face. A thing that stands for a feeling comes back changed.
 - Do not repeat the same shot and move twice in a row. Open each location with `wide`.
 - Save `crash_zoom`, `dolly_zoom`, `dutch_tilt` and `bullet_time_orbit` for the big moments.
 - Change expressions often, on the listeners too.
@@ -296,12 +322,12 @@ Indoors the camera stays within x ±6.5 and z ±5.5, so it never goes through a 
 
 ## Code map
 
-- `scripts/renderEpisode.mjs`: reads, times, films, mixes and assembles
+- `scripts/renderEpisode.mjs`: reads, times, films with several browsers at once, mixes and assembles. `episodeState.mjs`: approvals and progress
 - `src/story/scriptParser.js`: screenplay, checks and timing
 - `src/story/storyDirector.js`: cues for everybody, and `stateAt(time)`
 - `src/story/episodeStage.js`: draws that state in 3D. `overlays.js`: titles, subtitles, filters, effects. `handProps.js`: things in hands
 - `src/story/voiceover.js`: pause trimming, loudness, speech and lips, and which file belongs to which part
-- `src/camera/cameraDirector.js`: every shot and move
+- `src/camera/cameraDirector.js`: every shot and move. `depthOfField.js`: the lens blur
 - `src/audio/soundEngine.js`: music, effects and the mix
 - `src/episode.js`: `window.loadEpisode()`, `window.seek(t)`, `window.captureFrame(t)`
 - `src/engine/characterSystem/`, `src/props/`, `src/scenes/`: characters, vehicles, locations. The README describes them.

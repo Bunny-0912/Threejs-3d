@@ -235,16 +235,21 @@ export function createFaceTexture({ skinColor = '#FFFFFF', ...features } = {}) {
      * Draws `expression`, or the blend `mix` (0 to 1) of the way there from another face.
      * `lookX` and `lookY` (-1 to 1) move the pupils, on top of where the face looks by
      * itself. `talk` is a mouth shape, { open, round } from 0 to 1, or null when silent.
-     * `time` turns the spirals of hypnotized eyes.
+     * `flatLids` keeps the upper lids low and straight. `time` turns the spirals of hypnotized eyes.
      */
     setExpression(expression, {
-      from = expression, mix = 1, blink = 0, lookX = 0, lookY = 0, talk = null, time = 0,
+      from = expression, mix = 1, blink = 0, lookX = 0, lookY = 0, talk = null, time = 0, flatLids = false,
     } = {}) {
       const start = faceOf(from);
       const end = faceOf(expression);
       const face = {};
       for (const key of Object.keys(end)) {
         face[key] = THREE.MathUtils.lerp(start[key], end[key], mix);
+      }
+      if (flatLids && face.lid < 0.7) {
+        // Tough characters look out from under heavy, straight lids, whatever they feel.
+        face.lid = Math.max(face.lid, face.iris < 0.4 ? 0.16 : 0.34);
+        face.lidTilt = Math.max(face.lidTilt, 4);
       }
       // Closed eyes have nothing to blink.
       face.blink = blink * (1 - THREE.MathUtils.smoothstep(face.lid, 0.7, 0.9));
@@ -253,7 +258,9 @@ export function createFaceTexture({ skinColor = '#FFFFFF', ...features } = {}) {
       face.spin = face.spiral > 0.01 ? ((time / 2.5) % 1) * Math.PI * 2 : 0;
       if (talk) shapeSpeech(face, talk);
 
-      const signature = Object.values(face).map((value) => value.toFixed(2)).join();
+      // Draws the rounded values it compares, so a face never depends on the one before it.
+      for (const key of Object.keys(face)) face[key] = Math.round(face[key] * 200) / 200;
+      const signature = Object.values(face).join();
       if (signature === drawn) return;
       drawn = signature;
       draw(face);

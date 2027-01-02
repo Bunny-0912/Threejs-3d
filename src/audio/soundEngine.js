@@ -11,7 +11,7 @@
 
 export const SAMPLE_RATE = 48000;
 /** How loud the music stays while somebody speaks. */
-export const DUCKED = 0.25;
+export const DUCKED = 0.55;
 
 const TAU = Math.PI * 2;
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
@@ -599,29 +599,40 @@ export function renderMusic({ seed, duration, moods = [], rate = SAMPLE_RATE }) 
 /* ----------------------------------- Mix ---------------------------------- */
 
 /** How loud the music is at each of `count` control steps, 100 a second. */
-function duckingCurve(speech, count) {
+function duckingCurve(speech, count, silences) {
   const wanted = new Float32Array(count).fill(1);
   // Ducks just before the words and stays down through short pauses between them.
   for (const [from, to] of speech) wanted.fill(DUCKED, Math.max(0, Math.floor((from - 0.12) * 100)), Math.min(count, Math.ceil((to + 0.35) * 100)));
   let level = wanted[0] ?? 1;
   return wanted.map((goal) => {
-    level += (goal - level) * (goal < level ? 0.14 : 0.03);
+    level += (goal - level) * (goal < level ? 0.14 : 0.03); // And back up slowly.
     return level;
+  }).map((value, i) => {
+    // Before a reveal the music breaks off, and is back with it at once.
+    const at = i / 100;
+    return silences.reduce((loud, [from, to]) => loud * (at < from - 0.06 || at > to + 0.05 ? 1 : at < from ? (from - at) / 0.06 : at > to ? (at - to) / 0.05 : 0), value);
   });
 }
 
 /**
  * Mixes a soundtrack. `voices` are [{ at, samples }], `effects` are [{ t, name, gain,
- * length }] and `speech` lists when somebody talks, [from, to], which ducks the music.
+ * length }], the music breaks off during `silences`, [from, to], and `speech` lists when somebody talks, [from, to], which ducks the music.
  * Returns the samples of both channels, which never clip.
  */
 export function mixSoundtrack({
-  duration, seed, moods, voices = [], speech = [], effects = [], musicVolume = 0.5, effectVolume = 0.7, rate = SAMPLE_RATE,
+  duration, seed, moods, voices = [], speech = [], effects = [], silences = [],
+  musicVolume = 0.35, effectVolume = 0.3, fade = 5, rate = SAMPLE_RATE,
 }) {
   const count = Math.round(duration * rate);
   const channels = musicVolume > 0 ? renderMusic({ seed, duration, moods, rate }) : [0, 1].map(() => new Float32Array(count));
-  const ducking = duckingCurve(speech, Math.ceil(duration * 100) + 1);
-  for (const channel of channels) for (let i = 0; i < count; i += 1) channel[i] *= musicVolume * ducking[Math.floor((i * 100) / rate)];
+  const ends = Math.max(0.01, Math.min(fade, duration / 5));
+  const ducking = duckingCurve(speech, Math.ceil(duration * 100) + 1, silences);
+  for (const channel of channels) for (let i = 0; i < count; i += 1) {
+    const t = i / rate;
+    // The music comes in and goes out slowly. Short videos have less time for it.
+    const edge = Math.min(1, t / ends, (duration - t) / ends);
+    channel[i] *= musicVolume * ducking[Math.floor(t * 100)] * edge;
+  }
 
   const add = (samples, at, gain) => {
     const first = Math.round(at * rate);
@@ -657,7 +668,7 @@ export function mixSoundtrack({
  *   sound.play('door_creak');
  *   sound.setSpeaking(true); // Ducks the music.
  */
-export function createSoundEngine({ seed = 'EP-1001', context = new AudioContext(), musicVolume = 0.5, effectVolume = 0.7 } = {}) {
+export function createSoundEngine({ seed = 'EP-1001', context = new AudioContext(), musicVolume = 0.35, effectVolume = 0.3 } = {}) {
   const musicGain = context.createGain();
   const effectGain = context.createGain();
   musicGain.gain.value = musicVolume;

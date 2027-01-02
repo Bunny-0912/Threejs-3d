@@ -47,6 +47,9 @@ npm run episode -- --plan
 ```
 
 ```bash
+npm run episode -- --preview 1   # a part in 720p with its contact sheet
+npm run episode -- --approve 1   # lock it
+npm run episode -- --status      # what comes next
 npm run episode -- --final
 ```
 

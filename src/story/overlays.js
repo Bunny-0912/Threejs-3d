@@ -27,7 +27,7 @@ export async function loadFonts(texts) {
 
 /* ------------------------------- Transitions ------------------------------ */
 
-const HALVES = { cut: 0, fade_black: 0.34, whip_pan: 0.17, iris_wipe: 0.42 };
+const HALVES = { cut: 0, fade_black: 0.34, whip_pan: 0.17, iris_wipe: 0.42, eye_dive: 0.5 };
 
 /** The transition under way: { type, amount, out }, with `amount` 1 at the cut itself. */
 export function transitionAt({ beat, next, time }) {
@@ -85,6 +85,14 @@ export function drawTransition(ctx, { type, amount }) {
     ctx.arc(w / 2, h * 0.46, Math.max(0, radius), 0, TAU, true);
     ctx.fillStyle = '#000000';
     ctx.fill('evenodd');
+  } else if (type === 'eye_dive') {
+    // The pupil fills the picture, and the memory opens out of it.
+    const dark = clamp((amount - 0.55) / 0.4);
+    const glow = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.hypot(w, h) * 0.5);
+    glow.addColorStop(0, `rgba(27, 29, 54, ${dark})`);
+    glow.addColorStop(1, `rgba(27, 29, 54, ${clamp(amount * 1.2)})`);
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
   }
 }
 
@@ -255,7 +263,7 @@ function star(ctx, points, outer, inner, turn) {
 /** Each draws around 0, 0 in world units, `p` from 0 to 1 through its life. */
 const DRAWINGS = {
   impact_burst(ctx, p) {
-    const size = 1.25 * springy(clamp(p * 4)) * (1 - 0.3 * p);
+    const size = 0.95 * springy(clamp(p * 4)) * (1 - 0.3 * p);
     star(ctx, 9, size, size * 0.52, 0.2);
     inked(ctx, '#FF5A36', 0.1);
     star(ctx, 9, size * 0.68, size * 0.36, 0.5);

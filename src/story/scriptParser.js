@@ -12,6 +12,8 @@ import { CATALOG, findLocation, ROADS, SPOTS } from './catalog.js';
  */
 
 export const FORMATS = { '16:9': [1920, 1080], '9:16': [1080, 1920], '1:1': [1080, 1080] };
+/** The silence before a reveal or punchline, in seconds. */
+export const REVEAL_PAUSE = 0.3;
 const NARRATOR = 'narrator';
 const listOf = (value) => (value == null ? [] : Array.isArray(value) ? value : [value]);
 
@@ -73,8 +75,12 @@ export function parseScript(text) {
         const [, key, value] = setting;
         if (key === 'title') beat.title = value;
         else if (['duration', 'at'].includes(key)) beat[key] = Number(value);
-        else if (id && ['lookAt', 'spot', 'prop'].includes(key)) actorIn(beat, id)[key === 'spot' ? 'at' : key] = value;
+        else if (id && ['lookAt', 'spot', 'prop', 'target'].includes(key)) actorIn(beat, id)[key === 'spot' ? 'at' : key] = value;
         else fail(line, `"${key}" is not a setting.`);
+        continue;
+      }
+      if (word === 'reveal') {
+        beat.reveal = true;
         continue;
       }
       const is = (kind) => CATALOG[kind].includes(word);
@@ -106,7 +112,7 @@ export function parseScript(text) {
     const content = raw.trim();
     if (!content || content.startsWith('#')) return;
 
-    const header = content.match(/^(TITLE|SEED|FORMAT|VOICE_SPEED|AUTO_TRIM_SILENCE|CAST)\s*:\s*(.+)$/);
+    const header = content.match(/^(TITLE|SEED|FORMAT|HERO|PACE|VOICE_SPEED|AUTO_TRIM_SILENCE|CAST)\s*:\s*(.+)$/);
     if (header) {
       const [, key, value] = header;
       if (key === 'VOICE_SPEED') episode.voiceSpeed = Number(value);
@@ -163,11 +169,14 @@ export function parseScript(text) {
 /* ---------------------------------- Checks -------------------------------- */
 
 /** What everybody in a scene may be told, by a scene or a beat. */
-const ACTOR_KEYS = ['at', 'action', 'expression', 'lookAt', 'turn', 'prop', 'enter', 'exit', 'run', 'speed', 'pop'];
+const ACTOR_KEYS = ['at', 'action', 'expression', 'lookAt', 'turn', 'prop', 'enter', 'exit', 'run', 'speed', 'pop', 'target'];
 const BEAT_KEYS = [
   'speaker', 'to', 'text', 'duration', 'at', 'camera', 'actors', 'vehicles', 'door', 'sfx', 'vfx', 'transition', 'filters', 'mood',
-  'title', 'bubble', 'subtitle', 'split', 'react',
+  'title', 'bubble', 'subtitle', 'split', 'react', 'reveal',
 ];
+const EPISODE_KEYS = ['title', 'seed', 'format', 'fps', 'subtitles', 'voiceSpeed', 'autoTrimSilence', 'pace', 'hero', 'music', 'cast', 'parts'];
+const PART_KEYS = ['part', 'mood', 'voiceover', 'scenes'];
+const MEMBER_KEYS = ['character', 'hair', 'hairColor', 'look', 'lids'];
 const SCENE_KEYS = ['location', 'timeOfDay', 'wallColor', 'props', 'actors', 'beats'];
 const SPLIT_KEYS = ['who', 'location', 'timeOfDay', 'action', 'expression', 'prop'];
 
@@ -194,13 +203,16 @@ export function checkEpisode(source) {
     for (const key of Object.keys(object)) if (!keys.includes(key)) report(where, `unknown setting "${key}". Use: ${keys.join(', ')}`);
   };
 
+  checkKeys('episode', episode, EPISODE_KEYS);
   episode.title ||= 'Episode';
   episode.format ??= '16:9';
   episode.fps ??= 30;
-  episode.subtitles ??= true;
+  episode.subtitles ??= false; // The voice tells the story, without words over the picture.
+  episode.pace ??= 'fast';
+  if (!['fast', 'as_written'].includes(episode.pace)) report('episode', 'pace must be "fast" or "as_written"');
   episode.autoTrimSilence ??= true;
   episode.voiceSpeed ??= 1.1;
-  episode.music = { volume: 0.5, ...episode.music };
+  episode.music = { volume: 0.35, ...episode.music };
   if (!episode.seed) report('episode', 'needs a "seed", such as "EP-2041": it keeps rooms, colors and music the same in every part');
   episode.seed = String(episode.seed);
   if (!Object.hasOwn(FORMATS, episode.format)) report('episode', `unknown format "${episode.format}". Use one of: ${Object.keys(FORMATS).join(', ')}`);
@@ -214,6 +226,8 @@ export function checkEpisode(source) {
     const member = typeof entry === 'string' ? { character: entry } : entry;
     episode.cast[id] = member;
     if ([NARRATOR, 'camera', 'door', 'vehicle'].includes(id)) report(`cast ${id}`, 'this name is reserved');
+    checkKeys(`cast ${id}`, member, MEMBER_KEYS);
+    if (member.lids != null && !['flat', 'normal'].includes(member.lids)) report(`cast ${id}`, '"lids" must be flat or normal');
     if (!member.character) report(`cast ${id}`, 'needs a "character"');
     check(`cast ${id}`, 'character', member.character);
     check(`cast ${id}`, 'hair', member.hair);
@@ -222,6 +236,9 @@ export function checkEpisode(source) {
   const known = (where, id) => {
     if (!Object.hasOwn(episode.cast, id)) report(where, `"${id}" is not in the cast`);
   };
+  // The main character: as told, else who wears the hero's green hoodie, else the first one.
+  if (episode.hero != null) known('episode hero', episode.hero);
+  else episode.hero = Object.keys(episode.cast).find((id) => episode.cast[id].character === 'hero') ?? Object.keys(episode.cast)[0] ?? null;
   const checkSpot = (where, at) => {
     const point = Array.isArray(at) && at.length === 2 && at.every(Number.isFinite);
     if (at != null && !point && !Object.hasOwn(SPOTS, at)) report(where, `unknown spot "${at}". Use [x, z] or one of: ${Object.keys(SPOTS).join(', ')}`);
@@ -234,6 +251,8 @@ export function checkEpisode(source) {
     check(where, 'expression', actor.expression);
     check(where, 'prop', actor.prop === 'none' ? null : actor.prop);
     checkSpot(where, actor.at);
+    if (actor.target != null) known(`${where} target`, actor.target);
+    if (actor.target === id) report(where, '"target" must be somebody else');
     for (const key of ['enter', 'exit']) {
       if (actor[key] != null && !['door', 'left', 'right'].includes(actor[key])) report(where, `"${key}" must be door, left or right`);
     }
@@ -243,6 +262,7 @@ export function checkEpisode(source) {
   if (!Array.isArray(episode.parts) || !episode.parts.length) report('episode', 'needs "parts"');
   listOf(episode.parts).forEach((part, p) => {
     part.part = p + 1;
+    checkKeys(`part ${p + 1}`, part, PART_KEYS);
     check(`part ${p + 1}`, 'mood', part.mood);
     if (!part.scenes?.length) report(`part ${p + 1}`, 'needs "scenes"');
     listOf(part.scenes).forEach((scene, s) => {
@@ -263,7 +283,7 @@ export function checkEpisode(source) {
         if (beat.to) known(`${where} to`, beat.to);
         for (const key of ['duration', 'at']) if (beat[key] != null && !(Number.isFinite(beat[key]) && beat[key] >= (key === 'at' ? 0 : 0.1))) report(where, `"${key}" must be a number of seconds`);
 
-        if (beat.camera) checkKeys(`${where} camera`, beat.camera, ['shot', 'move', 'on', 'to', 'side', 'with']);
+        if (beat.camera) checkKeys(`${where} camera`, beat.camera, ['shot', 'move', 'on', 'to', 'side', 'with', 'hold']);
         check(where, 'shot', beat.camera?.shot);
         check(where, 'move', beat.camera?.move);
         if (beat.camera?.on && beat.camera.on !== 'vehicle') known(`${where} camera on`, beat.camera.on);
@@ -368,6 +388,49 @@ function placeBeats(beats, total, speech) {
 }
 
 /**
+ * Puts REVEAL_PAUSE seconds before each beat with `reveal`, less what the voice already
+ * leaves there. Changes `starts`, and returns the [time, length] of each pause in the recording.
+ */
+function makeRoom(beats, starts, recording) {
+  const waits = [];
+  let moved = 0;
+  beats.forEach((beat, i) => {
+    if (beat.reveal && i) {
+      const at = starts[i];
+      // The gap between two words that the beat starts in, or the closest one to it.
+      const gaps = (recording?.speech ?? []).slice(1).map(([next], g) => [recording.speech[g][1], next]);
+      const gap = gaps.map(([from, to]) => ({ from, to, off: Math.max(from - at, at - to, 0) })).sort((a, b) => a.off - b.off)[0];
+      const close = gap && gap.off < 0.25 ? gap : null;
+      const wait = Math.max(0, REVEAL_PAUSE - (close ? Math.min(REVEAL_PAUSE, close.to - close.from) : 0));
+      if (wait > 0.02) {
+        waits.push([close ? (close.from + close.to) / 2 : at, wait]);
+        moved += wait;
+      }
+    }
+    starts[i] += moved;
+  });
+  starts[beats.length] += moved;
+  return waits;
+}
+
+/** A recording in pieces, with its `waits` between them. */
+function spread(recording, waits, at) {
+  const ends = [...waits.map(([time]) => time), recording.duration];
+  const rate = recording.samples ? recording.samples.length / recording.duration : 0;
+  let waited = 0;
+  return ends.map((to, i) => {
+    const from = i ? ends[i - 1] : 0;
+    if (i) waited += waits[i - 1][1];
+    return {
+      ...recording, at: at + from + waited, duration: to - from, piece: i,
+      speech: recording.speech.map((range) => range.map((time) => Math.min(to, Math.max(from, time)) - from)).filter(([start, end]) => end > start),
+      ...(recording.samples && { samples: recording.samples.subarray(Math.round(from * rate), Math.round(to * rate)) }),
+      ...(recording.lips && { lips: (time) => recording.lips(time + from) }),
+    };
+  });
+}
+
+/**
  * Gives every beat its `start` and `end` in the finished video, in seconds and on whole
  * frames. `recordings` are the voiceovers in order, [{ parts: [1, 2], duration, speech }]:
  * the parts of each are made exactly as long as it is. A beat's `at` is a time in the uploaded
@@ -391,6 +454,8 @@ export function timeEpisode(checked, recordings = []) {
       recording?.timeOf ? beats.map((beat) => (beat.at == null ? beat : { ...beat, at: recording.timeOf(beat.at) })) : beats,
       recording?.duration, recording?.speech ?? [],
     );
+    // Reveals wait for a moment of silence, which is cut into the recording.
+    const waits = makeRoom(beats, starts, recording);
     const first = frame;
     // Rounded up at the end, so that the last syllable is never cut off.
     const marks = starts.map((at, i) => first + (i === starts.length - 1 ? Math.ceil(at * fps - 1e-6) : Math.round(at * fps)));
@@ -398,7 +463,7 @@ export function timeEpisode(checked, recordings = []) {
       if (marks[i + 1] <= marks[i]) throw new Error(`Beat "${beat.text ?? i + 1}" is shorter than a frame. Check its "at" and "duration".`);
       [beat.start, beat.end] = [marks[i] / fps, marks[i + 1] / fps];
     });
-    if (recording) voices.push({ ...recording, at: first / fps });
+    if (recording) voices.push(...spread(recording, waits, first / fps));
     for (const part of group) {
       const own = part.scenes.flatMap((scene) => scene.beats);
       parts.push({ part: part.part, from: Math.round(own[0].start * fps), to: Math.round(own.at(-1).end * fps) });

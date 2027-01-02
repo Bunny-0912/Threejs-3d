@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { characterPreset, DEFAULT_CHARACTER, LOOK_KEYS } from './characterPresets.js';
 import { createFaceTexture, DEFAULT_EXPRESSION, projectFaceUVs } from './faceTexture.js';
 import { createHeadwear } from './headwear.js';
-import { blobGeometry, headMaterial, OUTLINE_COLOR, ribTexture, Sweep, toonMaterial, toonMesh, tubeGeometry } from './toon.js';
+import { clothMaterial, blobGeometry, headMaterial, OUTLINE_COLOR, ribTexture, Sweep, toonMaterial, toonMesh, tubeGeometry } from './toon.js';
 
 /*
  * The 3D toon hero, and everyone else in characterPresets.js: they share his body, so what
@@ -66,6 +66,10 @@ export const REST_POSE = {
   step: 0,
   heading: 1,
   stride: 0.35,
+  // 1 puts each foot where the scene says instead of along the walk: GoX and GoZ are its place
+  // on the stage, seen from his, and Air runs from 0 to 1 while it swings through the air.
+  grounded: 0,
+  leftGoX: 0, leftGoZ: 0, leftAir: 0, rightGoX: 0, rightGoZ: 0, rightAir: 0,
   forward: 0, // 1 steps the way he faces instead of along x.
   run: 0, // Turns the walk into a run, with both feet off the floor between steps.
   hipsBack: 0, // Moves the hips behind the feet, to squat or sit.
@@ -108,6 +112,7 @@ export const REST_POSE = {
 export const LIFE_DEFAULTS = {
   time: 0, // Seconds into the video.
   autoBlink: true, // A blink every 3 seconds, instead of any the scene asks for.
+  blink: null, // 0 open to 1 closed, instead of those automatic blinks.
   lookAround: true, // The eyes glance left, right, up and at the camera.
   lookX: 0, lookY: 0, // Added to the glances, -1 to 1: positive is screen right and up.
   isTalking: false, // Moves the mouth, and any hand that is free, with a shrug now and then.
@@ -217,8 +222,8 @@ function dragOf(pose, trail) {
 function clothMaterials(outfit) {
   return {
     hoodie: toonMaterial(outfit.top),
-    sleeves: toonMaterial(outfit.sleeves ?? outfit.top),
-    joggers: toonMaterial(outfit.pants),
+    sleeves: clothMaterial(outfit.sleeves ?? outfit.top),
+    joggers: clothMaterial(outfit.pants),
     skirt: toonMaterial(outfit.skirt?.color ?? outfit.pants),
     sneaker: toonMaterial(outfit.shoes),
     sole: toonMaterial(outfit.sole),
@@ -244,8 +249,9 @@ function discard(object, keep = []) {
  * Creates the hero, or anyone else from CHARACTER_PRESETS. Pass another character's `life`
  * to share its settings. `look` replaces parts of the preset's look: see setLook().
  */
-export function createHeroCharacter(character = DEFAULT_CHARACTER, { life = { ...LIFE_DEFAULTS }, look = {} } = {}) {
-  const body = characterPreset(character, look);
+export function createHeroCharacter(character = DEFAULT_CHARACTER, { life = { ...LIFE_DEFAULTS }, look = {}, flatLids } = {}) {
+  const preset = characterPreset(character, look);
+  const body = flatLids === undefined ? preset : { ...preset, flatLids };
   const bodyScale = SCALE * body.height;
   const skin = toonMaterial(body.skinColor);
 
@@ -418,13 +424,23 @@ export function createHeroCharacter(character = DEFAULT_CHARACTER, { life = { ..
       const reach = planted ? 1 - 2 * half : swingReach;
       // The stage isn't scaled, so neither is the distance a planted foot slides back.
       const travel = walk * (pose.stride / 2 / bodyScale) * reach;
-      const lift = planted ? 0 : walk * Math.sin(half * Math.PI) * (0.15 + 0.23 * run);
-      const roll = planted ? 0 : walk * Math.sin(half * Math.PI * 2) * (0.45 + 0.25 * run);
+      const airborne = pose.grounded ? pose[`${name}Air`] : planted ? 0 : half;
+      const lifted = pose.grounded ? 1 : walk;
+      const lift = airborne && lifted * Math.sin(airborne * Math.PI) * (0.15 + 0.23 * run);
+      const roll = airborne && lifted * Math.sin(airborne * Math.PI * 2) * (0.45 + 0.25 * run);
+      let footX = leg.side * THREE.MathUtils.lerp(pose.stance, 0.15, walk) + alongX * travel;
+      let footZ = alongZ * travel;
+      if (pose.grounded) {
+        // From the stage into his own, turned and scaled directions.
+        const [goX, goZ] = [pose[`${name}GoX`], pose[`${name}GoZ`]];
+        footX = (goX * Math.cos(pose.turn) - goZ * Math.sin(pose.turn)) / bodyScale / body.width;
+        footZ = (goX * Math.sin(pose.turn) + goZ * Math.cos(pose.turn)) / bodyScale;
+      }
       leg.update(
         hips,
-        leg.side * THREE.MathUtils.lerp(pose.stance, 0.15, walk) + alongX * travel + pose[`${name}FootX`],
+        footX + pose[`${name}FootX`],
         lift + pose[`${name}FootY`],
-        alongZ * travel + pose[`${name}FootZ`],
+        footZ + pose[`${name}FootZ`],
         roll - pose.jump * 0.5,
         pose[`${name}FootRoll`],
         pose.kneesUp,
@@ -535,9 +551,10 @@ export function createHeroCharacter(character = DEFAULT_CHARACTER, { life = { ..
       const glance = gaze ?? (life.lookAround && !asleep ? glanceAt(life.time, 0.22, facing) : { x: 0, y: 0 });
       face.setExpression(expression, {
         ...options,
-        blink: Math.max(asleep, (life.autoBlink ? blinkAt(life.time) : options.blink) ?? 0),
+        blink: Math.max(asleep, life.blink ?? (life.autoBlink ? blinkAt(life.time) : options.blink) ?? 0),
         lookX: (options.lookX ?? 0) + glance.x + life.lookX,
         lookY: (options.lookY ?? 0) + glance.y + life.lookY,
+        flatLids: Boolean(body.flatLids),
         talk: life.isTalking && !asleep ? life.mouth ?? speechAt(life.time) : options.talk,
         time: life.time,
       });
@@ -2123,6 +2140,10 @@ function createLimb(material, radiusAt, { bare = null, clothed = 0 } = {}) {
   const points = Array.from({ length: LIMB_SAMPLES }, () => vec());
   const radii = points.map((_, i) => radiusAt(i / (LIMB_SAMPLES - 1)));
   const control = vec();
+  const inside = vec();
+  const outwards = vec();
+  const fold = new THREE.BufferAttribute(new Float32Array(LIMB_SAMPLES * sides * 3), 3);
+  sweep.geometry.setAttribute('fold', fold);
 
   return {
     mesh,
@@ -2138,6 +2159,17 @@ function createLimb(material, radiusAt, { bare = null, clothed = 0 } = {}) {
           .addScaledVector(end, t ** 2);
       });
       sweep.update(points, radii);
+      // Where the cloth creases: on the inside of the joint, the more the further it bends.
+      inside.copy(start).add(end).multiplyScalar(0.5).sub(joint);
+      const bent = THREE.MathUtils.smoothstep(inside.length() / Math.max(0.01, start.distanceTo(joint)), 0.12, 0.6);
+      inside.normalize();
+      const { position } = sweep.geometry.attributes;
+      for (let i = 0; i < position.count; i += 1) {
+        const ring = Math.floor(i / sides);
+        outwards.fromBufferAttribute(position, i).sub(points[ring]).normalize();
+        fold.setXYZ(i, ring / (LIMB_SAMPLES - 1), outwards.dot(inside), bent);
+      }
+      fold.needsUpdate = true;
     },
   };
 }
@@ -2369,6 +2401,7 @@ function createLeg(side, materials, outfit) {
     );
   }
   const foot = new THREE.Group();
+  foot.name = side > 0 ? 'leftFoot' : 'rightFoot';
   foot.add(...createSneaker(materials));
   const cuff = toonMesh(
     bandGeometry(0.102, 0.1),

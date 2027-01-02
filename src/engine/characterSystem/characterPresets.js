@@ -9,6 +9,7 @@ import { HAIR_COLORS, HATS } from './headwear.js';
  * height     replaces the age stage's height, and `width` widens the body further
  * hair       a style from HAIR_STYLES in headwear.js, or 'none'; hairColor is one of HAIR_COLORS
  * hat        'police_cap' or 'delivery_cap', with hatColor
+ * flatLids   heavy, straight upper lids, for tough characters
  * glasses, mustache, ring (on the left hand)
  *
  * Its look is made of independent settings, which a story or the interface may replace
@@ -336,6 +337,7 @@ export const CHARACTER_PRESETS = {
   villain: {
     label: 'Villain',
     ageStage: 'adult',
+    flatLids: true,
     width: 1.16 / 1.1, // 1.16 in all, next to a height of 1.1.
     hair: 'spiky',
     hairColor: JET_BLACK,

@@ -6,10 +6,12 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
+import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mixSoundtrack, SAMPLE_RATE } from '../src/audio/soundEngine.js';
 import { checkEpisode, FORMATS, parseScript, timeEpisode } from '../src/story/scriptParser.js';
+import { createStateFile } from './episodeState.mjs';
 import { directEpisode } from '../src/story/storyDirector.js';
 import { matchVoiceovers, prepareVoice } from '../src/story/voiceover.js';
 
@@ -18,11 +20,17 @@ import { matchVoiceovers, prepareVoice } from '../src/story/voiceover.js';
  *
  *   npm run episode -- --plan       checks the storyboard and prints its timing
  *   npm run episode -- --part 1     films one part, to episodes/output/part_1.mp4
+ *   npm run episode -- --preview 1  one part in 720p, with its numbered contact sheet
+ *   npm run episode -- --approve 1  locks a part once the user has said yes to its preview
+ *   npm run episode -- --status     what is done and what comes next, from episodes/state.json
  *   npm run episode -- --final      films what is missing and assembles final_episode.mp4
  *   npm run episode -- --sheet      draws every shot small into one picture, sheet.png
+ *                                   With --part 1: the start, middle and end of its shots
  *
  * --episode <file>  another storyboard than episodes/episode.json (or episodes/script.txt)
  * --draft           half the size and 15 frames a second, in episodes/output/draft
+ * --note <text>     with --preview or --approve: remembers a correction to that part
+ * --skip-approval   lets --final run although not every part is approved
  * --force           films parts again that are up to date
  */
 
@@ -31,23 +39,26 @@ const EPISODES = path.join(ROOT, 'episodes');
 const AUDIO = /\.(mp3|m4a|wav)$/i;
 
 function readOptions(args) {
-  const options = { part: null, final: false, plan: false, sheet: false, draft: false, force: false, episode: null };
+  const options = { part: null, preview: null, approve: null, note: null, status: false, 'skip-approval': false, final: false, plan: false, sheet: false, draft: false, force: false, episode: null };
   for (let i = 0; i < args.length; i += 1) {
     const name = args[i].replace(/^--/, '');
-    if (name === 'part') options.part = Number(args[(i += 1)]);
+    if (['part', 'preview', 'approve'].includes(name)) options[name] = Number(args[(i += 1)]);
+    else if (name === 'note') options.note = args[(i += 1)];
     else if (name === 'episode') options.episode = args[(i += 1)];
     else if (typeof options[name] === 'boolean') options[name] = true;
-    else throw new Error(`Unknown option "${args[i]}". Use --plan, --part <number>, --final, --sheet, --episode <file>, --draft or --force.`);
+    else throw new Error(`Unknown option "${args[i]}". Use --plan, --sheet, --preview <number>, --approve <number>, --status, --part <number>, --final, --episode <file>, --note <text>, --skip-approval, --draft or --force.`);
   }
-  if (options.part === null && !options.final && !options.plan && !options.sheet) throw new Error('Choose --plan, --sheet, --part <number> or --final.');
+  if ([options.part, options.preview, options.approve].every((part) => part === null) && !['final', 'plan', 'sheet', 'status'].some((name) => options[name])) {
+    throw new Error('Choose --plan, --sheet, --preview <number>, --approve <number>, --status, --part <number> or --final.');
+  }
   return options;
 }
 
 /* ---------------------------------- FFmpeg -------------------------------- */
 
 /** Starts ffmpeg. `done` resolves with its output, and rejects with its own error message. */
-function ffmpeg(args) {
-  const child = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args]);
+function ffmpeg(args, { report = false } = {}) {
+  const child = spawn('ffmpeg', ['-hide_banner', '-nostats', '-loglevel', report ? 'info' : 'error', '-y', ...args]);
   const output = [];
   let message = '';
   child.stdout.on('data', (data) => output.push(data));
@@ -55,7 +66,7 @@ function ffmpeg(args) {
   child.stdin.on('error', () => {}); // The exit code tells why it stopped reading.
   const done = new Promise((resolve, reject) => {
     child.on('error', (error) => reject(new Error(error.code === 'ENOENT' ? 'ffmpeg is not installed.' : error.message)));
-    child.on('close', (code) => (code ? reject(new Error(`ffmpeg failed: ${message.trim()}`)) : resolve(Buffer.concat(output))));
+    child.on('close', (code) => (code ? reject(new Error(`ffmpeg failed: ${message.trim()}`)) : resolve(report ? message : Buffer.concat(output))));
   });
   done.catch(() => {}); // Whoever waits for it still gets the error.
   return { child, done };
@@ -106,6 +117,60 @@ async function writeWav(file, [left, right], from, to) {
   await writeFile(file, data);
 }
 
+const LOUDNESS = -14; // LUFS, what video sites play at.
+const PEAK = -1; // dB
+
+/** Loudness of a sound file, in LUFS, and its highest peak in dB. */
+async function measure(file) {
+  const { child, done } = ffmpeg(['-i', file, '-af', 'ebur128=peak=true:framelog=quiet', '-f', 'null', '-'], { report: true });
+  child.stdin.end();
+  const text = await done;
+  const last = (pattern) => Number([...text.matchAll(pattern)].at(-1)?.[1] ?? NaN);
+  return { loudness: last(/I:\s+(-?[\d.]+|-inf) LUFS/g), peak: last(/Peak:\s+(-?[\d.]+|-inf) dBFS/g) };
+}
+
+/** Brings the soundtrack of the whole episode to LOUDNESS, with its peaks held below PEAK. */
+async function master(channels, folder) {
+  const [raw, loud] = ['mix.wav', 'master.wav'].map((name) => path.join(folder, name));
+  const seconds = channels[0].length / SAMPLE_RATE;
+  await writeWav(raw, channels, 0, seconds);
+  let result = await measure(raw);
+  if (!Number.isFinite(result.loudness)) return channels; // Silence stays silent.
+  let gain = LOUDNESS - result.loudness;
+  for (let i = 0; i < 4; i += 1) {
+    const limit = 10 ** ((PEAK - 0.4) / 20);
+    const { child, done } = ffmpeg(['-i', raw, '-af', `volume=${gain.toFixed(2)}dB,aresample=192000,alimiter=limit=${limit.toFixed(3)}:level=disabled:attack=2:release=60,aresample=${SAMPLE_RATE}`, '-c:a', 'pcm_f32le', loud]);
+    child.stdin.end();
+    await done;
+    result = await measure(loud);
+    if (Math.abs(LOUDNESS - result.loudness) < 0.3) break;
+    gain += LOUDNESS - result.loudness;
+  }
+  console.log(`Sound: ${result.loudness.toFixed(1)} LUFS, peak ${result.peak.toFixed(1)} dB`);
+  const { child, done } = ffmpeg(['-i', loud, '-f', 'f32le', '-ac', '2', '-ar', String(SAMPLE_RATE), 'pipe:1']);
+  child.stdin.end();
+  const bytes = await done;
+  const count = channels[0].length;
+  const both = [new Float32Array(count), new Float32Array(count)];
+  for (let i = 0; i < count && i * 8 + 8 <= bytes.length; i += 1) {
+    both[0][i] = bytes.readFloatLE(i * 8);
+    both[1][i] = bytes.readFloatLE(i * 8 + 4);
+  }
+  await Promise.all([raw, loud].map((file) => rm(file, { force: true })));
+  return both;
+}
+
+/** Looks for black and frozen stretches in a finished video, and returns what it found. */
+async function inspect(file) {
+  const { child, done } = ffmpeg(['-i', file, '-an', '-vf', 'blackdetect=d=0.75:pix_th=0.05,freezedetect=n=-70dB:d=0.5', '-f', 'null', '-'], { report: true });
+  child.stdin.end();
+  const text = await done;
+  return [
+    ...[...text.matchAll(/black_start:([\d.]+) black_end:([\d.]+)/g)].map(([, from, to]) => `black from ${from} to ${to} s`),
+    ...[...text.matchAll(/freeze_start: ([\d.]+)/g)].map(([, from]) => `frozen from ${from} s`),
+  ];
+}
+
 /* -------------------------------- Storyboard ------------------------------ */
 
 async function readEpisode(chosen) {
@@ -146,19 +211,54 @@ function readLips(voices, { fps, frames }) {
 }
 
 function printPlan(timeline, voices) {
-  for (const { parts, files, at, duration, source } of voices) {
-    console.log(`\nVoiceover ${files.join(' + ')}: part ${parts.join(', ')}, ${source.duration.toFixed(2)} s, now ${duration.toFixed(2)} s, starts at ${at.toFixed(2)} s.`);
+  for (const { parts, files, at, source, piece } of voices) {
+    if (piece) continue; // The rest of a recording that pauses for a reveal.
+    console.log(`\nVoiceover ${files.join(' + ')}: part ${parts.join(', ')}, ${source.duration.toFixed(2)} s, starts at ${at.toFixed(2)} s.`);
     console.log(`  Speech, in seconds of the uploaded recording, for "at": ${source.speech.map(([from, to]) => `${from.toFixed(2)}-${to.toFixed(2)}`).join('  ')}`);
   }
   for (const { part, from, to } of timeline.parts) {
     console.log(`\nPart ${part}: ${(from / timeline.fps).toFixed(2)} to ${(to / timeline.fps).toFixed(2)} s, ${to - from} frames`);
     for (const beat of timeline.beats.filter((item) => item.part === part)) {
       const sounds = timeline.sounds.filter(({ t }) => t >= beat.from && t < beat.to).map(({ name }) => name);
-      console.log(`  ${beat.from.toFixed(2).padStart(7)}  ${(beat.to - beat.from).toFixed(2).padStart(5)} s  ${timeline.scenes[beat.scene].location}  ${beat.camera.shot} + ${beat.camera.move}  ${[
-        beat.transition !== 'cut' && `<${beat.transition}>`, beat.speaker && `${beat.speaker}:`, beat.text && `"${beat.text}"`, beat.title && `title "${beat.title.text}"`, sounds.length && `[${sounds.join(', ')}]`,
+      console.log(`  ${String(timeline.beats.indexOf(beat) + 1).padStart(4)}  ${beat.from.toFixed(2).padStart(7)}  ${(beat.to - beat.from).toFixed(2).padStart(5)} s  ${timeline.scenes[beat.scene].location}  ${beat.camera.shot} + ${beat.camera.move}  ${[
+        beat.reveal && '(0.3 s of silence before)', beat.transition !== 'cut' && `<${beat.transition}>`,
+        // A line that runs through several shots is printed once.
+        beat.from === beat.span[0] ? [beat.speaker && `${beat.speaker}:`, beat.text && `"${beat.text}"`].filter(Boolean).join(' ') : '...', beat.title && `title "${beat.title.text}"`, sounds.length && `[${sounds.join(', ')}]`,
       ].filter(Boolean).join(' ')}`);
     }
   }
+}
+
+/** What keeps viewers watching, checked against the finished timing. Prints advice, stops nothing. */
+function printReview({ beats, scenes, sounds, moods, silences, duration, hero, cast }, episode) {
+  const advice = [];
+  const shots = beats.map(({ from, to }) => to - from);
+  const long = beats.flatMap(({ from, to }, i) => (to - from > 2.35 ? [i + 1] : []));
+  console.log(`\nReview: ${beats.length} shots, ${(duration / beats.length).toFixed(2)} s on average, ${(shots.filter((length) => length >= 0.95 && length <= 2.35).length / shots.length * 100).toFixed(0)}% between 1.0 and 2.3 s`);
+  if (long.length) advice.push(`Longer than 2.3 s: shot ${long.join(', ')}. Fine for entrances, orbits and titles, otherwise split the beat.`);
+  const short = beats.flatMap(({ from, to }, i) => (to - from < 0.9 ? [i + 1] : []));
+  if (short.length) advice.push(`Shorter than 0.9 s: shot ${short.join(', ')}.`);
+
+  const [first] = beats;
+  const there = first.split?.some(({ who }) => who === hero) || (scenes[first.scene].actors[hero]?.from <= 0 && (!first.camera.on || first.camera.on === hero || first.camera.shot === 'wide') && first.title?.style !== 'card' && !(first.title && !first.title.style));
+  if (!there) advice.push(`"${hero}" is not clearly in the very first picture. Open on the main character, without a title card.`);
+  if (!beats.some(({ from, text }) => from < 2.5 && text)) advice.push('Nobody speaks in the first 2.5 seconds: the contradiction that hooks viewers belongs there.');
+
+  const moments = sounds.map(({ t }) => t).filter((t, i, all) => !i || t - all[i - 1] > 0.35);
+  const rate = (moments.length / duration) * 60;
+  const early = moments.filter((t) => t < 20).length;
+  console.log(`  Sounds: ${moments.length} moments, ${rate.toFixed(1)} a minute, ${early} in the first 20 s. Silent pauses before reveals: ${silences.length}`);
+  if (duration > 30 && (rate > 15.5 || rate < 8)) advice.push(`${rate.toFixed(0)} sounds a minute. Aim for 10 to 15, each for something that is seen.`);
+  if (early > 4) advice.push(`${early} sounds in the first 20 s. Keep 2 to 4.`);
+
+  const [from, to] = [duration * 0.47, duration * 0.63];
+  const turns = [...silences.map(([, t]) => t), ...moods.slice(1).map(({ t }) => t)].some((t) => t > from && t < to);
+  if (duration > 30 && !turns) advice.push(`Nothing turns around ${(duration * 0.55).toFixed(0)} s (55%). Put the physical turn there, with "reveal": true or a new mood.`);
+  if (duration > 30 && !silences.length) advice.push('No beat has "reveal": true. Mark the big reveals and punchlines.');
+  if (episode.subtitles) advice.push('Subtitles are on. The look this engine aims for has none.');
+  const unused = Object.keys(cast).filter((id) => !scenes.some(({ actors }) => actors[id]) && !beats.some(({ split }) => split?.some(({ who }) => who === id)));
+  if (unused.length) advice.push(`Never seen: ${unused.join(', ')}.`);
+  console.log(advice.length ? `  To look at:\n${advice.map((line) => `  - ${line}`).join('\n')}` : '  Nothing to improve.');
 }
 
 /* ---------------------------------- Filming ------------------------------- */
@@ -222,39 +322,72 @@ function fingerprint({ timeline, mouth, size, version }, { part, from, to }) {
 }
 
 /** Films frames `from` to `to` into a video without sound. */
-async function film(page, { from, to, part }, fps, file) {
+async function film(pages, { from, to, part }, fps, file, { quick = false } = {}) {
   const { child, done } = ffmpeg([
     '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', String(fps), '-i', 'pipe:0',
     // JPEGs and videos store colors differently.
     '-vf', 'scale=in_range=pc:in_color_matrix=bt601:out_range=tv:out_color_matrix=bt709,format=yuv420p',
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-color_range', 'tv',
-    '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-g', String(fps * 2), '-video_track_timescale', '90000', '-an', file,
+    '-c:v', 'libx264', '-preset', quick ? 'veryfast' : 'medium', '-crf', quick ? '23' : '18', '-g', String(fps * 2), '-video_track_timescale', '90000', '-an', file,
   ]);
   const started = Date.now();
   let reported = 0;
-  for (let frame = from; frame < to; frame += 1) {
-    const image = await page.evaluate((time) => window.captureFrame(time), frame / fps);
-    if (child.exitCode !== null) break;
-    if (!child.stdin.write(Buffer.from(image, 'base64'))) await Promise.race([once(child.stdin, 'drain'), done]);
-    const share = (frame - from + 1) / (to - from);
-    if (share >= reported + 0.1 || frame === from + 4) {
-      reported = Math.max(reported, Math.floor(share * 10) / 10);
-      const left = ((Date.now() - started) / 60000 / (frame - from + 1)) * (to - frame - 1);
-      console.log(`Part ${part}: frame ${frame - from + 1} of ${to - from}, about ${left.toFixed(1)} min left`);
+  let next = from; // To be drawn.
+  let written = from; // To be sent to ffmpeg, strictly in order.
+  let sending = Promise.resolve();
+  const waiting = new Map();
+  const send = async () => {
+    while (waiting.has(written)) {
+      const image = waiting.get(written);
+      waiting.delete(written);
+      written += 1;
+      if (!child.stdin.write(image)) await Promise.race([once(child.stdin, 'drain'), done]);
+      const count = written - from;
+      const share = count / (to - from);
+      if (share >= reported + 0.1 || count === 20) {
+        reported = Math.max(reported, Math.floor(share * 10) / 10);
+        console.log(`Part ${part}: frame ${count} of ${to - from}, about ${(((Date.now() - started) / 60000 / count) * (to - written)).toFixed(1)} min left`);
+      }
     }
-  }
+  };
+  // A frame depends on nothing but its time, so each browser takes whichever is next.
+  await Promise.all(pages.map(async (page) => {
+    while (next < to && child.exitCode === null) {
+      const frame = next;
+      next += 1;
+      const image = await page.evaluate((time) => window.captureFrame(time), frame / fps);
+      waiting.set(frame, Buffer.from(image, 'base64'));
+      sending = sending.then(send);
+      await sending;
+    }
+  }));
   child.stdin.end();
   await done;
 }
 
 /** The start, middle and end of every shot, or only its middle when there are many. */
-function shotsOf({ beats, scenes, fps }) {
-  const spots = beats.length > 24 ? [0.5] : [0.04, 0.5, 0.96];
-  return beats.flatMap(({ from, to, scene, camera, split }, i) => spots.map((share) => {
+function shotsOf({ beats, scenes, fps }, part = null) {
+  const spots = part === null && beats.length > 24 ? [0.5] : [0.04, 0.5, 0.96];
+  return beats.flatMap(({ from, to, scene, camera, split, part: own }, i) => (part !== null && own !== part ? [] : spots).map((share) => {
     const time = Math.min(from + (to - from) * share, to - 1 / fps);
     const place = split ? split.map(({ location }) => location).join(' + ') : scenes[scene].location;
     return { time, label: `${i + 1}  ${time.toFixed(1)}s  ${place}, ${scenes[scene].timeOfDay}  ${camera.shot} + ${camera.move}` };
   }));
+}
+
+const ON_A_SHEET = 90; // 30 shots with three pictures each. More go on another sheet.
+
+/** Draws contact sheets and returns their files. */
+async function drawSheets(page, shots, file) {
+  const files = [];
+  for (let i = 0; i < shots.length; i += ON_A_SHEET) {
+    const target = shots.length > ON_A_SHEET ? file.replace(/\.png$/, `_${i / ON_A_SHEET + 1}.png`) : file;
+    const picture = await page.evaluate((list) => window.captureSheet(list), shots.slice(i, i + ON_A_SHEET));
+    await writeFile(target, Buffer.from(picture, 'base64'));
+    files.push(target);
+    console.log(`Saved ${path.relative(process.cwd(), target)}: ${Math.min(ON_A_SHEET, shots.length - i)} pictures`);
+  }
+  return files;
 }
 
 const joinSound = async (videoArgs, wav, file) => {
@@ -267,16 +400,30 @@ const joinSound = async (videoArgs, wav, file) => {
 
 async function main() {
   const options = readOptions(process.argv.slice(2));
-  const output = path.join(EPISODES, 'output', ...(options.draft ? ['draft'] : []));
+  const previewing = options.preview !== null;
+  const output = path.join(EPISODES, 'output', ...(previewing ? ['preview'] : options.draft ? ['draft'] : []));
   const work = path.join(output, '.parts');
   await mkdir(work, { recursive: true });
 
   const { file, episode } = await readEpisode(options.episode);
-  if (options.draft) episode.fps = 15;
-  const size = FORMATS[episode.format].map((length) => (options.sheet ? length / 3 : options.draft ? length / 2 : length));
-  if (options.part !== null && !episode.parts[options.part - 1]) throw new Error(`There is no part ${options.part}: the episode has ${episode.parts.length}.`);
+  if (options.draft && !previewing) episode.fps = 15;
+  const size = FORMATS[episode.format].map((length) => (options.sheet ? length / 3 : previewing ? (length * 2) / 3 : options.draft ? length / 2 : length));
+  const only = options.part ?? options.preview ?? options.approve;
+  if (only !== null && !episode.parts[only - 1]) throw new Error(`There is no part ${only}: the episode has ${episode.parts.length}.`);
 
   const recordings = await listen(episode);
+  const state = await createStateFile(path.join(EPISODES, 'state.json'), { episode, recordings, storyboard: path.relative(ROOT, file) });
+  if (options.status) {
+    state.print();
+    return;
+  }
+  if (options.approve !== null) {
+    await state.approve(options.approve, options.note);
+    state.print();
+    return;
+  }
+  if (options.final && !options.draft && !options['skip-approval']) state.requireApproval();
+
   const timed = timeEpisode(episode, recordings);
   const timeline = directEpisode(timed);
   const { voices } = timed;
@@ -285,35 +432,37 @@ async function main() {
   if (silent.length) console.warn(`Warning: no voiceover for part ${silent.join(', ')}. Its timing follows the text. Put the recording in episodes/, such as part${silent[0]}.mp3.`);
   if (options.plan) {
     printPlan(timeline, voices);
+    printReview(timeline, episode);
     return;
   }
 
   const mouth = readLips(voices, timeline);
   const app = await serveApp();
-  let browser = null;
-  let page = null;
+  const browsers = [];
+  const pages = [];
   try {
     const openPage = async () => {
-      browser = await openBrowser();
-      page = await browser.newPage();
+      const browser = await openBrowser();
+      browsers.push(browser);
+      const page = await browser.newPage();
       page.on('pageerror', (error) => console.error(`Page: ${error.message}`));
       page.on('console', (message) => message.type() === 'error' && console.error(`Page: ${message.text()}`));
       await page.goto(app.url);
       await page.waitForFunction(() => window.loadEpisode);
       await page.evaluate((setup) => window.loadEpisode(setup), { timeline, mouth, width: size[0], height: size[1] });
+      pages.push(page);
     };
+    const closeAll = () => Promise.all(browsers.splice(0).map((browser) => browser.close()));
+    /** Drawing keeps about one core busy, and ffmpeg needs some too. */
+    const openAll = () => Promise.all(Array.from({ length: Math.max(1, Math.min(6, availableParallelism() - 1)) - pages.length }, openPage));
 
     if (options.sheet) {
       await openPage();
-      const shots = shotsOf(timeline);
-      const picture = await page.evaluate((list) => window.captureSheet(list), shots);
-      const target = path.join(output, 'sheet.png');
-      await writeFile(target, Buffer.from(picture, 'base64'));
-      console.log(`Saved ${path.relative(process.cwd(), target)}: ${shots.length} pictures of ${timeline.beats.length} shots`);
+      await drawSheets(pages[0], shotsOf(timeline, options.part), path.join(output, options.part === null ? 'sheet.png' : `part_${options.part}_sheet.png`));
       return;
     }
 
-    const wanted = timeline.parts.filter(({ part }) => options.final || part === options.part);
+    const wanted = timeline.parts.filter(({ part }) => options.final || part === only);
     const pictureOf = ({ part }) => path.join(work, `part_${part}.mp4`);
     for (const range of wanted) {
       const mark = pictureOf(range).replace(/\.mp4$/, '.sha256');
@@ -323,28 +472,36 @@ async function main() {
         console.log(`Part ${range.part} is up to date.`);
         continue;
       }
-      if (!page) await openPage();
+      await openAll();
       const unfinished = path.join(work, `part_${range.part}.unfinished.mp4`);
       await rm(mark, { force: true });
-      await film(page, range, timeline.fps, unfinished);
+      await film(pages, range, timeline.fps, unfinished, { quick: previewing });
       await rename(unfinished, pictureOf(range));
       await writeFile(mark, print);
     }
-    await browser?.close();
-    browser = null;
+    let sheets = [];
+    if (previewing) {
+      if (!pages.length) await openPage();
+      sheets = await drawSheets(pages[0], shotsOf(timeline, only), path.join(output, `part_${only}_sheet.png`));
+    }
+    await closeAll();
 
     // One soundtrack for the whole episode, so the music runs on from part to part.
-    const channels = mixSoundtrack({
+    const channels = await master(mixSoundtrack({
       duration: timeline.duration, seed: timeline.seed, moods: timeline.moods, effects: timeline.sounds,
       voices, speech: voices.flatMap(({ at, speech }) => speech.map(([from, to]) => [at + from, at + to])),
-      musicVolume: episode.music.volume,
-    });
+      musicVolume: episode.music.volume, silences: timeline.silences,
+    }), work);
     const wav = path.join(work, 'sound.wav');
     for (const range of wanted) {
       await writeWav(wav, channels, range.from / timeline.fps, range.to / timeline.fps);
       const target = path.join(output, `part_${range.part}.mp4`);
       await joinSound(['-i', pictureOf(range)], wav, target);
       console.log(`Saved ${path.relative(process.cwd(), target)}`);
+      if (previewing) {
+        await state.previewed(range.part, { video: target, sheets, seconds: (range.to - range.from) / timeline.fps, note: options.note });
+        console.log(`Show the user the sheet and the preview, and wait. After a yes: npm run episode -- --approve ${range.part}`);
+      } else if (!options.draft) await state.rendered(range.part);
     }
     if (options.final) {
       const list = path.join(work, 'parts.txt');
@@ -353,10 +510,13 @@ async function main() {
       const target = path.join(output, 'final_episode.mp4');
       await joinSound(['-f', 'concat', '-safe', '0', '-i', list], wav, target);
       console.log(`Saved ${path.relative(process.cwd(), target)}: ${timeline.duration.toFixed(2)} s, ${timeline.parts.length} part(s), music from seed ${timeline.seed}`);
+      const faults = await inspect(target);
+      console.log(faults.length ? `Check these: ${faults.join('; ')}` : 'No black or frozen pictures.');
+      if (!options.draft) await state.finished(target);
     }
     await rm(wav, { force: true });
   } finally {
-    await browser?.close();
+    await Promise.all(browsers.map((browser) => browser.close()));
     app.close();
   }
 }

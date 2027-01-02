@@ -13,7 +13,7 @@ export const CAMERA_SHOTS = [
 ];
 export const CAMERA_MOVES = [
   'handheld_breathe', 'slow_push_in', 'crash_zoom', 'dolly_zoom', 'pan_slide', 'group_reaction_pan', 'arc_orbit',
-  'bullet_time_orbit', 'follow_track', 'drone_orbit', 'drone_flyover', 'camera_shake',
+  'bullet_time_orbit', 'follow_track', 'drone_orbit', 'drone_flyover', 'camera_shake', 'floor_rise', 'focus_pull',
 ];
 
 /** How fast everybody moves during a bullet_time_orbit. */
@@ -29,9 +29,12 @@ const OUTDOOR_BOUNDS = { x: [-60, 60], y: [0.45, 30], z: [-60, 60] };
 
 const { clamp, lerp, degToRad } = THREE.MathUtils;
 const TAU = Math.PI * 2;
+const SHAKE = 0.4; // Seconds until an impact no longer shakes the picture.
 const DUTCH = degToRad(15);
 const vec = (x, y, z) => new THREE.Vector3(x, y, z);
 const easeInOut = (t) => t * t * (3 - 2 * t);
+/** Sets off gently and is still travelling at the cut, so no shot ever comes to a stop. */
+const underway = (t) => 0.55 * t + 0.45 * t * t;
 const tanHalf = (fov) => Math.tan(degToRad(fov / 2));
 
 /** The sway of a hand-held camera, in world units and radians. Repeats after 5 seconds. */
@@ -100,7 +103,8 @@ function frameShot(shot, { subjects, focus, partner, door, aspect, side }) {
   const eye = eyeOf(focus);
   const single = (height, width, y, more) => ({
     target: vec(focus.x, focus.y + y * focus.height, focus.z),
-    azimuth: clamp(focus.turn * 0.45, -0.5, 0.5),
+    // Two who fight stand side-on, and are seen from straight ahead.
+    azimuth: Math.abs(focus.turn) > 1 ? 0 : clamp(focus.turn * 0.45, -0.5, 0.5),
     elevation: 0.05,
     frame: Math.max(height * focus.height, width / aspect),
     fov: 30,
@@ -108,9 +112,11 @@ function frameShot(shot, { subjects, focus, partner, door, aspect, side }) {
     ...more,
   });
 
+  // Close shots come around to where he looks, so that both eyes show.
+  const face = { azimuth: clamp((focus.turn + (focus.headYaw ?? 0)) * 0.62, -0.9, 0.9) };
   switch (shot) {
-    case 'closeup': return single(1.8, 1.6, EYE_LEVEL - 0.06, { elevation: 0.02, fov: 26 });
-    case 'dutch_tilt': return single(2.5, 2.1, EYE_LEVEL - 0.35, { roll: DUTCH * side });
+    case 'closeup': return single(1.8, 1.6, EYE_LEVEL - 0.06, { elevation: 0.02, fov: 26, ...face });
+    case 'dutch_tilt': return single(2.5, 2.1, EYE_LEVEL - 0.35, { roll: DUTCH * side, ...face });
     case 'low_angle': return single(3.5, 2.5, 2, { elevation: -0.3, fov: 36 });
     case 'over_shoulder': {
       if (!partner) break;
@@ -176,12 +182,12 @@ function outlineOf({ x, y, z, height }, { body = true, feet = false } = {}) {
 }
 
 /** Who a shot is about, and its `target` and `frame` once all of them fit. */
-function castOf(shot, base, { subjects, focus, partner, aspect }) {
+function castOf(shot, base, { subjects, focus, partner, aspect, alone }) {
   const still = subjects.find(({ id }) => id === focus.id) ?? focus;
   if (shot === 'wide' || shot === 'top_down' || shot === 'side_angle_doorway') return { group: subjects, base };
   if (shot === 'over_shoulder') return { group: [focus, partner].filter(Boolean), base };
   if (shot === 'pov') return { group: [partner].filter(Boolean), base };
-  if (!SHARED.includes(shot)) return { group: [focus], base };
+  if (alone || !SHARED.includes(shot)) return { group: [focus], base };
   const group = [still];
   const reach = (people) => Math.max(...people.map(({ x }) => x)) - Math.min(...people.map(({ x }) => x)) + 2 * BODY + 0.3;
   // Somebody far behind or in front would be tiny or in the way.
@@ -233,6 +239,7 @@ function spoils(one, group, view, aspect) {
  *           `vehicle` is { length, height } for one
  * focus     the one the shot is about, and `partner` who he talks to
  * door      { x, y } of the location's door, if it has one
+ * alone     leaves those next to the focus out of a medium or low shot
  * clock     seconds into the video, for the hand-held sway
  * side      1 or -1, mirrors orbits, slides and tilts, for variety
  * shakes    [{ age, power }], impacts that still shake the camera
@@ -240,11 +247,13 @@ function spoils(one, group, view, aspect) {
  * Returns { position, target, fov, roll, hide, aside }: `hide` is the id of a character whose
  * eyes the camera looks through. `room`, { left, right }, is the share of the picture's width
  * that stays free beside everybody. `aside` has the ids of those who would be cut in half by the
+ * `lens`, { near, far, blur }, says between which distances the picture is sharp, and how
+ * strongly the rest is blurred, or is null if all of it is sharp. `aside` has the ids of those who would be cut in half by the
  * edge of this shot, or stand right behind its people: leave them out of the picture.
  */
 export function cameraAt({
   shot = 'medium', move = 'handheld_breathe', subjects, focus = subjects[0], partner = null, door = null,
-  time = 0, duration = 3, clock = time, aspect = 16 / 9, indoor = true, side = 1, shakes = [],
+  alone = false, time = 0, duration = 3, clock = time, aspect = 16 / 9, indoor = true, side = 1, shakes = [],
 }) {
   if (!CAMERA_SHOTS.includes(shot)) throw new Error(`Unknown camera shot "${shot}". Use one of: ${CAMERA_SHOTS.join(', ')}.`);
   if (!CAMERA_MOVES.includes(move)) throw new Error(`Unknown camera move "${move}". Use one of: ${CAMERA_MOVES.join(', ')}.`);
@@ -252,7 +261,7 @@ export function cameraAt({
   // What a shot falls back to without a partner or a door is a wide one.
   const fallback = (shot === 'over_shoulder' && !first.position) || (shot === 'side_angle_doorway' && !door);
   const { group, base } = focus.vehicle
-    ? { group: [], base: first } : castOf(fallback ? 'wide' : shot, first, { subjects, focus, partner, aspect });
+    ? { group: [], base: first } : castOf(fallback ? 'wide' : shot, first, { subjects, focus, partner, aspect, alone });
   const filmed = { shot, move, base, group, subjects, duration, aspect, indoor, side };
   const view = travel({ ...filmed, time, clock, shakes });
   let aside = [];
@@ -271,14 +280,36 @@ export function cameraAt({
       .concat(partner && !member(partner) ? subjects.filter(({ id }) => id === partner.id) : [])
       .filter((one) => views.some((seen) => spoils(one, member(one) ? [] : group, seen, aspect))).map(({ id }) => id);
   }
-  return { ...view, hide: base.hide ?? null, aside, room };
+  return { ...view, hide: base.hide ?? null, aside, room, lens: focus.vehicle ? null : lensOf({ shot, move, group, focus, partner, view, time, duration }) };
+}
+
+/** How much each shot blurs what is out of focus. All others are sharp throughout. */
+const BLUR = { closeup: 1, over_shoulder: 0.9, medium: 0.45, low_angle: 0.45, dutch_tilt: 0.6 };
+
+/** What a shot is focused on. */
+function lensOf({ shot, move, group, focus, partner, view, time, duration }) {
+  const blur = move === 'focus_pull' ? Math.max(0.9, BLUR[shot] ?? 0) : BLUR[shot];
+  if (!blur || PASSING.includes(move)) return null;
+  const ahead = view.target.clone().sub(view.position).normalize();
+  const depthOf = ({ x, y, z, height }) => Math.max(0.5, vec(x, y + EYE_LEVEL * height, z).sub(view.position).dot(ahead));
+  const sharp = (people) => {
+    const depths = people.map(depthOf);
+    return { near: Math.max(0.3, Math.min(...depths) - 1), far: Math.max(...depths) + 1 };
+  };
+  // Over a shoulder, only the face beyond it is sharp.
+  const end = sharp(shot === 'over_shoulder' || !group.length ? [focus] : group);
+  if (move !== 'focus_pull') return { ...end, blur };
+  // From whoever is closer, or from nothing at all, to the one who counts.
+  const start = partner && Math.abs(depthOf(partner) - depthOf(focus)) > 1 ? sharp([partner]) : { near: end.near * 0.25, far: end.near * 0.4 };
+  const pulled = easeInOut(clamp((time / duration - 0.2) / 0.35, 0, 1));
+  return { near: lerp(start.near, end.near, pulled), far: lerp(start.far, end.far, pulled), blur };
 }
 
 /** Moves the camera of a shot. */
 function travel({ shot, move, base, group, subjects, duration, aspect, indoor, side, time, clock, shakes }) {
   const target = base.target.clone();
   const along = clamp(time / Math.max(duration, 0.01), 0, 1);
-  const smooth = easeInOut(along);
+  const smooth = underway(along);
 
   const offset = base.position ? base.position.clone().sub(target) : null;
   let distance = offset ? offset.length() : base.frame / 2 / tanHalf(base.fov);
@@ -298,12 +329,12 @@ function travel({ shot, move, base, group, subjects, duration, aspect, indoor, s
     }
     case 'crash_zoom': {
       const snap = clamp((time - 0.18) / 0.26, 0, 1);
-      frame *= lerp(1.25, 0.72, 1 - (1 - snap) ** 3);
+      frame *= lerp(1.25, 0.72, 1 - (1 - snap) ** 3) * lerp(1, 0.94, along); // And creeps on.
       break;
     }
     case 'dolly_zoom': {
       // The subject keeps its size while the room behind it stretches.
-      const shock = easeInOut(clamp(time / Math.min(duration, 1.8), 0, 1));
+      const shock = underway(along);
       distance *= lerp(1.15, 0.52, shock);
       break;
     }
@@ -313,7 +344,7 @@ function travel({ shot, move, base, group, subjects, duration, aspect, indoor, s
     case 'group_reaction_pan': {
       const first = subjects[0];
       const last = subjects.at(-1);
-      const at = easeInOut(clamp((along - 0.1) / 0.8, 0, 1));
+      const at = underway(along);
       const from = side > 0 ? first : last;
       const to = side > 0 ? last : first;
       target.set(lerp(from.x, to.x, at), lerp(from.y + 2.35 * from.height, to.y + 2.35 * to.height, at), lerp(from.z, to.z, at));
@@ -350,7 +381,13 @@ function travel({ shot, move, base, group, subjects, duration, aspect, indoor, s
     case 'camera_shake':
       impacts.push({ age: time, power: 1 });
       break;
-    default:
+    case 'focus_pull':
+    case 'floor_rise':
+      distance *= lerp(1.08, 0.94, smooth);
+      frame *= lerp(1.08, 0.94, smooth);
+      break;
+    default: // Calm, but never frozen.
+      frame *= lerp(1, 0.96, along);
   }
 
   const level = Math.cos(elevation) * distance;
@@ -361,6 +398,14 @@ function travel({ shot, move, base, group, subjects, duration, aspect, indoor, s
     target.addScaledVector(sideways, 0.45);
   }
 
+  if (move === 'floor_rise') {
+    // Starts at the shoes, looking up, and rises to the faces.
+    const risen = underway(along);
+    const floor = target.y - frame * 0.5;
+    position.y = lerp(Math.max(0.45, floor + 0.4), position.y, risen);
+    target.y = lerp(target.y - frame * 0.12, target.y, risen);
+  }
+
   // Everything that sways stays inside the room too, so this comes before the clamp.
   const sway = handheldBreathe(clock, clamp(frame / 4, 0.35, 1.6));
   const right = vec(Math.cos(azimuth), 0, -Math.sin(azimuth));
@@ -368,8 +413,8 @@ function travel({ shot, move, base, group, subjects, duration, aspect, indoor, s
   target.addScaledVector(right, sway.x * 0.25);
   roll += sway.roll;
   for (const { age, power } of impacts) {
-    if (age < 0 || age > 0.9) continue;
-    const strength = power * 0.05 * Math.min(frame, 6) * Math.exp(-age * 5.5);
+    if (age < 0 || age > SHAKE) continue;
+    const strength = power * 0.05 * Math.min(frame, 6) * Math.exp(-age * 5) * (1 - age / SHAKE);
     const shiver = vec(Math.sin(age * 71), Math.sin(age * 89 + 1), 0).multiplyScalar(strength);
     position.addScaledVector(right, shiver.x).add(vec(0, shiver.y, 0));
     target.addScaledVector(right, shiver.x * 0.5).add(vec(0, shiver.y * 0.6, 0));

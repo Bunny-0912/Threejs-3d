@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { applyCamera, cameraAt, EYE_LEVEL } from '../camera/cameraDirector.js';
+import { createDepthOfField } from '../camera/depthOfField.js';
 import { setHairPreview } from '../engine/characterSystem/characterPresets.js';
 import { actionPose, createHeroCharacter, HERO_ACTIONS } from '../engine/characterSystem/heroCharacter.js';
 import { createToonLights } from '../engine/characterSystem/toon.js';
@@ -21,11 +22,16 @@ import { settledAt, stateAt } from './storyDirector.js';
  */
 
 const { clamp, lerp, smoothstep } = THREE.MathUtils;
+/** How far walks lean forwards by themselves. */
+const WALK_LEAN = { run: 0.3, carry_box_both: -0.07 };
+/** Parts of a pose that never shoot past their goal. */
+const KEPT = new Set(['pitch', 'asleep', 'jump', 'altitude', 'walk', 'run', 'grounded', 'leftFootY', 'rightFootY', 'leftCurl', 'rightCurl', 'leftAtGrip', 'rightAtGrip']);
+const FEARFUL = { panicked: 1, frozen: 0.8, shocked: 0.35 };
 const NOBODY = { id: null, x: 0, y: 0, z: -0.5, height: 1, turn: 0 };
 
 /** Where effects sit on a character: [sideways, height, towards the camera]. */
 const EFFECT_SPOTS = {
-  impact_burst: [0.95, 2, 0.7], running_dust: [0, 0.1, 0.2], sweat_drop: [0.66, 2.8, 0.2], anger_vein: [0.85, 2.85, 0.2],
+  impact_burst: [0.6, 1.6, 0.7], running_dust: [0, 0.1, 0.2], sweat_drop: [0.66, 2.8, 0.2], anger_vein: [0.85, 2.85, 0.2],
   question_mark: [0.1, 3.5, 0], heart_pop: [0.2, 3.2, 0.2],
 };
 
@@ -78,9 +84,9 @@ function createEpisodeScene(timeline, mouth) {
   const setFor = (index) => (sets[index] ??= createSet(scene));
 
   // Everybody is made once and wears the same clothes in all parts.
-  const cast = Object.fromEntries(Object.entries(timeline.cast).map(([id, { character, look = {}, hair, hairColor }], index) => {
+  const cast = Object.fromEntries(Object.entries(timeline.cast).map(([id, { character, look = {}, hair, hairColor, lids }], index) => {
     setHairPreview({ style: hair, color: hairColor });
-    const hero = createHeroCharacter(character, { look });
+    const hero = createHeroCharacter(character, { look, ...(lids && { flatLids: lids === 'flat' }) });
     setHairPreview();
     hero.object.name = id;
     hero.object.visible = false;
@@ -132,7 +138,8 @@ function createEpisodeScene(timeline, mouth) {
     Object.assign(hero.life, {
       time: clock + offset,
       isTalking: actor.talking, mouth: voiced,
-      gestures: actor.talking ? smoothstep(time, beat.from, beat.from + 0.4) * (1 - smoothstep(time, beat.to - 0.35, beat.to)) : 0,
+      gestures: actor.talking ? smoothstep(time, beat.span[0], beat.span[0] + 0.4) * (1 - smoothstep(time, beat.span[1] - 0.35, beat.span[1])) : 0,
+      blink: actor.blink ?? null,
       lookX: actor.lookX, lookY: actor.lookY, headYaw: actor.headYaw, headPitch: actor.headPitch,
       breathing: 1.15,
     });
@@ -147,10 +154,16 @@ function createEpisodeScene(timeline, mouth) {
       driveVehicle(driven.vehicle, hero, clock, driven.state.turn, driven.roll);
       placed = true;
     } else if (actor.gait) {
-      const settings = { turn, walk: actor.walk, ...held };
-      if (action.startsWith('carry_')) hero.setAction(action, actor.cycles, { ...settings, stride: actor.stride, showProps: true });
+      const settings = { turn, walk: actor.walk, stride: actor.stride, lean: WALK_LEAN[action.startsWith('carry_') ? action : actor.gait] ?? 0, ...held };
+      settings.lean = settings.lean * actor.walk + actor.lean;
+      settings.grounded = 1;
+      actor.feet.forEach(({ x, z, air }, i) => {
+        const name = i ? 'right' : 'left';
+        Object.assign(settings, { [`${name}GoX`]: x, [`${name}GoZ`]: z, [`${name}Air`]: air });
+      });
+      if (action.startsWith('carry_')) hero.setAction(action, actor.cycles, { ...settings, showProps: true });
       else if (actor.gait === 'run') hero.setAction('run', actor.cycles / 1.6, settings);
-      else hero.setAction('walk', actor.cycles, { ...settings, stride: actor.stride });
+      else hero.setAction('walk', actor.cycles, settings);
     } else if (action === 'open_door' && env.hasDoor) {
       env.useDoor(hero, actionTime);
       placed = true;
@@ -162,11 +175,21 @@ function createEpisodeScene(timeline, mouth) {
       placed = true;
     } else {
       const settings = {};
-      if (actor.before && actor.mix < 1) {
-        // Moves from one pose into the next instead of jumping.
+      if (actor.before && actor.mix !== 1) {
+        // Winds up, moves from one pose into the next, and settles.
         const from = actionPose(actor.before.action, Math.max(0, actor.before.actionTime));
         const to = actionPose(action, Math.max(0, actionTime));
-        for (const key of Object.keys(to)) settings[key] = lerp(from[key], to[key], actor.mix);
+        // Nobody tips over further than he should, or sinks into the floor.
+        for (const key of Object.keys(to)) settings[key] = lerp(from[key], to[key], KEPT.has(key) ? clamp(actor.mix, 0, 1) : actor.mix);
+      }
+      const pose = () => actionPose(action, Math.max(0, actionTime));
+      if (actor.lean) settings.lean = (settings.lean ?? pose().lean) + actor.lean;
+      if (action === 'idle' && FEARFUL[actor.expression]) {
+        // Fear makes small, and trembles.
+        const fear = FEARFUL[actor.expression] * actor.face;
+        settings.crouch = (settings.crouch ?? pose().crouch) + 0.05 * fear;
+        settings.hipsX = (settings.hipsX ?? pose().hipsX) + 0.006 * fear * Math.sin(time * 57);
+        settings.shrug = (settings.shrug ?? pose().shrug) + 0.5 * fear;
       }
       Object.assign(settings, held, { x: 0, turn: HERO_ACTIONS[action].turn ?? turn });
       hero.setAction(action, actionTime, { showProps: Boolean(HERO_ACTIONS[action].props), ...settings });
@@ -195,7 +218,15 @@ function createEpisodeScene(timeline, mouth) {
   /** What the camera of a beat looks at, in cameraAt()'s terms. */
   function subjectsOf(state, anchors) {
     const { beat, index, actors } = state;
-    if (!settled.has(index)) settled.set(index, settledAt(timeline, beat, anchors));
+    if (!settled.has(index)) {
+      const end = settledAt(timeline, beat, anchors);
+      const start = new Map(stateAt(timeline, beat.from, anchors).actors.map((actor) => [actor.id, actor]));
+      for (const actor of end) {
+        const from = start.get(actor.id);
+        actor.coming = Boolean(from) && Math.hypot(from.x - actor.x, from.z - actor.z) > 2.5;
+      }
+      settled.set(index, end);
+    }
     const { on, to, with: group } = beat.camera;
     const everybody = settled.get(index).filter(({ id }) => !group || group.includes(id)).sort((a, b) => a.x - b.x);
     const live = (actor) => {
@@ -211,10 +242,12 @@ function createEpisodeScene(timeline, mouth) {
     }
     const chosen = everybody.find(({ id }) => id === (on ?? beat.speaker)) ?? everybody[0] ?? NOBODY;
     focus = live(chosen);
+    // Whoever comes from far away has the picture to himself.
+    const alone = chosen.coming && !chosen.ride && ['medium', 'low_angle'].includes(beat.camera.shot);
     const others = everybody.filter(({ id }) => id !== chosen.id);
     const near = (a, b) => Math.hypot(a.x - chosen.x, a.z - chosen.z) - Math.hypot(b.x - chosen.x, b.z - chosen.z);
     const partner = others.find(({ id }) => id === (to ?? beat.partner)) ?? others.sort(near)[0] ?? null;
-    return { subjects: everybody.length ? everybody : [NOBODY], focus, partner: partner && live(partner) };
+    return { subjects: everybody.length ? everybody : [NOBODY], focus, partner: partner && live(partner), alone };
   }
 
   /** A point of the picture, in pixels from the top left, and how large a unit is there. */
@@ -232,6 +265,8 @@ function createEpisodeScene(timeline, mouth) {
   let size = { width: 1, height: 1 };
   let state = null;
   let marks = []; // Where overlays go, worked out while each picture's camera is set.
+
+  const lens = createDepthOfField();
 
   function film(renderer, view, set, framing, focusX = 0, room = null) {
     for (const other of sets) if (other) other.env.object.visible = other === set && set.env.active;
@@ -252,7 +287,23 @@ function createEpisodeScene(timeline, mouth) {
     const bottom = size.height - view.y - view.height;
     renderer.setViewport(view.x, bottom, view.width, view.height);
     renderer.setScissor(view.x, bottom, view.width, view.height);
-    renderer.render(scene, camera);
+    if (framing.lens && view.width === size.width && view.height === size.height) lens.render(renderer, scene, camera, framing.lens);
+    else renderer.render(scene, camera);
+  }
+
+  /** Dives into an eye at the end of a shot, or comes out of one at the start of the next. */
+  function dive(framing, focus) {
+    const { type, amount } = transitionAt(state);
+    if (type !== 'eye_dive' || amount <= 0 || focus.vehicle) return;
+    const deep = amount ** 2;
+    const eye = new THREE.Vector3(focus.x, focus.y + EYE_LEVEL * focus.height, focus.z);
+    // His own left eye, on the front of his head.
+    const turn = (focus.turn ?? 0) + (focus.headYaw ?? 0);
+    eye.x += (Math.sin(turn) * 0.5 + Math.cos(turn) * 0.2) * focus.height;
+    eye.z += (Math.cos(turn) * 0.5 - Math.sin(turn) * 0.2) * focus.height;
+    framing.target.lerp(eye, Math.min(1, amount * 1.6));
+    framing.fov = lerp(framing.fov, 1.5, deep);
+    framing.roll *= 1 - deep;
   }
 
   const markHead = (actor, view) => project([actor.x, actor.y + (EYE_LEVEL + 0.1) * actor.height, actor.z], view);
@@ -332,12 +383,13 @@ function createEpisodeScene(timeline, mouth) {
       const { position, scale } = cast[actor.id].hero.object;
       Object.assign(actor, { x: position.x, y: position.y + 1.86 * scale.y - EYE_LEVEL * actor.height, z: position.z });
     }
-    const { subjects, focus, partner } = subjectsOf(state, set.anchors);
+    const { subjects, focus, partner, alone } = subjectsOf(state, set.anchors);
 
     const framing = cameraAt({
-      ...beat.camera, subjects, focus, partner, door: stage.doorway, time: time - beat.from, duration: beat.to - beat.from, clock: time,
+      ...beat.camera, subjects, focus, partner, alone, door: stage.doorway, time: time - beat.from, duration: beat.to - beat.from, clock: time,
       aspect: size.width / size.height, indoor: stage.indoor, shakes: state.shakes,
     });
+    dive(framing, { ...focus, headYaw: state.actors.find(({ id }) => id === focus.id)?.headYaw });
     for (const id of [framing.hide, ...framing.aside]) if (id) cast[id].hero.object.visible = false;
     const onRoad = Boolean(focus.vehicle || focus.ride);
     env.showNearby(!onRoad);
@@ -401,18 +453,24 @@ export async function createEpisodeStage({ timeline, width, height, mouth = null
 
   const canvas = document.createElement('canvas');
   Object.assign(canvas, { width, height });
-  const ctx = canvas.getContext('2d');
+  // Kept out of the graphics card from the start: browsers move a canvas that is read often,
+  // and filters would come out slightly different from then on.
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
   return {
     canvas,
+
+    /** The 3D scene as it was last drawn, for checks. */
+    get scene() { return content.scene; },
 
     /** Draws the finished frame at `time` seconds. */
     seek(time) {
       stage.render(time);
       const { state, marks } = content;
       const { beat } = state;
-      const age = time - beat.from;
-      const length = beat.to - beat.from;
+      // A line may run through several shots.
+      const age = time - beat.span[0];
+      const length = beat.span[1] - beat.span[0];
       const transition = transitionAt(state);
       drawPicture(ctx, picture, { filters: beat.filters, transition });
       if (beat.split) {
