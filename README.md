@@ -68,7 +68,7 @@ hero.setPose({ x: 1, turn: 0.4, headTilt: 0.1, rightY: 1.1 }); // See REST_POSE 
 hero.setExpression('shocked');
 ```
 
-**Expressions**: `happy` (default), `smug`, `excited`, `shocked`, `determined`, `angry`. To change them during the video, edit `EXPRESSION_KEYFRAMES` in the demo scene:
+**Expressions (25)**: `happy`, `smug`, `excited`, `shocked`, `determined`, `angry`, `panicked`, `sneaky`, `proud`, `jealous`, `embarrassed`, `bored`, `greedy`, `hypnotized`, `frozen`, `mindblown`, `suspicious`, `pleading`, `yawning`, `annoyed`, `relieved`, `mischievous`, `starstruck`, `guilty`, `victorious`. To change them during the video, edit `EXPRESSION_KEYFRAMES` in the demo scene:
 
 ```js
 const EXPRESSION_KEYFRAMES = [
@@ -89,7 +89,7 @@ const grandma = createHeroCharacter('grandma');
 
 - **Hero & friends**: `hero`, `friend_blue`, `friend_red`, `friend_yellow`, `friend_orange`, `friend_purple`, `friend_cyan`, `friend_pink`, `friend_monochrome`
 - **Family**: `dad`, `mom`, `elder_brother`, `elder_sister`, `younger_brother`, `younger_sister`, `grandpa`, `grandma`
-- **School & city**: `teacher`, `police`, `villain`, `delivery_boy`
+- **School & city**: `female_teacher`, `male_teacher`, `principal`, `businessman`, `police`, `villain`, `delivery_boy`
 
 Everyone shares the hero's body, so every action, prop and expression works for all of them. To add someone, add a preset with an `ageStage` (`kid`, `teen`, `adult`, `elderly`), a hairstyle and an outfit.
 
@@ -115,32 +115,6 @@ In a street, a yard or the garage, the vehicle stays in the chosen environment. 
 
 Vehicles are measured against a teen 1.65 units tall and enlarged to the size of the characters on stage. Call `leaveVehicle(hero)` when the ride is over.
 
-### 2.5D characters
-
-`src/engine/characterSystem/characterBase.js` draws 2.5D characters as SVG and stands them in the 3D scene on planes that face the camera and cast real shadows.
-
-```js
-const hero = createCharacter({
-  character: 'hero_green_hoodie',
-  preset: 'teen',
-  expression: 'happy',
-  expressions: ['happy', 'smug', 'shocked'], // Everything setExpression() will use.
-});
-scene.add(hero.mesh);
-await hero.ready;
-
-// In update(time), after moving the camera:
-hero.setAngle('three_quarter');
-hero.setExpression('smug');
-hero.faceCamera(camera);
-```
-
-- **Presets**: `baby`, `kid`, `teen` (default), `elder`, `bulky`, `slim`
-- **Angles**: `front`, `three_quarter`, `side_profile`
-- **Expressions**: `neutral` (default), `happy`, `smug`, `shocked`
-
-`createCharacterSVG()` takes the same options and returns the SVG text alone. Keep the main light roughly on the camera's side: a flat character lit edge-on casts only a thin shadow.
-
 ## Project structure
 
 - `src/main.js`: interface, preview and export flow
@@ -151,7 +125,6 @@ hero.faceCamera(camera);
 - `src/engine/characterSystem/headwear.js`: hair, hats and glasses
 - `src/engine/characterSystem/faceTexture.js`: facial expressions
 - `src/engine/characterSystem/toon.js`: cel shading, outlines and soft shapes
-- `src/engine/characterSystem/characterBase.js`: SVG characters, body presets and 3D planes
 - `src/props/vehicles.js`: vehicles, driving and camera framing
 - `src/scene/demoScene.js`: demo scene and GSAP keyframes
 - `src/export/`: WebCodecs exporter and MediaRecorder fallback

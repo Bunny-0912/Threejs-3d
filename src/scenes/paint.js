@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
 /*
- * What makes the sets look painted by hand: brush strokes, wood grain and foliage, drawn
- * once on canvases, and soft dark corners. A texture only makes a color lighter or darker
+ * What keeps clean surfaces from looking flat: a faint wash of color, wood grain and foliage,
+ * drawn once on canvases, and soft dark corners. A texture only makes a color lighter or darker
  * around its own average, so the locked palettes stay what they are. It is the same picture
  * every time: nothing here depends on a seed.
  */

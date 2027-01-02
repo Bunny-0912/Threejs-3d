@@ -18,6 +18,8 @@ This repo turns a story script plus the user's own voiceover recordings into a f
 12. Start every session that continues an episode with `npm run episode -- --status`, and go on from there. Never redo an approved part.
 13. Never claim an exact match with another channel. Style only: no character, frame or line of theirs.
 14. Use names exactly as written below. The checker lists every mistake in a storyboard at once.
+15. **Merge every tested update straight into `main`.** The user has approved this for all future updates, so do not ask and open no pull request. First `npm run build` passes, and whatever the update touches is checked as rule 4 says. Then commit, push the working branch, `git fetch origin main`, merge `origin/main` if it has anything new and test again, and `git push origin HEAD:main`. Never force-push `main`. If a test fails, leave `main` alone and tell the user. This does not replace the approvals of an episode's parts (rule 11).
+16. **Leave nothing old behind.** When an update replaces something, delete the code, files and text it replaces in the same commit. Keep the user's own uploads, such as `IMG_20270101_115139.png`, the hero's reference sheet, and the older names that storyboards may still use. Contact sheets stay in `episodes/output/`, never in git.
 
 ## Workflow: from script to video
 

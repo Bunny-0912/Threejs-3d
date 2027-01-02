@@ -423,8 +423,6 @@ const EFFECTS = {
 };
 
 export const SOUND_EFFECTS = Object.keys(EFFECTS);
-/** How long a sound effect usually lasts, in seconds. */
-export const effectLength = (name) => EFFECTS[name].length;
 
 /**
  * The samples of one sound effect, at the level it has in the mix. `length` makes looping
