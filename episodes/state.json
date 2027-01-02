@@ -1,0 +1,21 @@
+{
+  "EP-3001": {
+    "title": "The Countdown",
+    "storyboard": "episodes/episode.json",
+    "parts": {
+      "1": {
+        "step": "previewed",
+        "print": "73df2aebf229151d",
+        "preview": "output/preview/part_1.mp4",
+        "sheets": [
+          "output/preview/part_1_sheet_1.png",
+          "output/preview/part_1_sheet_2.png",
+          "output/preview/part_1_sheet_3.png",
+          "output/preview/part_1_sheet_4.png"
+        ],
+        "seconds": 176.03,
+        "corrections": []
+      }
+    }
+  }
+}
