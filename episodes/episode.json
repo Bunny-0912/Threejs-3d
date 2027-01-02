@@ -23,7 +23,7 @@
             "Hero": { "at": [0, 0], "expression": "embarrassed", "lookAt": "camera" },
             "Bully": { "at": [1.7, -0.2], "expression": "mischievous" },
             "Bully2": { "at": [-1.7, -0.2], "expression": "smug" },
-            "Friend": { "at": [-3.4, -1.6], "expression": "panicked" }
+            "Friend": { "at": [-3.3, 0.6], "expression": "panicked" }
           },
           "beats": [
             { "speaker": "narrator", "text": "Everyone at school thought I was", "at": 0,
@@ -41,7 +41,7 @@
                 "Hero": { "action": "hit_react", "expression": "shocked", "turn": 0.9, "lookAt": "Bully" },
                 "Bully2": { "action": "clap", "expression": "mischievous", "lookAt": "Hero" }
               },
-              "vfx": [{ "type": "impact_burst", "on": "Hero", "at": 0.2, "duration": 0.7 }],
+              "vfx": [{ "type": "impact_burst", "x": 0.45, "y": 2.4, "z": 0.3, "at": 0.2, "duration": 0.5 }],
               "sfx": [{ "name": "punch_light", "at": 0.2 }, { "name": "crowd_laugh", "at": 0.6, "gain": 0.5 }] },
             { "speaker": "narrator", "text": "while my best friend watched in fear.", "at": 6.24,
               "camera": { "shot": "closeup", "move": "dolly_zoom", "on": "Friend" },
@@ -115,7 +115,7 @@
                 "Hero": { "action": "kick", "lookAt": "Bully" },
                 "Bully": { "action": "slam_fall", "expression": "shocked", "lookAt": "Hero" }
               },
-              "vfx": [{ "type": "impact_burst", "on": "Bully", "at": 0.4, "duration": 0.6 }],
+              "vfx": [{ "type": "impact_burst", "x": 0.75, "y": 2.7, "z": 0, "at": 0.4, "duration": 0.43 }],
               "sfx": [{ "name": "whoosh_fast", "at": 0.15 }, { "name": "punch_heavy", "at": 0.4 }] },
             { "speaker": "narrator", "text": "with a single strike!", "at": 24.12,
               "camera": { "shot": "wide", "move": "handheld_breathe", "with": ["Hero", "Bully"] },
