@@ -41,9 +41,28 @@ export const CATALOG = {
   sfx: SOUND_EFFECTS,
 };
 
+/** Other words for locations. They only ever lead to the place they name. */
+const LOCATION_WORDS = {
+  lounge: 'living_room', drawing_room: 'living_room', porch: 'porch_yard', yard: 'porch_yard', front_yard: 'porch_yard',
+  class_room: 'classroom', hallway: 'school_hallway', school_corridor: 'school_hallway', cafeteria: 'school_cafeteria',
+  school_canteen: 'school_cafeteria', play_ground: 'playground', school_playground: 'playground', basketball_court: 'playground',
+  restroom: 'school_restroom', school_bathroom: 'school_restroom', school_toilet: 'school_restroom', grocery_store: 'supermarket',
+  super_market: 'supermarket', restaurant: 'restaurant_cafe', cafe: 'restaurant_cafe', hospital: 'hospital_room',
+  gym: 'gym_fitness', cinema: 'cinema_hall', movie_theater: 'cinema_hall', street: 'city_street', city: 'city_street',
+  railway: 'railway_crossing', level_crossing: 'railway_crossing', field: OPEN_FIELD,
+};
+
+/** The location a storyboard means, such as 'playground' for "The Playground", or null. */
+export function findLocation(words) {
+  if (typeof words !== 'string') return null;
+  const name = words.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/[^a-z0-9]+/g, '_').replace(/^(the_|_)|_$/g, '');
+  if (CATALOG.location.includes(name)) return name;
+  return Object.hasOwn(LOCATION_WORDS, name) ? LOCATION_WORDS[name] : null;
+}
+
 /** Where characters stand, [x, z]. 'seat', 'bed' and 'door' depend on the location. */
 export const SPOTS = {
-  center: [0, -0.5], left: [-1.35, -0.5], right: [1.35, -0.5], far_left: [-2.75, 0.1], far_right: [2.75, 0.1],
+  center: [0, -0.5], left: [-1.35, -0.5], right: [1.35, -0.5], far_left: [-2.6, 0.1], far_right: [2.6, 0.1],
   back: [0, -2.7], back_left: [-1.7, -2.6], back_right: [1.7, -2.6], front: [0, 1.2],
   door: null, seat: null, bed: null,
 };

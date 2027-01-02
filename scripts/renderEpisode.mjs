@@ -19,6 +19,7 @@ import { matchVoiceovers, prepareVoice } from '../src/story/voiceover.js';
  *   npm run episode -- --plan       checks the storyboard and prints its timing
  *   npm run episode -- --part 1     films one part, to episodes/output/part_1.mp4
  *   npm run episode -- --final      films what is missing and assembles final_episode.mp4
+ *   npm run episode -- --sheet      draws every shot small into one picture, sheet.png
  *
  * --episode <file>  another storyboard than episodes/episode.json (or episodes/script.txt)
  * --draft           half the size and 15 frames a second, in episodes/output/draft
@@ -30,15 +31,15 @@ const EPISODES = path.join(ROOT, 'episodes');
 const AUDIO = /\.(mp3|m4a|wav)$/i;
 
 function readOptions(args) {
-  const options = { part: null, final: false, plan: false, draft: false, force: false, episode: null };
+  const options = { part: null, final: false, plan: false, sheet: false, draft: false, force: false, episode: null };
   for (let i = 0; i < args.length; i += 1) {
     const name = args[i].replace(/^--/, '');
     if (name === 'part') options.part = Number(args[(i += 1)]);
     else if (name === 'episode') options.episode = args[(i += 1)];
     else if (typeof options[name] === 'boolean') options[name] = true;
-    else throw new Error(`Unknown option "${args[i]}". Use --plan, --part <number>, --final, --episode <file>, --draft or --force.`);
+    else throw new Error(`Unknown option "${args[i]}". Use --plan, --part <number>, --final, --sheet, --episode <file>, --draft or --force.`);
   }
-  if (options.part === null && !options.final && !options.plan) throw new Error('Choose --plan, --part <number> or --final.');
+  if (options.part === null && !options.final && !options.plan && !options.sheet) throw new Error('Choose --plan, --sheet, --part <number> or --final.');
   return options;
 }
 
@@ -246,6 +247,16 @@ async function film(page, { from, to, part }, fps, file) {
   await done;
 }
 
+/** The start, middle and end of every shot, or only its middle when there are many. */
+function shotsOf({ beats, scenes, fps }) {
+  const spots = beats.length > 24 ? [0.5] : [0.04, 0.5, 0.96];
+  return beats.flatMap(({ from, to, scene, camera, split }, i) => spots.map((share) => {
+    const time = Math.min(from + (to - from) * share, to - 1 / fps);
+    const place = split ? split.map(({ location }) => location).join(' + ') : scenes[scene].location;
+    return { time, label: `${i + 1}  ${time.toFixed(1)}s  ${place}, ${scenes[scene].timeOfDay}  ${camera.shot} + ${camera.move}` };
+  }));
+}
+
 const joinSound = async (videoArgs, wav, file) => {
   const unfinished = file.replace(/\.mp4$/, '.unfinished.mp4');
   const { child, done } = ffmpeg([...videoArgs, '-i', wav, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', unfinished]);
@@ -262,7 +273,7 @@ async function main() {
 
   const { file, episode } = await readEpisode(options.episode);
   if (options.draft) episode.fps = 15;
-  const size = FORMATS[episode.format].map((length) => (options.draft ? length / 2 : length));
+  const size = FORMATS[episode.format].map((length) => (options.sheet ? length / 3 : options.draft ? length / 2 : length));
   if (options.part !== null && !episode.parts[options.part - 1]) throw new Error(`There is no part ${options.part}: the episode has ${episode.parts.length}.`);
 
   const recordings = await listen(episode);
@@ -291,6 +302,16 @@ async function main() {
       await page.waitForFunction(() => window.loadEpisode);
       await page.evaluate((setup) => window.loadEpisode(setup), { timeline, mouth, width: size[0], height: size[1] });
     };
+
+    if (options.sheet) {
+      await openPage();
+      const shots = shotsOf(timeline);
+      const picture = await page.evaluate((list) => window.captureSheet(list), shots);
+      const target = path.join(output, 'sheet.png');
+      await writeFile(target, Buffer.from(picture, 'base64'));
+      console.log(`Saved ${path.relative(process.cwd(), target)}: ${shots.length} pictures of ${timeline.beats.length} shots`);
+      return;
+    }
 
     const wanted = timeline.parts.filter(({ part }) => options.final || part === options.part);
     const pictureOf = ({ part }) => path.join(work, `part_${part}.mp4`);

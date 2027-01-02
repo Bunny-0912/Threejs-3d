@@ -1,4 +1,4 @@
-import { CATALOG, ROADS, SPOTS } from './catalog.js';
+import { CATALOG, findLocation, ROADS, SPOTS } from './catalog.js';
 
 /*
  * Turns a story into an episode that the director can film:
@@ -52,7 +52,7 @@ export function parseScript(text) {
   };
   const addScene = (settings) => {
     if (!part) addPart();
-    scene = { location: 'living_room', actors: {}, beats: [], ...settings };
+    scene = { actors: {}, beats: [], ...settings };
     part.scenes.push(scene);
   };
   const who = (name, line) => {
@@ -131,11 +131,13 @@ export function parseScript(text) {
     }
     const sceneStart = content.match(/^SCENE\s+(.+)$/i);
     if (sceneStart) {
-      const [location, timeOfDay] = sceneStart[1].split(',').map((item) => item.trim());
+      const [place, timeOfDay] = sceneStart[1].split(',').map((item) => item.trim());
+      const location = findLocation(place);
+      if (!location) fail(line, `unknown location "${place}". Use one of: ${CATALOG.location.join(', ')}.`);
       addScene({ location, ...(timeOfDay && { timeOfDay }) });
       return;
     }
-    if (!scene) addScene();
+    if (!scene) fail(line, 'Say where this happens first, such as "SCENE playground".');
 
     const direction = content.match(/^\[(.+)\]$/);
     if (direction) {
@@ -166,6 +168,8 @@ const BEAT_KEYS = [
   'speaker', 'to', 'text', 'duration', 'at', 'camera', 'actors', 'vehicles', 'door', 'sfx', 'vfx', 'transition', 'filters', 'mood',
   'title', 'bubble', 'subtitle', 'split', 'react',
 ];
+const SCENE_KEYS = ['location', 'timeOfDay', 'wallColor', 'props', 'actors', 'beats'];
+const SPLIT_KEYS = ['who', 'location', 'timeOfDay', 'action', 'expression', 'prop'];
 
 /**
  * Returns a complete copy of an episode, with every default filled in. Throws one error
@@ -178,6 +182,13 @@ export function checkEpisode(source) {
   const check = (where, kind, value) => {
     if (value == null || CATALOG[kind].includes(value)) return;
     report(where, `unknown ${kind} "${value}". Use one of: ${CATALOG[kind].join(', ')}`);
+  };
+  /** The exact location that was asked for. Another one is never used in its place. */
+  const locate = (where, holder) => {
+    const location = findLocation(holder.location);
+    if (location) holder.location = location;
+    else if (holder.location == null) report(where, 'needs a "location"');
+    else check(where, 'location', holder.location);
   };
   const checkKeys = (where, object, keys) => {
     for (const key of Object.keys(object)) if (!keys.includes(key)) report(where, `unknown setting "${key}". Use: ${keys.join(', ')}`);
@@ -236,10 +247,10 @@ export function checkEpisode(source) {
     if (!part.scenes?.length) report(`part ${p + 1}`, 'needs "scenes"');
     listOf(part.scenes).forEach((scene, s) => {
       const place = `part ${p + 1}, scene ${s + 1}`;
-      scene.location ??= 'living_room';
+      checkKeys(place, scene, SCENE_KEYS);
+      locate(place, scene);
       scene.timeOfDay ??= 'day';
       scene.actors ??= {};
-      check(place, 'location', scene.location);
       check(place, 'timeOfDay', scene.timeOfDay);
       for (const [id, actor] of Object.entries(scene.actors)) checkActor(`${place}, ${id}`, id, actor);
       if (!scene.beats?.length) report(place, 'needs "beats"');
@@ -285,7 +296,8 @@ export function checkEpisode(source) {
           if (beat.split?.length !== 2) report(where, 'split_screen needs "split": two of { who, location, timeOfDay }');
           listOf(beat.split).forEach((half) => {
             known(`${where} split`, half.who);
-            check(`${where} split`, 'location', half.location);
+            checkKeys(`${where} split`, half, SPLIT_KEYS);
+            locate(`${where} split`, half);
             check(`${where} split`, 'timeOfDay', half.timeOfDay);
           });
         }

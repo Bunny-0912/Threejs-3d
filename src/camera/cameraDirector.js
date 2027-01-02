@@ -19,7 +19,10 @@ export const CAMERA_MOVES = [
 /** How fast everybody moves during a bullet_time_orbit. */
 export const BULLET_TIME = 0.3;
 /** Eye level of a character with a height of 1. */
-export const EYE_LEVEL = 2.6;
+export const EYE_LEVEL = 2.48;
+/** People stand between these, and no closer together: so none is cut off and no heads touch. */
+export const SAFE_X = [-2.6, 2.6];
+export const MIN_DISTANCE = 1.65;
 /** Rooms are 15 x 13 x 8. Within these bounds the camera never touches a wall. */
 export const ROOM_BOUNDS = { x: [-6.5, 6.5], y: [0.35, 7.3], z: [-5.5, 5.5] };
 const OUTDOOR_BOUNDS = { x: [-60, 60], y: [0.45, 30], z: [-60, 60] };
@@ -106,8 +109,8 @@ function frameShot(shot, { subjects, focus, partner, door, aspect, side }) {
   });
 
   switch (shot) {
-    case 'closeup': return single(1.95, 1.6, EYE_LEVEL - 0.06, { elevation: 0.02, fov: 26 });
-    case 'dutch_tilt': return single(2.7, 2.1, EYE_LEVEL - 0.35, { roll: DUTCH * side });
+    case 'closeup': return single(1.8, 1.6, EYE_LEVEL - 0.06, { elevation: 0.02, fov: 26 });
+    case 'dutch_tilt': return single(2.5, 2.1, EYE_LEVEL - 0.35, { roll: DUTCH * side });
     case 'low_angle': return single(3.5, 2.5, 2, { elevation: -0.3, fov: 36 });
     case 'over_shoulder': {
       if (!partner) break;
@@ -115,12 +118,12 @@ function frameShot(shot, { subjects, focus, partner, door, aspect, side }) {
       const away = vec(other.x - eye.x, 0, other.z - eye.z);
       if (away.lengthSq() < 0.01) break;
       away.normalize();
-      // Beside the partner's head, on the camera's side of the room.
       const beside = vec(-away.z, 0, away.x);
       if (beside.z < 0 || (Math.abs(beside.z) < 0.2 && beside.x * side < 0)) beside.negate();
-      const position = other.clone().addScaledVector(away, 1.5).addScaledVector(beside, 1.6).add(vec(0, 0.2, 0));
-      const target = eye.clone().addScaledVector(away, 0.25).add(vec(0, -0.12, 0));
-      return { target, position, frame: 2 * position.distanceTo(target) * tanHalf(38), roll: 0 };
+      // Behind the partner and well to the side, so that his head is whole and hides nobody.
+      const position = other.clone().addScaledVector(away, 2.1).addScaledVector(beside, 3.1).add(vec(0, 0.15, 0));
+      const target = eye.clone().lerp(other, 0.45).add(vec(0, -0.3, 0));
+      return { target, position, frame: 2 * position.distanceTo(target) * tanHalf(30), roll: 0 };
     }
     case 'pov': {
       const seen = partner ? eyeOf(partner) : door ? vec(door.x, door.y + 2.3, -7) : vec(focus.x, eye.y, focus.z + 5);
@@ -153,6 +156,76 @@ function frameShot(shot, { subjects, focus, partner, door, aspect, side }) {
   return { target: middle.clone().add(vec(0, Math.min(frame * 0.42, 2.6), 0)), azimuth: 0, elevation: 0.08, frame, fov: 32, roll: 0 };
 }
 
+/* ---------------------------- Nobody is cut off --------------------------- */
+
+const HEAD = 0.56; // Half a head's width, hair included.
+const BODY = 0.82; // Half a body's width, arms included.
+/** Shots of one person, which those who stand next to him may join. */
+const SHARED = ['medium', 'low_angle'];
+/** Shots and moves that pass by people on purpose. */
+const PASSING = ['group_reaction_pan', 'bullet_time_orbit'];
+
+/** Points around the head, and around the shoulders and the shoes too. */
+function outlineOf({ x, y, z, height }, { body = true, feet = false } = {}) {
+  const eye = y + EYE_LEVEL * height;
+  return [
+    ...[-HEAD, HEAD].flatMap((dx) => [vec(x + dx * height, eye, z), vec(x, eye + dx * height * 1.15, z)]),
+    ...(body ? [-BODY, BODY].map((dx) => vec(x + dx * height, eye - 1.1 * height, z)) : []),
+    ...(feet ? [vec(x, y - 0.12, z + 0.3)] : []),
+  ];
+}
+
+/** Who a shot is about, and its `target` and `frame` once all of them fit. */
+function castOf(shot, base, { subjects, focus, partner, aspect }) {
+  const still = subjects.find(({ id }) => id === focus.id) ?? focus;
+  if (shot === 'wide' || shot === 'top_down' || shot === 'side_angle_doorway') return { group: subjects, base };
+  if (shot === 'over_shoulder') return { group: [focus, partner].filter(Boolean), base };
+  if (shot === 'pov') return { group: [partner].filter(Boolean), base };
+  if (!SHARED.includes(shot)) return { group: [focus], base };
+  const group = [still];
+  const reach = (people) => Math.max(...people.map(({ x }) => x)) - Math.min(...people.map(({ x }) => x)) + 2 * BODY + 0.3;
+  // Somebody far behind or in front would be tiny or in the way.
+  const others = subjects.filter(({ id, z }) => id !== still.id && Math.abs(z - still.z) < 2.6).sort((a, b) => Math.abs(a.x - still.x) - Math.abs(b.x - still.x));
+  for (const other of others) {
+    if (reach([...group, other]) > base.frame * aspect * 1.15) break;
+    group.push(other);
+  }
+  if (group.length === 1) return { group: [focus], base };
+  const xs = group.map(({ x }) => x);
+  const target = base.target.clone();
+  target.x += (Math.min(...xs) + Math.max(...xs)) / 2 - still.x;
+  return {
+    group: group.map((one) => (one === still ? focus : one)),
+    base: { ...base, target, frame: Math.max(base.frame, reach(group) / aspect) },
+  };
+}
+
+/** Where somebody is from side to side of a picture, whose edges are at -1 and 1. */
+function across({ position, target, fov }, aspect) {
+  const ahead = target.clone().sub(position).normalize();
+  const right = ahead.clone().cross(vec(0, 1, 0)).normalize();
+  const edge = tanHalf(fov) * aspect;
+  return ({ x, y, z, height }, half) => {
+    const at = vec(x, y + EYE_LEVEL * height, z).sub(position);
+    const depth = at.dot(ahead);
+    return { depth, x: at.dot(right) / depth / edge, half: (half * height) / depth / edge };
+  };
+}
+
+/** Whether the edge of the picture cuts somebody, or his head is behind another's in `group`. */
+function spoils(one, group, view, aspect) {
+  const place = across(view, aspect);
+  const body = place(one, BODY);
+  if (body.depth < 0.4) return true;
+  if (Math.abs(body.x) - body.half > 1) return false;
+  if (Math.abs(body.x) + body.half > 1) return true;
+  const head = place(one, HEAD);
+  return group.some((other) => {
+    const hers = place(other, HEAD);
+    return hers.depth > 0.4 && Math.abs(head.x - hers.x) < head.half + hers.half;
+  });
+}
+
 /**
  * The camera `time` seconds into a shot of `duration` seconds.
  *
@@ -164,8 +237,10 @@ function frameShot(shot, { subjects, focus, partner, door, aspect, side }) {
  * side      1 or -1, mirrors orbits, slides and tilts, for variety
  * shakes    [{ age, power }], impacts that still shake the camera
  *
- * Returns { position, target, fov, roll, hide }: `hide` is the id of a character whose eyes
- * the camera looks through.
+ * Returns { position, target, fov, roll, hide, aside }: `hide` is the id of a character whose
+ * eyes the camera looks through. `room`, { left, right }, is the share of the picture's width
+ * that stays free beside everybody. `aside` has the ids of those who would be cut in half by the
+ * edge of this shot, or stand right behind its people: leave them out of the picture.
  */
 export function cameraAt({
   shot = 'medium', move = 'handheld_breathe', subjects, focus = subjects[0], partner = null, door = null,
@@ -173,8 +248,35 @@ export function cameraAt({
 }) {
   if (!CAMERA_SHOTS.includes(shot)) throw new Error(`Unknown camera shot "${shot}". Use one of: ${CAMERA_SHOTS.join(', ')}.`);
   if (!CAMERA_MOVES.includes(move)) throw new Error(`Unknown camera move "${move}". Use one of: ${CAMERA_MOVES.join(', ')}.`);
-  const base = frameShot(shot, { subjects, focus, partner, door, aspect, side });
-  const { target } = base;
+  const first = frameShot(shot, { subjects, focus, partner, door, aspect, side });
+  // What a shot falls back to without a partner or a door is a wide one.
+  const fallback = (shot === 'over_shoulder' && !first.position) || (shot === 'side_angle_doorway' && !door);
+  const { group, base } = focus.vehicle
+    ? { group: [], base: first } : castOf(fallback ? 'wide' : shot, first, { subjects, focus, partner, aspect });
+  const filmed = { shot, move, base, group, subjects, duration, aspect, indoor, side };
+  const view = travel({ ...filmed, time, clock, shakes });
+  let aside = [];
+  let room = null;
+  if (!focus.vehicle && !PASSING.includes(move)) {
+    // Decided once for the whole shot, so that nobody comes and goes while it lasts.
+    const views = [0, 0.25, 0.5, 0.75, 1].map((share) => travel({ ...filmed, time: share * duration, clock: 0, shakes: [] }));
+    const standing = group.map((one) => subjects.find(({ id }) => id === one.id) ?? one);
+    const sides = views.flatMap((seen) => standing.map((one) => across(seen, aspect)(one, BODY)));
+    room = {
+      left: (1 + Math.min(...sides.map(({ x, half }) => x - half))) / 2,
+      right: (1 - Math.max(...sides.map(({ x, half }) => x + half))) / 2,
+    };
+    const member = (one) => group.some(({ id }) => id === one.id);
+    aside = subjects.filter((one) => one.id !== focus.id && one.id !== partner?.id)
+      .concat(partner && !member(partner) ? subjects.filter(({ id }) => id === partner.id) : [])
+      .filter((one) => views.some((seen) => spoils(one, member(one) ? [] : group, seen, aspect))).map(({ id }) => id);
+  }
+  return { ...view, hide: base.hide ?? null, aside, room };
+}
+
+/** Moves the camera of a shot. */
+function travel({ shot, move, base, group, subjects, duration, aspect, indoor, side, time, clock, shakes }) {
+  const target = base.target.clone();
   const along = clamp(time / Math.max(duration, 0.01), 0, 1);
   const smooth = easeInOut(along);
 
@@ -276,8 +378,13 @@ export function cameraAt({
 
   clampCamera(position, indoor);
   // A camera stopped by a wall looks wider instead, and still shows all of the shot.
-  const fov = THREE.MathUtils.radToDeg(2 * Math.atan(frame / 2 / Math.max(0.4, position.distanceTo(target))));
-  return { position, target, fov: clamp(fov, 10, 78), roll, hide: base.hide ?? null };
+  let fov = THREE.MathUtils.radToDeg(2 * Math.atan(frame / 2 / Math.max(0.4, position.distanceTo(target))));
+  // Whoever the shot is about stays whole, however the camera moves.
+  if (group.length && !PASSING.includes(move)) {
+    const points = group.flatMap((one) => outlineOf(one, { body: group.length > 1, feet: shot === 'wide' }));
+    fov = Math.max(fov, fovFor(position, target, points, aspect, roll > 0.1 || roll < -0.1 ? 1.25 : 1.05));
+  }
+  return { position, target, fov: clamp(fov, 10, 78), roll };
 }
 
 /** Points a PerspectiveCamera the way cameraAt() says. */

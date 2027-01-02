@@ -7,7 +7,7 @@
  */
 
 export const FONT = '"Baloo Da 2"';
-const INK = '#1C1129';
+const INK = '#1B1D36';
 const GOLD = '#FFC93C';
 const TAU = Math.PI * 2;
 

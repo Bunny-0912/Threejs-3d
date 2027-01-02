@@ -7,10 +7,13 @@ This repo turns a story script plus the user's own voiceover recordings into a f
 1. **No TTS.** Never generate, clone or download a voice, with any tool or connector. The user always uploads their own recordings. If one is missing, ask for it.
 2. **No new web UI** buttons or panels. The engine runs from `scripts/renderEpisode.mjs`. `episode.html` is the page it films, without controls.
 3. **Keep everything that exists.** Never rename, remove or restyle a character, vehicle, location, expression or action unless asked.
-4. **Save tokens.** For engine changes, only check that `npm run build` passes. Take no browser screenshots and make no test videos unless asked. Render when the user asks for an episode.
+4. **Save tokens.** For engine changes, only check that `npm run build` passes. Take no browser screenshots and make no test videos unless asked. When the picture itself changes, one `--sheet` of `episodes/look_check.json` shows all 18 locations at once. Render when the user asks for an episode.
 5. **Music and effects come from `src/audio/soundEngine.js`.** They are synthesized, so there is nothing to license. Add no audio files except the voiceover.
 6. **Everything drawn is a pure function of time.** No `Math.random()`, clocks or accumulated deltas. Use `createRandom(seed)`.
-7. Use names exactly as written below. The checker lists every mistake in a storyboard at once.
+7. **Keep the locked look**, described under "Look". Never randomize a color, and only give somebody a `look`, `hair` or `hairColor` when the user asks: the preset's own clothes, hair and skin are final.
+8. **Film the place the script names.** If the catalog has no such place, ask the user. Never put another one in its stead.
+9. When the user corrects something that counts for every video, add it to this file as a rule.
+10. Use names exactly as written below. The checker lists every mistake in a storyboard at once.
 
 ## Workflow: from script to video
 
@@ -22,7 +25,7 @@ Do not render before step 5 is done.
    - or any names, listed in each part's `"voiceover"`: `"intro.mp3"` or `["a.mp3", "b.mp3"]`
 
    Remove the last episode's recordings from `episodes/` first: every audio file there is matched to a part.
-2. **Set up.** Choose a new `seed` for a new video, such as `EP-2042`, and keep it for all parts of that video. It decides the rooms, colors and music. Define the cast once, so clothes never change.
+2. **Set up.** Choose a new `seed` for a new video, such as `EP-2042`, and keep it for all parts of that video. It decides the music and how small things are arranged, never a color. Define the cast once, so clothes never change.
 3. **Plan every beat** in `episodes/episode.json`. A beat is one camera shot. For each one decide:
 
    | Question | Setting |
@@ -42,13 +45,15 @@ Do not render before step 5 is done.
    - Long pauses are trimmed, so silent beats have no room of their own. Put titles `over` a spoken line and entrances under one. To keep the recording's pauses for silent beats, set `"autoTrimSilence": false`.
    - The ranges do not say which words are in them. If the match is unclear, ask the user for the time of each line.
 5. **Show the user the beat table** (time, line, shot and move, actions, sounds, mood) and get a yes, unless they said to go ahead.
-6. **Render:** `npm run episode -- --final`. For long episodes render part by part first. Finished parts are kept and reused.
-7. **Report** the file, its length, and anything that was guessed.
+6. **Check the pictures:** `npm run episode -- --sheet`, then look at `episodes/output/sheet.png` and send it to the user. Nobody may be cut off by the edge, no heads may touch, and every place has to be the one in the script. Shots are numbered, so the user can correct them by number.
+7. **Render:** `npm run episode -- --final`. For episodes of several minutes, make parts of about 2.5 minutes, render them one by one with `--part`, and wait for a yes after each. Finished parts are kept and reused.
+8. **Report** the file, its length, and anything that was guessed.
 
 ### Commands
 
 ```bash
 npm run episode -- --plan      # Check the storyboard and print its timing. Renders nothing.
+npm run episode -- --sheet     # Every shot small in one picture: episodes/output/sheet.png
 npm run episode -- --part 1    # Film one part: episodes/output/part_1.mp4
 npm run episode -- --final     # Film what is missing, then make final_episode.mp4
 ```
@@ -98,7 +103,7 @@ A beat's `duration` is in seconds of the finished video.
 
 **Cast member:** `character`, `hair`, `hairColor`, `look` with `skinColor`, `outfitStyle`, `bottoms`, `topColor`, `pantsColor`, `shoeColor`. `narrator` is always available as a speaker and is never seen.
 
-**Part:** `mood`, `voiceover`, `scenes`. **Scene:** `location`, `timeOfDay` (`day`, `sunset`, `night`), `wallColor`, `props`, `actors`, `beats`.
+**Part:** `mood`, `voiceover`, `scenes`. **Scene:** `location`, `timeOfDay` (`day`, `sunset`, `night`), `wallColor`, `props`, `actors`, `beats`. `location` is required, and so it is in each half of a `split`. Plain words such as "The Playground" or "gym" are understood, and an unknown place or a misspelled setting is an error.
 
 **Beat:**
 
@@ -124,6 +129,7 @@ A beat's `duration` is in seconds of the finished video.
 
 **Spots for `at`:** `center`, `left`, `right`, `far_left`, `far_right`, `back`, `back_left`, `back_right`, `front`, `door`, `seat`, `bed`, or `[x, z]`. A new `at` makes somebody walk there.
 
+- People are kept within x ±2.6 and at least 1.65 apart, so spots move a little when it gets crowded, and those who stand there step aside. Five or more stand in two rows.
 - Places, poses, expressions and props stay until changed. Single moves such as `punch`, `kick`, `jump`, `wave`, `point` and `clap` end with their beat. `lookAt` counts for one beat.
 - To sit, use `"at": "seat", "action": "sit"`. To lie down, use `"at": "bed", "action": "sleep"`.
 
@@ -255,7 +261,7 @@ No door: `playground`, `city_street`, `railway_crossing`, `open_field`. There, d
 | `drone_orbit`, `drone_flyover` | Outdoors, openings and endings |
 | `camera_shake` | Impacts |
 
-Indoors the camera stays within x ±6.5 and z ±5.5, so it never goes through a wall.
+Indoors the camera stays within x ±6.5 and z ±5.5, so it never goes through a wall. `medium` and `low_angle` take in whoever stands beside the subject if there is room. Anybody the edge of a shot would cut in half is left out of that shot.
 
 **Transitions (4):** `cut`, `fade_black`, `whip_pan`, `iris_wipe`. **Filters (3):** `letterbox_bars`, `flashback_sepia`, `bw_memory`. **Cartoon effects (6):** `impact_burst`, `running_dust`, `sweat_drop`, `anger_vein`, `question_mark`, `heart_pop`. Titles, subtitles and bubbles show Bangla and English.
 
@@ -270,6 +276,12 @@ Indoors the camera stays within x ±6.5 and z ±5.5, so it never goes through a 
 - **Objects:** `door_creak`, `door_slam`, `lock_click`, `school_bell`, `phone_ring`, `text_ding`, `keyboard_type`, `glass_shatter`, `water_splash`, `clock_tick`
 - **Traffic:** `car_engine`, `car_horn`, `tire_screech`, `car_crash`, `police_siren`, `ambulance_siren`, `train_horn`, `train_pass`, `bicycle_bell`
 - **Steps:** `footsteps_walk`, `footsteps_run`
+
+## Look
+
+- **Characters:** ink outlines in dark indigo `#1B1D36`. White ball heads, a third of the height, without a neck, and with one soft lavender crescent, `#DCD8F0`.
+- **Sets:** no outlines at all. Painted light and shade, pools of warm window light, polished floors that reflect, haze in the distance, and a blurred piece close to the camera in `wide` and `medium` shots.
+- **Colors:** each location has one fixed pastel palette, in `PALETTES` of `src/scenes/environments.js`. Only a scene's `wallColor` changes it.
 
 ## Directing well
 

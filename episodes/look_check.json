@@ -1,0 +1,750 @@
+{
+ "title": "Look check",
+ "seed": "EP-CHECK",
+ "subtitles": false,
+ "cast": {
+  "Hero": {
+   "character": "hero"
+  },
+  "Blue": {
+   "character": "friend_blue"
+  },
+  "Mom": {
+   "character": "mom"
+  },
+  "Dad": {
+   "character": "dad"
+  },
+  "Red": {
+   "character": "friend_red"
+  },
+  "Police": {
+   "character": "police"
+  },
+  "Teacher": {
+   "character": "female_teacher"
+  },
+  "Pink": {
+   "character": "friend_pink"
+  },
+  "Villain": {
+   "character": "villain"
+  },
+  "Kid": {
+   "character": "younger_sister"
+  },
+  "Grandma": {
+   "character": "grandma"
+  },
+  "Courier": {
+   "character": "delivery_boy"
+  },
+  "Boss": {
+   "character": "businessman"
+  }
+ },
+ "parts": [
+  {
+   "scenes": [
+    {
+     "location": "living_room",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Blue": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "medium",
+        "move": "slow_push_in",
+        "on": "Blue"
+       },
+       "transition": "cut"
+      }
+     ]
+    },
+    {
+     "location": "kitchen",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Mom": {
+       "at": "right"
+      },
+      "Pink": {
+       "at": "back_left"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "over_shoulder",
+        "move": "handheld_breathe",
+        "on": "Hero"
+       },
+       "transition": "cut"
+      }
+     ]
+    },
+    {
+     "location": "bedroom",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Dad": {
+       "at": "right"
+      },
+      "Villain": {
+       "at": "far_left"
+      },
+      "Grandma": {
+       "at": "far_right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "closeup",
+        "move": "arc_orbit",
+        "on": "Dad"
+       },
+       "transition": "cut"
+      }
+     ]
+    },
+    {
+     "location": "porch_yard",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Red": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "low_angle",
+        "move": "pan_slide",
+        "on": "Hero"
+       },
+       "transition": "cut"
+      }
+     ]
+    },
+    {
+     "location": "garage",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Police": {
+       "at": "right"
+      },
+      "Grandma": {
+       "at": "back"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "dutch_tilt",
+        "move": "crash_zoom",
+        "on": "Police"
+       },
+       "transition": "cut"
+      }
+     ]
+    },
+    {
+     "location": "classroom",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Teacher": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "medium",
+        "move": "arc_orbit",
+        "on": "Hero"
+       },
+       "transition": "cut"
+      }
+     ]
+    },
+    {
+     "location": "school_hallway",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Pink": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "closeup",
+        "move": "pan_slide",
+        "on": "Pink"
+       },
+       "transition": "cut"
+      }
+     ]
+    },
+    {
+     "location": "school_cafeteria",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Villain": {
+       "at": "right"
+      },
+      "Blue": {
+       "at": "far_right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "medium",
+        "move": "slow_push_in",
+        "on": "Hero"
+       },
+       "transition": "cut"
+      }
+     ]
+    },
+    {
+     "location": "playground",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Kid": {
+       "at": "right"
+      },
+      "Mom": {
+       "at": "far_left"
+      },
+      "Red": {
+       "at": "far_right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "over_shoulder",
+        "move": "handheld_breathe",
+        "on": "Kid"
+       },
+       "transition": "cut"
+      }
+     ]
+    },
+    {
+     "location": "school_restroom",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Grandma": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "closeup",
+        "move": "arc_orbit",
+        "on": "Hero"
+       },
+       "transition": "cut"
+      }
+     ]
+    },
+    {
+     "location": "supermarket",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Courier": {
+       "at": "right"
+      },
+      "Red": {
+       "at": "back_left"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "low_angle",
+        "move": "pan_slide",
+        "on": "Courier"
+       },
+       "transition": "cut"
+      }
+     ]
+    },
+    {
+     "location": "office",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Boss": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "dutch_tilt",
+        "move": "crash_zoom",
+        "on": "Hero"
+       },
+       "transition": "cut"
+      }
+     ]
+    },
+    {
+     "location": "restaurant_cafe",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Blue": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "medium",
+        "move": "arc_orbit",
+        "on": "Blue"
+       },
+       "transition": "cut"
+      }
+     ]
+    },
+    {
+     "location": "hospital_room",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Mom": {
+       "at": "right"
+      },
+      "Pink": {
+       "at": "back"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "closeup",
+        "move": "pan_slide",
+        "on": "Hero"
+       },
+       "transition": "cut"
+      }
+     ]
+    },
+    {
+     "location": "gym_fitness",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Dad": {
+       "at": "right"
+      },
+      "Villain": {
+       "at": "far_left"
+      },
+      "Grandma": {
+       "at": "far_right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "medium",
+        "move": "slow_push_in",
+        "on": "Dad"
+       },
+       "transition": "cut"
+      }
+     ]
+    },
+    {
+     "location": "cinema_hall",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Red": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "over_shoulder",
+        "move": "handheld_breathe",
+        "on": "Hero"
+       },
+       "transition": "cut"
+      }
+     ]
+    },
+    {
+     "location": "city_street",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Police": {
+       "at": "right"
+      },
+      "Grandma": {
+       "at": "far_right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "closeup",
+        "move": "arc_orbit",
+        "on": "Police"
+       },
+       "transition": "cut"
+      }
+     ]
+    },
+    {
+     "location": "railway_crossing",
+     "timeOfDay": "day",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "expression": "happy"
+      },
+      "Teacher": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide"
+       }
+      },
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "low_angle",
+        "move": "pan_slide",
+        "on": "Hero"
+       },
+       "transition": "cut"
+      }
+     ]
+    },
+    {
+     "location": "living_room",
+     "timeOfDay": "night",
+     "actors": {
+      "Hero": {
+       "at": "left"
+      },
+      "Mom": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide",
+        "move": "drone_orbit"
+       }
+      }
+     ]
+    },
+    {
+     "location": "city_street",
+     "timeOfDay": "sunset",
+     "actors": {
+      "Hero": {
+       "at": "left"
+      },
+      "Mom": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide",
+        "move": "drone_orbit"
+       }
+      }
+     ]
+    },
+    {
+     "location": "hospital_room",
+     "timeOfDay": "sunset",
+     "actors": {
+      "Hero": {
+       "at": "left"
+      },
+      "Mom": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide",
+        "move": "drone_orbit"
+       }
+      }
+     ]
+    },
+    {
+     "location": "playground",
+     "timeOfDay": "night",
+     "actors": {
+      "Hero": {
+       "at": "left"
+      },
+      "Mom": {
+       "at": "right"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "wide",
+        "move": "drone_orbit"
+       }
+      }
+     ]
+    },
+    {
+     "location": "bedroom",
+     "actors": {
+      "Hero": {
+       "at": "center",
+       "action": "call_phone"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "medium"
+       }
+      }
+     ]
+    },
+    {
+     "location": "kitchen",
+     "actors": {
+      "Hero": {
+       "at": "left",
+       "action": "think_pose"
+      },
+      "Mom": {
+       "at": "right",
+       "action": "drink"
+      }
+     },
+     "beats": [
+      {
+       "duration": 2,
+       "camera": {
+        "shot": "medium"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

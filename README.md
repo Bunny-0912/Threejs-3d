@@ -162,7 +162,7 @@ The Environment menu puts the characters in one of 18 sets from `src/scenes/envi
 - **School & campus**: `classroom`, `school_hallway`, `school_cafeteria`, `playground`, `school_restroom`
 - **Market, office & city**: `supermarket`, `office`, `restaurant_cafe`, `hospital_room`, `gym_fitness`, `cinema_hall`, `city_street`, `railway_crossing`
 
-The **Episode Seed** decides wall colors, furniture, props and layout. It stays locked, and the browser remembers it, so parts 1, 2 and 3 of a video match. Write it down to use it in another browser. **New Video Variation** makes a new seed: only press it for a new episode.
+The **Episode Seed** arranges furniture and small props. Colors are fixed for each location and never change with it. It stays locked, and the browser remembers it, so parts 1, 2 and 3 of a video match. Write it down to use it in another browser. **New Video Variation** makes a new seed: only press it for a new episode.
 
 Every set except `playground`, `city_street` and `railway_crossing` has a hinged door, and the `open_door` action uses it. In code:
 

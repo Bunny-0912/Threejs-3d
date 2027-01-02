@@ -3,7 +3,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /* Building blocks for the cartoon look: cel shading, ink outlines and soft shapes. */
 
-export const OUTLINE_COLOR = '#2B1B48';
+export const OUTLINE_COLOR = '#1B1D36';
 
 /**
  * Brightness ramp with one step between shade and light. The step runs from `from` to
@@ -23,8 +23,30 @@ function createRamp(from, to) {
 }
 
 const crisp = createRamp(0.5, 0.54);
-/** Less shade with a softer edge, for the head. */
-export const softRamp = createRamp(0.3, 0.4);
+/** Broad, soft steps, like a painted backdrop. For sets. */
+export const paintRamp = createRamp(0.12, 0.92);
+/** Everything in full light: for the head, which paints its own shadow. */
+const bright = createRamp(-2, -1);
+/** The shade on heads, '#DCD8F0' on pure white. */
+export const CRESCENT_COLOR = '#DCD8F0';
+
+/**
+ * Paint for a round head: clean and bright, with one soft lavender crescent along the lower
+ * edge. It belongs to the picture rather than the ball, so it stays put when the head turns.
+ */
+export function headMaterial(map) {
+  const material = toonMaterial('#FFFFFF', { map, gradientMap: bright });
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.crescent = { value: new THREE.Color(CRESCENT_COLOR) };
+    shader.fragmentShader = `uniform vec3 crescent;\n${shader.fragmentShader}`.replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+      float fromLight = length(normalize(vNormal).xy - vec2(-0.13, 0.2));
+      diffuseColor.rgb *= mix(vec3(1.0), crescent, smoothstep(0.9, 0.98, fromLight));`,
+    );
+  };
+  return material;
+}
 
 /**
  * Lights for toon materials. Shade and light add up to exactly 1, so a fully lit

@@ -12,7 +12,7 @@ const SIZE = 1024;
 /** How much of the head the canvas covers, in radians from the front. Beyond it is plain skin. */
 const COVERAGE = THREE.MathUtils.degToRad(75);
 
-const INK = '#1C1129'; // Near-black with a hint of purple.
+const INK = '#1B1D36'; // Dark indigo, like the outlines.
 const IRIS_GLOW = '#563A85';
 const MOUTH = '#4A1230';
 const TONGUE = '#F0717F';

@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { characterPreset, DEFAULT_CHARACTER, LOOK_KEYS } from './characterPresets.js';
 import { createFaceTexture, DEFAULT_EXPRESSION, projectFaceUVs } from './faceTexture.js';
 import { createHeadwear } from './headwear.js';
-import { blobGeometry, OUTLINE_COLOR, ribTexture, softRamp, Sweep, toonMaterial, toonMesh, tubeGeometry } from './toon.js';
+import { blobGeometry, headMaterial, OUTLINE_COLOR, ribTexture, Sweep, toonMaterial, toonMesh, tubeGeometry } from './toon.js';
 
 /*
  * The 3D toon hero, and everyone else in characterPresets.js: they share his body, so what
@@ -25,6 +25,8 @@ const SCALE = 1.15;
 const HIP_HEIGHT = 0.92;
 const HEAD_RADIUS = 0.55;
 const HEAD_CENTER = HEAD_RADIUS - 0.02; // Above the neck.
+/** Scales the finished head, hair and hat included, to a third of his height. */
+const HEAD_SIZE = 0.79;
 /** Base of the neck, from the hips: the middle of the collar. The head turns around it. */
 const NECK = { y: 0.825, z: -0.03 };
 const SHOULDER = { x: 0.255, y: 0.63 };
@@ -35,7 +37,7 @@ const ANKLE_HEIGHT = 0.3;
 const TORSO_WIDTH = 0.7225;
 const TORSO_DEPTH = 0.697;
 
-/** His size for things built around him, like vehicles. `height` is the teen's, in world units. */
+/** His size for things built around him, like vehicles. `height` is the teen's with a head of HEAD_RADIUS. */
 export const RIG = { scale: SCALE, hipHeight: HIP_HEIGHT, height: SCALE * (HIP_HEIGHT + NECK.y + HEAD_CENTER + HEAD_RADIUS) };
 
 /** From the middle of the hand to its grip. The palm's surface is at 0.056. */
@@ -445,7 +447,7 @@ export function createHeroCharacter(character = DEFAULT_CHARACTER, { life = { ..
       const atHead = 1 - THREE.MathUtils.smoothstep(
         Math.hypot(hand.x, hand.y - NECK.y - HEAD_CENTER, hand.z - NECK.z) / HEAD_RADIUS, 1.6, 2,
       );
-      const spread = lerp(1, body.headScale, atHead);
+      const spread = lerp(1, body.headScale * HEAD_SIZE, atHead);
       hand.set(hand.x * spread, NECK.y + (hand.y - NECK.y) * spread, NECK.z + (hand.z - NECK.z) * spread);
       stooped.copy(hand).applyMatrix4(hips.matrix);
       hand.applyMatrix4(upright).lerp(stooped, atHead);
@@ -569,7 +571,7 @@ export function createHeroCharacter(character = DEFAULT_CHARACTER, { life = { ..
         const pose = { ...actionPose(name, once ? Math.max(0, at) : at), ...settings };
         pose.stride *= body.height;
         // The phone goes against the hair, not into it.
-        if (name === 'call_phone') pose.rightX -= head.clearance;
+        if (name === 'call_phone') pose.rightX -= head.clearance * HEAD_SIZE;
         return pose;
       };
       if (showProps && !props) {
@@ -1769,16 +1771,16 @@ function createHead(body) {
   projectFaceUVs(geometry);
   // No shadows on the head: it stays clean and bright.
   // The texture brings the skin's color, also beyond the face: its edge covers the rest.
-  const ball = toonMesh(geometry, toonMaterial('#FFFFFF', { map: face.texture, gradientMap: softRamp }), {
-    outline: 0.017,
+  const ball = toonMesh(geometry, headMaterial(face.texture), {
+    outline: 0.02,
     receiveShadow: false,
   });
   ball.position.y = HEAD_CENTER;
   const headwear = createHeadwear(HEAD_RADIUS, body);
   ball.add(headwear.group);
   const group = new THREE.Group();
-  group.position.set(0, NECK.y, NECK.z);
-  group.scale.setScalar(body.headScale);
+  group.position.set(0, NECK.y - 0.045, NECK.z); // Sunk into the collar: there is no neck.
+  group.scale.setScalar(body.headScale * HEAD_SIZE);
   group.add(ball);
   return { group, face, clearance: headwear.clearance };
 }
@@ -1882,6 +1884,8 @@ function addCollar(add, outfit) {
   const material = toonMaterial(outfit.collarColor ?? (outfit.collar === 'fold' ? outfit.top : outfit.trim));
   const fold = outfit.collar === 'fold';
   add(neckRing({ x: 0.212, z: 0.205, y: 0.785, drop: 0.045, radius: fold ? 0.052 : 0.042 }), material);
+  // Fills the collar, where a gap would show under the head.
+  add(blobGeometry(0.205, 0.09, 0.198), material, { outline: 0 }).position.set(0, 0.772, NECK.z);
   if (outfit.stripes) {
     add(neckRing({ x: 0.246, z: 0.239, y: 0.807, drop: 0.045, radius: 0.012 }), toonMaterial(outfit.stripes), { outline: 0 });
   }

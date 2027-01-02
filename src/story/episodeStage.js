@@ -25,8 +25,8 @@ const NOBODY = { id: null, x: 0, y: 0, z: -0.5, height: 1, turn: 0 };
 
 /** Where effects sit on a character: [sideways, height, towards the camera]. */
 const EFFECT_SPOTS = {
-  impact_burst: [0.95, 2.1, 0.7], running_dust: [0, 0.1, 0.2], sweat_drop: [0.78, 3, 0.2], anger_vein: [0.6, 3.3, 0.2],
-  question_mark: [0.1, 3.85, 0], heart_pop: [0.2, 3.5, 0.2],
+  impact_burst: [0.95, 2, 0.7], running_dust: [0, 0.1, 0.2], sweat_drop: [0.66, 2.8, 0.2], anger_vein: [0.85, 2.85, 0.2],
+  question_mark: [0.1, 3.5, 0], heart_pop: [0.2, 3.2, 0.2],
 };
 
 /** One location with its lighting, and the spots that only the location knows. */
@@ -233,13 +233,21 @@ function createEpisodeScene(timeline, mouth) {
   let state = null;
   let marks = []; // Where overlays go, worked out while each picture's camera is set.
 
-  function film(renderer, view, set, framing, focusX = 0) {
+  function film(renderer, view, set, framing, focusX = 0, room = null) {
     for (const other of sets) if (other) other.env.object.visible = other === set && set.env.active;
     light(set.env, focusX);
+    // The haze begins behind the people, however far away the camera is.
+    const further = Math.max(0, framing.position.distanceTo(framing.target) - 11);
+    scene.fog.near += further;
+    scene.fog.far += further;
     camera.aspect = view.width / view.height;
     applyCamera(camera, framing);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
+    // It only takes what the people leave free, and nothing when that is little.
+    const side = room && room.left > room.right ? -1 : 1;
+    const free = room ? Math.min(0.17, Math.max(room.left, room.right)) : 0;
+    set.env.frameForeground(camera, free > 0.07 ? side : 0, free);
     // WebGL counts from the bottom.
     const bottom = size.height - view.y - view.height;
     renderer.setViewport(view.x, bottom, view.width, view.height);
@@ -285,7 +293,10 @@ function createEpisodeScene(timeline, mouth) {
     const side = Math.sin(actor?.turn ?? 1) < 0 ? -1 : 1;
     const [dx, dy, dz] = EFFECT_SPOTS[cue.type];
     const at = cue.place ?? [actor.x + side * dx * actor.height, actor.y + dy * actor.height, actor.z + dz];
-    marks.push({ kind: 'effect', type: cue.type, side, p: (state.time - cue.from) / (cue.to - cue.from), at: project(at, view) });
+    const spot = project(at, view);
+    // Whole even above a head at the top of a close shot.
+    if (spot && !cue.place) spot.y = Math.max(spot.y, view.y + Math.min(spot.unit * 0.8, view.height * 0.2));
+    marks.push({ kind: 'effect', type: cue.type, side, p: (state.time - cue.from) / (cue.to - cue.from), at: spot });
   }
 
   function filmScene(renderer) {
@@ -319,7 +330,7 @@ function createEpisodeScene(timeline, mouth) {
       if (!driven) continue;
       // The camera finds a driver's eyes where his seat puts them.
       const { position, scale } = cast[actor.id].hero.object;
-      Object.assign(actor, { x: position.x, y: position.y + 1.97 * scale.y - EYE_LEVEL * actor.height, z: position.z });
+      Object.assign(actor, { x: position.x, y: position.y + 1.86 * scale.y - EYE_LEVEL * actor.height, z: position.z });
     }
     const { subjects, focus, partner } = subjectsOf(state, set.anchors);
 
@@ -327,13 +338,15 @@ function createEpisodeScene(timeline, mouth) {
       ...beat.camera, subjects, focus, partner, door: stage.doorway, time: time - beat.from, duration: beat.to - beat.from, clock: time,
       aspect: size.width / size.height, indoor: stage.indoor, shakes: state.shakes,
     });
-    if (framing.hide) cast[framing.hide].hero.object.visible = false;
+    for (const id of [framing.hide, ...framing.aside]) if (id) cast[id].hero.object.visible = false;
     const onRoad = Boolean(focus.vehicle || focus.ride);
     env.showNearby(!onRoad);
-    film(renderer, view, set, framing, onRoad ? focus.x : 0);
+    // Something blurred close to the camera gives wider shots depth.
+    const layered = !onRoad && ['wide', 'medium'].includes(beat.camera.shot) && beat.camera.move !== 'group_reaction_pan';
+    film(renderer, view, set, framing, onRoad ? focus.x : 0, layered ? framing.room : null);
 
     for (const actor of state.actors) {
-      if (actor.id === framing.hide) continue;
+      if (!cast[actor.id].hero.object.visible) continue;
       if (actor.talking) marks.push({ kind: 'speaker', at: markHead(actor, view) });
       if (actor.gait === 'run') {
         const side = Math.sin(actor.turn) < 0 ? -1 : 1;
@@ -342,7 +355,7 @@ function createEpisodeScene(timeline, mouth) {
     }
     for (const cue of beat.vfx) {
       const actor = state.actors.find(({ id }) => id === cue.on);
-      if (cue.place || (actor && actor.id !== framing.hide)) markEffect(cue, actor, view);
+      if (cue.place || (actor && cast[actor.id].hero.object.visible)) markEffect(cue, actor, view);
     }
   }
 

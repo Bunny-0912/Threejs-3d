@@ -8,7 +8,7 @@ import * as THREE from 'three';
  * so "up" is negative y. Turned characters look towards +x (screen right).
  */
 
-export const OUTLINE_COLOR = '#2B1B48';
+export const OUTLINE_COLOR = '#1B1D36';
 export const OUTLINE_WIDTH = 5;
 /** SVG pixels per world unit. The default teen is about 2.3 units tall. */
 export const PIXELS_PER_UNIT = 160;

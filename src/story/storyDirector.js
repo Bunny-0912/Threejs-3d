@@ -1,5 +1,5 @@
 import { createRandom, DEFAULT_MOOD } from '../audio/soundEngine.js';
-import { BULLET_TIME, EYE_LEVEL } from '../camera/cameraDirector.js';
+import { BULLET_TIME, EYE_LEVEL, MIN_DISTANCE, SAFE_X } from '../camera/cameraDirector.js';
 import { characterPreset } from '../engine/characterSystem/characterPresets.js';
 import { HERO_ACTIONS } from '../engine/characterSystem/heroCharacter.js';
 import { BACK_WALL, doorOf, GROUPS, isIndoor, ROADS, SPOTS } from './catalog.js';
@@ -96,6 +96,53 @@ function placeAt(actor, time) {
     ...spot, distance, moving, run: move.run, spot: move.spot,
     walk: moving ? Math.min(progress(time, move.t, move.t + 0.18), 1 - progress(time, move.t + move.duration - 0.2, move.t + move.duration)) : 0,
   };
+}
+
+/**
+ * Places people, [{ id, x, z }], so that all of them show: inside SAFE_X, and at least
+ * MIN_DISTANCE apart from side to side, so that no head covers another. Everybody keeps his
+ * place in the order and moves as little as possible. More than fit side by side stand in
+ * rows, each in the gaps of the one in front. Returns { id: [x, z] }.
+ */
+export function spreadOut(people) {
+  const [left, right] = SAFE_X;
+  const row = Math.floor((right - left) / MIN_DISTANCE) + 1;
+  const inOrder = (list) => [...list].sort((a, b) => a.x - b.x || b.z - a.z);
+  if (people.length > row) {
+    const front = people.length === row + 1 ? row - 1 : row;
+    const gap = (right - left) / (front - 1);
+    const queue = [...people].sort((a, b) => b.z - a.z);
+    const places = {};
+    for (let depth = 0; queue.length; depth += 1) {
+      const gaps = depth % 2;
+      const line = inOrder(queue.splice(0, front - gaps));
+      const start = -((line.length - 1) / 2) * gap + ((front - gaps - line.length) % 2 ? gap / 2 : 0);
+      line.forEach(({ id }, i) => { places[id] = [start + i * gap, 0.1 - depth * 1.5]; });
+    }
+    return places;
+  }
+  // How far each has to be from the first. Those further back look closer to their neighbors,
+  // so they get more room, as far as there is any.
+  const line = inOrder(people);
+  const extra = line.map(({ z }, i) => (i ? 0.25 * Math.abs(z - line[i - 1].z) : 0));
+  const spare = right - left - (line.length - 1) * MIN_DISTANCE;
+  const share = Math.min(1, spare / Math.max(0.001, extra.reduce((sum, more) => sum + more, 0)));
+  let reach = 0;
+  const offsets = line.map((one, i) => (reach += i ? MIN_DISTANCE + extra[i] * share : 0));
+  // Without these distances, they only have to be in order.
+  const blocks = [];
+  line.forEach((one, i) => {
+    blocks.push({ sum: one.x - offsets[i], members: [one] });
+    const mean = ({ sum, members }) => sum / members.length;
+    while (blocks.length > 1 && mean(blocks.at(-2)) > mean(blocks.at(-1))) {
+      const { sum, members } = blocks.pop();
+      blocks.at(-1).sum += sum;
+      blocks.at(-1).members.push(...members);
+    }
+  });
+  const last = right - reach;
+  const order = blocks.flatMap(({ sum, members }) => members.map((one) => [one, clamp(sum / members.length, left, last)]));
+  return Object.fromEntries(order.map(([{ id, z }, x], i) => [id, [x + offsets[i], z]]));
 }
 
 /**
@@ -246,11 +293,38 @@ export function directEpisode(timed) {
       return actor;
     };
 
+    /**
+     * What to tell everybody, { id: settings }, with the places of all who stand around
+     * changed where they would be too close together or leave the picture.
+     */
+    const withRoom = (told, vehicles = []) => {
+      const people = [];
+      const driving = new Set(vehicles.map(({ driver }) => driver));
+      for (const id of new Set([...Object.keys(stage.actors), ...Object.keys(told)])) {
+        const actor = stage.actors[id];
+        const { at, enter, exit, action } = told[id] ?? {};
+        const gone = actor && actor.to < 1e9 && !enter && action !== 'walk_through_door';
+        if (gone || exit || action === 'leave_through_door' || driving.has(id) || actor?.rides.length) continue;
+        const arriving = enter ?? (action === 'walk_through_door' ? 'door' : null);
+        const place = at ?? (arriving ? (arriving === 'door' && door ? 'back_left' : arriving === 'right' ? 'right' : 'left') : actor?.place ?? actor?.spot ?? 'center');
+        if (['seat', 'bed', 'door'].includes(place)) continue;
+        const [x, z] = at == null && actor && !arriving ? actor.spot : spotOf(place);
+        people.push({ id, x, z });
+      }
+      const places = spreadOut(people);
+      const result = { ...told };
+      for (const { id, x, z } of people) {
+        const moved = Math.hypot(places[id][0] - x, places[id][1] - z) > 0.05;
+        if (moved || (!stage.actors[id] && result[id]?.at == null)) result[id] = { ...result[id], at: places[id] };
+      }
+      return result;
+    };
+
     const ids = Object.entries(scene.actors).filter(([, { enter }]) => !enter).map(([id]) => id);
     const places = GROUPS[Math.min(ids.length, GROUPS.length) - 1] ?? [];
-    for (const [id, settings] of Object.entries(scene.actors)) {
-      direct(id, { at: settings.enter ? undefined : places[ids.indexOf(id)], ...settings }, null, from, !settings.enter);
-    }
+    const starting = withRoom(Object.fromEntries(Object.entries(scene.actors)
+      .map(([id, settings]) => [id, { at: settings.enter ? undefined : places[ids.indexOf(id)], ...settings }])));
+    for (const [id, settings] of Object.entries(starting)) direct(id, settings, null, from, !settings.enter);
 
     scene.beats.forEach((beat, index) => {
       const { start, end: until } = beat;
@@ -260,16 +334,14 @@ export function directEpisode(timed) {
         actor.told = null;
         if (index && ONE_SHOTS.has(actor.actions.at(-1).name) && !beat.actors[actor.id]?.action) change(actor.actions, clock(start), { name: 'idle' });
       }
-      if (!beat.split) for (const [id, settings] of Object.entries(beat.actors)) {
+      // Heard before he was seen: he simply stands there from this shot on.
+      const unseen = beat.speaker && beat.speaker !== 'narrator' && !stage.actors[beat.speaker] && !beat.actors[beat.speaker];
+      const heard = unseen ? { [beat.speaker]: { at: Object.keys(stage.actors).length ? 'right' : 'center' } } : {};
+      if (!beat.split) for (const [id, settings] of Object.entries(withRoom({ ...beat.actors, ...heard }, beat.vehicles))) {
         const actor = direct(id, settings, beat, start, false);
-        if (settings.turn === undefined && actor.turns.at(-1).turn != null && settings.at != null) change(actor.turns, start, { turn: null });
+        if (settings.turn === undefined && actor.turns.at(-1).turn != null && beat.actors[id]?.at != null) change(actor.turns, start, { turn: null });
       }
       const present = Object.values(stage.actors).filter((actor) => actor.from < until && actor.to > start);
-      const speaker = stage.actors[beat.speaker] ?? null;
-      if (beat.speaker && beat.speaker !== 'narrator' && !speaker && !beat.split) {
-        // Heard before he was seen: he simply stands there from this shot on.
-        present.push(appear(beat.speaker, {}, start, present.length ? 'right' : 'center'));
-      }
       const talking = stage.actors[beat.speaker] ?? null;
       const entering = present.find((actor) => actor.entered === start);
 
@@ -278,6 +350,8 @@ export function directEpisode(timed) {
         .sort((a, b) => Math.hypot(a.spot[0] - actor.spot[0], a.spot[1] - actor.spot[1]) - Math.hypot(b.spot[0] - actor.spot[0], b.spot[1] - actor.spot[1]))[0];
       for (const actor of present) {
         let at = actor.told;
+        // Over a shoulder, they have to face each other even while nobody speaks.
+        if (at == null && !talking && beat.camera?.shot === 'over_shoulder') at = partnerOf(actor)?.id;
         if (at == null && talking) at = actor === talking ? partnerOf(actor)?.id ?? 'camera' : talking.id;
         if (at != null && actor.looks.at(-1).at !== at) change(actor.looks, index ? start : -1, { at });
         // Everybody notices the door: heads turn to it, and then follow who comes in.
@@ -352,7 +426,7 @@ export function directEpisode(timed) {
         text: beat.text ?? null, subtitle: beat.subtitle ?? (episode.subtitles && !beat.bubble), bubble: beat.bubble ?? null,
         title: beat.title ?? null, filters: beat.filters,
         split: beat.split?.map((half) => {
-          const settings = { location: 'living_room', timeOfDay: 'day', expression: 'happy', ...half, ...beat.actors[half.who] };
+          const settings = { timeOfDay: 'day', expression: 'happy', ...half, ...beat.actors[half.who] };
           // Nobody walks anywhere in a split picture, so only what can be done on the spot counts.
           return { ...settings, action: HERO_ACTIONS[settings.action] ? settings.action : 'call_phone' };
         }) ?? null,
