@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { applyCamera, cameraAt, EYE_LEVEL } from '../camera/cameraDirector.js';
 import { createDepthOfField } from '../camera/depthOfField.js';
 import { setHairPreview } from '../engine/characterSystem/characterPresets.js';
-import { actionPose, createHeroCharacter, HERO_ACTIONS } from '../engine/characterSystem/heroCharacter.js';
+import { actionPose, createHeroCharacter, HERO_ACTIONS, RIG } from '../engine/characterSystem/heroCharacter.js';
 import { createToonLights, lightSkin } from '../engine/characterSystem/toon.js';
 import { createVehicle, driveVehicle, leaveVehicle, VEHICLE_SCALE } from '../props/vehicles.js';
 import { createClouds, SKY_FAR, STAGE } from '../scene/demoScene.js';
@@ -74,7 +74,9 @@ function createEpisodeScene(timeline, mouth) {
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.radius = 2;
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(130, 96), new THREE.MeshLambertMaterial({ toneMapped: false }));
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(130, 96), new THREE.MeshLambertMaterial({
+    toneMapped: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8, // So that it never shows through roads and rugs.
+  }));
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   const clouds = createClouds();
@@ -239,7 +241,14 @@ function createEpisodeScene(timeline, mouth) {
     let focus;
     if (on === 'vehicle' && state.vehicles.length) {
       const car = state.vehicles.find(({ id }) => id === to) ?? state.vehicles.at(-1);
-      const size = vehicleFor(car).box.getSize(new THREE.Vector3()).multiplyScalar(VEHICLE_SCALE);
+      const vehicle = vehicleFor(car);
+      const size = vehicle.box.getSize(new THREE.Vector3()).multiplyScalar(VEHICLE_SCALE);
+      const hero = vehicle.rider && cast[car.driver]?.hero;
+      // On two wheels the rider towers above the vehicle, and the picture has to hold him too.
+      if (hero) {
+        size.multiplyScalar(hero.height);
+        size.y = Math.max(size.y, (VEHICLE_SCALE * vehicle.rider.hips[0] + RIG.scale * hero.headTop) * hero.height);
+      }
       focus = { id: car.id, x: car.x, y: 0, z: car.z, turn: car.turn, height: 1, vehicle: { length: size.z, height: size.y } };
       return { subjects: [focus], focus, partner: null };
     }

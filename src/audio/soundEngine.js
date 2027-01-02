@@ -12,6 +12,10 @@
 export const SAMPLE_RATE = 48000;
 /** How loud the music stays while somebody speaks. */
 export const DUCKED = 0.55;
+/** The loudness of speech in the mix, -18 dB below full scale. */
+export const VOICE_LEVEL = 0.125;
+/** Under speech no effect gets louder than this share of the voice: 9 dB below it. */
+const EFFECT_ROOM = 0.35;
 
 const TAU = Math.PI * 2;
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
@@ -613,8 +617,39 @@ function duckingCurve(speech, count, silences) {
 }
 
 /**
+ * Keeps effects out of the way of the words: turns down what is too loud while somebody talks,
+ * only as far as needed, so quiet ones stay as they are. Changes `samples`.
+ */
+function makeRoomForWords(samples, speech, rate) {
+  const step = Math.round(rate / 100);
+  const count = Math.ceil(samples.length / step) + 1;
+  const loud = Float32Array.from({ length: count }, (_, i) => {
+    const end = Math.min(samples.length, (i + 1) * step);
+    let sum = 0;
+    for (let at = i * step; at < end; at += 1) sum += samples[at] * samples[at];
+    return Math.sqrt(sum / step);
+  });
+  const wanted = new Float32Array(count).fill(1);
+  for (const [from, to] of speech) {
+    for (let i = Math.max(0, Math.floor((from - 0.05) * 100)); i < Math.min(count, Math.ceil((to + 0.08) * 100)); i += 1) {
+      // The loudest moment nearby counts, so that the level does not flutter with the wave.
+      let peak = 0;
+      for (let near = Math.max(0, i - 4); near <= Math.min(count - 1, i + 4); near += 1) peak = Math.max(peak, loud[near]);
+      if (peak > EFFECT_ROOM * VOICE_LEVEL) wanted[i] = (EFFECT_ROOM * VOICE_LEVEL) / peak;
+    }
+  }
+  // Down within 30 ms before it is needed, and back up within about a quarter of a second.
+  for (let i = count - 2; i >= 0; i -= 1) wanted[i] = Math.min(wanted[i], wanted[i + 1] + 0.3);
+  for (let i = 1; i < count; i += 1) wanted[i] = Math.min(wanted[i], wanted[i - 1] + 0.04);
+  for (let i = 0; i < samples.length; i += 1) {
+    const at = Math.floor(i / step);
+    samples[i] *= wanted[at] + (wanted[at + 1] - wanted[at]) * (i / step - at);
+  }
+}
+
+/**
  * Mixes a soundtrack. `voices` are [{ at, samples }], `effects` are [{ t, name, gain,
- * length }], the music breaks off during `silences`, [from, to], and `speech` lists when somebody talks, [from, to], which ducks the music.
+ * length }], the music breaks off during `silences`, [from, to], and `speech` lists when somebody talks, [from, to], which ducks the music and loud effects.
  * Returns the samples of both channels, which never clip.
  */
 export function mixSoundtrack({
@@ -632,19 +667,26 @@ export function mixSoundtrack({
     channel[i] *= musicVolume * ducking[Math.floor(t * 100)] * edge;
   }
 
-  const add = (samples, at, gain) => {
+  const add = (targets, samples, at, gain, until = duration) => {
     const first = Math.round(at * rate);
-    for (let i = Math.max(0, -first); i < samples.length && first + i < count; i += 1) {
-      for (const channel of channels) channel[first + i] += samples[i] * gain;
+    const last = Math.min(count, Math.round(until * rate));
+    const fading = until < duration ? 0.05 * rate : 0; // Cut off without a click.
+    for (let i = Math.max(0, -first); i < samples.length && first + i < last; i += 1) {
+      const edge = fading ? Math.min(1, (last - first - i) / fading) : 1;
+      for (const target of targets) target[first + i] += samples[i] * gain * edge;
     }
   };
+  const bus = new Float32Array(count); // All effects together.
   const cache = new Map();
   for (const { t, name, gain = 1, length } of effects) {
     const key = `${name}|${length ?? ''}`;
     if (!cache.has(key)) cache.set(key, renderEffect(name, { length, rate }));
-    add(cache.get(key), t, gain * effectVolume);
+    // What still sounds when the silence before a reveal begins, ends there.
+    add([bus], cache.get(key), t, gain * effectVolume, silences.find(([from]) => from > t)?.[0]);
   }
-  for (const { at, samples } of voices) add(samples, at, 1);
+  makeRoomForWords(bus, speech, rate);
+  add(channels, bus, 0, 1);
+  for (const { at, samples } of voices) add(channels, samples, at, 1);
 
   // Loud moments are pressed below full scale instead of cut off.
   const press = (value) => {
@@ -664,7 +706,7 @@ export function mixSoundtrack({
  *   const sound = createSoundEngine({ seed: 'EP-1001' });
  *   sound.playMusic(30, [{ t: 0, mood: 'horror_dark' }]);
  *   sound.play('door_creak');
- *   sound.setSpeaking(true); // Ducks the music.
+ *   sound.setSpeaking(true); // Ducks the music and effects.
  */
 export function createSoundEngine({ seed = 'EP-1001', context = new AudioContext(), musicVolume = 0.35, effectVolume = 0.3 } = {}) {
   const musicGain = context.createGain();
@@ -698,6 +740,7 @@ export function createSoundEngine({ seed = 'EP-1001', context = new AudioContext
     },
     setSpeaking(speaking) {
       musicGain.gain.setTargetAtTime(musicVolume * (speaking ? DUCKED : 1), context.currentTime, speaking ? 0.06 : 0.3);
+      effectGain.gain.setTargetAtTime(effectVolume * (speaking ? EFFECT_ROOM : 1), context.currentTime, speaking ? 0.02 : 0.1);
     },
   };
   return engine;

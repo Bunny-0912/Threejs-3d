@@ -54,6 +54,8 @@ Do not render before step 5 is done.
    - `at` always means the **uploaded** recording, before trimming and speeding up. The script converts it, so `at` stays right when `voiceSpeed` or `autoTrimSilence` changes.
    - Long pauses are trimmed, so silent beats have no room of their own. Put titles `over` a spoken line and entrances under one. To keep the recording's pauses for silent beats, set `"autoTrimSilence": false`.
    - The ranges do not say which words are in them. If the match is unclear, ask the user for the time of each line.
+   A line with `NOISY RECORDING` means background noise. Tell the user which file it is and what the line says, and ask for a clean one if no pauses were trimmed.
+
    Then read "Not planned, so the engine chose by itself" at the end. Plan those shots: what people do, what they feel, the camera. Cuts inside a long beat are normal. Tell the user which shots you left to the engine, and why.
 5. **Show the user the beat table** (time, line, shot and move, actions, sounds, mood) and get a yes, unless they said to go ahead.
 6. **Check the pictures:** `npm run episode -- --sheet`, then look at `episodes/output/sheet.png` and send it to the user. Nobody may be cut off by the edge, no heads may touch, and every place has to be the one in the script. Shots are numbered, so the user can correct them by number.
@@ -158,7 +160,7 @@ Outdoors only the walls, roof and door of `front_yard`, the walls and roof of `s
 | `actors` | `{ "Rafi": { ... } }`, see below. Also brings in somebody new. |
 | `vehicles` | `[{ "type": "taxi", "driver": "Rafi", "direction": "forward" or "backward", "brake": true, "color", "from", "to", "speed", "id" }]` |
 | `door` | `open`, `close`, `slam` |
-| `sfx` | `["pop_ding", { "name": "phone_ring", "at": 0.5, "gain": 0.8, "length": 2 }]` |
+| `sfx` | `["pop_ding", { "name": "phone_ring", "word": "phone", "gain": 0.8, "length": 2 }]`. `word` ties it to a word or phrase of the `text`, `nth` picks a later one of the same, and `at` shifts it by seconds (-0.1 is just before). Without `word`, `at` counts from the start of the beat. Or mark the spot in the `text`: `"Where is my {phone_ring} phone?"` |
 | `vfx` | `["sweat_drop", { "type": "impact_burst", "on": "Rafi", "at": 0.6, "duration": 1 }]`, or a fixed place with `x`, `y`, `z` |
 | `transition` | How this beat begins |
 | `filters`, `mood` | Filters for this beat; music from here on |
@@ -174,6 +176,7 @@ Outdoors only the walls, roof and door of `front_yard`, the walls and roof of `s
 
 - People are kept within x ±2.6 and at least 1.65 apart, so spots move a little when it gets crowded, and those who stand there step aside. Five or more stand in two rows.
 - Places, poses, expressions and props stay until changed. Single moves such as `punch`, `kick`, `jump`, `wave`, `point` and `clap` end with their beat. `lookAt` counts for one beat.
+- In some rooms furniture stands in front of the door, such as in `classroom`, `office`, `police_station` and `science_lab`, and in others with some seeds. Look at the sheet, and give somebody who stays at the door and talks another spot if it hides him.
 - To sit, use `"at": "seat", "action": "sit"`. To lie down, use `"at": "bed", "action": "sleep"`.
 
 ### Done automatically
@@ -183,7 +186,9 @@ Outdoors only the walls, roof and door of `front_yard`, the walls and roof of `s
 - **Fights:** whoever strikes steps up to the `target` (otherwise the one spoken to, or the closest), both face each other, and only the target takes the blow. Nobody walks through anybody.
 - **Body:** moves wind up, strike and settle. Eyes turn first, then the head, then the body. Feet stay locked to the floor. Fear trembles and crouches.
 - **Lens:** the room blurs behind close shots, and over a shoulder the closer person does.
-- **Sound:** at most 5 automatic effects in 20 s and 4 in the first 20 s, steps going first. Yours always stay. Music is at 20% of the voice, effects at 30%.
+- **Sound:** at most 5 automatic effects in 20 s and 4 in the first 20 s, steps going first, plus 3 reactions in any 20 s, phones before faces. Yours always stay. Under speech the music goes down, and no effect gets louder than 9 dB below the voice. Everything still sounding when the silence before a `reveal` begins ends there.
+- **Reactions:** in beats **without** `sfx`, a face that turns `shocked` gasps, `panicked` has a heartbeat, `mindblown` a record scratch, or a sting in dark moods. In funny and happy moods `embarrassed` has a sad trombone, `starstruck` a ding and `victorious` a fanfare, also in `epic_action`. `call_phone` and the first split picture of a call ring, `use_phone` dings. The same one rests for 8 s. `"sfx": []` keeps a beat silent.
+- **Sounds on words:** the time of a word is worked out from the lengths of the words and the pauses heard, not by recognizing speech. `--plan` prints it, such as `phone_ring on "phone" at 2.31`. If the user hears it off, shift it with `at`.
 
 `--plan` ends with a review of pacing, opening, sounds and the turn at 55%. Act on it, or tell the user why not.
 
@@ -213,7 +218,7 @@ PLACE Rafi's kitchen = kitchen, home: Rafi, size: small, wallColor: blue
 
 PART 1 (suspense_mystery)
 SCENE Rafi's kitchen, night
-RAFI (angry, closeup, slow_push_in, at: 2.1): Where is my phone?
+RAFI (angry, closeup, slow_push_in, at: 2.1): Where is my {phone_ring} phone?
 [Mina: walk_through_door, shocked | side_angle_doorway]
 NARRATOR (reveal): Nobody knew.
 ```
@@ -348,7 +353,8 @@ One move a shot, and it still travels at the cut.
 - The hero is in the very first picture. The line of the first 2.5 seconds is a contradiction, and the rule or secret of the story is told by second 6.
 - Shots last 1.0 to 2.3 seconds, joined by hard cuts. Use other transitions only for a change of time or place.
 - At about 55% something physically turns: mark that beat with `"reveal": true` and change the `mood`. Right after it, one slower, cooler moment inside the hero.
-- Sounds: 10 to 15 moments a minute, 2 to 4 in the first 20 seconds, and only what is seen.
+- Tie a sound to its word with `word` whenever the line names what is heard.
+- Sounds: 10 to 15 moments a minute, 2 to 4 in the first 20 seconds, a few more with reactions, and only what is seen.
 - End on a silent face. A thing that stands for a feeling comes back changed.
 - Do not repeat the same shot and move twice in a row. Open each location with `wide`.
 - Save `crash_zoom`, `dolly_zoom`, `dutch_tilt` and `bullet_time_orbit` for the big moments.
@@ -363,7 +369,7 @@ One move a shot, and it still travels at the cut.
 - `src/story/scriptParser.js`: screenplay, checks and timing
 - `src/story/storyDirector.js`: cues for everybody, and `stateAt(time)`
 - `src/story/episodeStage.js`: draws that state in 3D. `overlays.js`: titles, subtitles, filters, effects. `handProps.js`: things in hands
-- `src/story/voiceover.js`: pause trimming, loudness, speech and lips, and which file belongs to which part
+- `src/story/voiceover.js`: pause trimming, background noise, loudness, speech and lips, and which file belongs to which part
 - `src/camera/cameraDirector.js`: every shot and move. `depthOfField.js`: the lens blur
 - `src/audio/soundEngine.js`: music, effects and the mix
 - `src/episode.js`: `window.loadEpisode()`, `window.seek(t)`, `window.captureFrame(t)`

@@ -30,7 +30,7 @@
             { "speaker": "Mina", "to": "Rafi", "text": "আমি কী করে জানব?", "camera": { "shot": "over_shoulder", "move": "handheld_breathe" }, "actors": { "Mina": { "expression": "annoyed" } } },
             { "duration": 3, "mood": "suspense_mystery", "camera": { "shot": "side_angle_doorway" }, "actors": { "Tuni": { "action": "walk_through_door", "at": "back_left", "expression": "guilty", "prop": "phone" } } },
             { "speaker": "Tuni", "to": "Rafi", "text": "এই যে... একটু গেম খেলছিলাম।", "camera": { "shot": "closeup", "move": "slow_push_in" }, "vfx": ["sweat_drop"] },
-            { "speaker": "Rafi", "to": "Tuni", "text": "টুনি!", "reveal": true, "duration": 1.2, "camera": { "shot": "dutch_tilt", "move": "crash_zoom" }, "actors": { "Rafi": { "expression": "angry" } }, "sfx": ["record_scratch"], "vfx": ["anger_vein"] }
+            { "speaker": "Rafi", "to": "Tuni", "text": "টুনি!", "reveal": true, "duration": 1.2, "camera": { "shot": "dutch_tilt", "move": "crash_zoom" }, "actors": { "Rafi": { "expression": "angry" } }, "sfx": [{ "name": "record_scratch", "word": "টুনি" }], "vfx": ["anger_vein"] }
           ]
         }
       ]

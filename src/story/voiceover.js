@@ -1,3 +1,5 @@
+import { VOICE_LEVEL } from '../audio/soundEngine.js';
+
 /*
  * Listens to a recorded voiceover: how loud it is, when somebody speaks, and what the lips
  * do. Works on plain samples, one channel.
@@ -5,7 +7,10 @@
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 const BLOCK = 0.02; // Seconds.
-const TARGET = 0.125; // Loudness of speech in the mix, -18 dB below full scale.
+/** Blocks below this share of the loudest speech are pauses. */
+const QUIET = 0.1;
+/** Background louder than this share of the speech hides pauses, or nearly does: 24 dB below it. */
+const NOISY = 0.063;
 
 /** The loudness (RMS) of each block of samples. */
 function loudnessOf(samples, rate) {
@@ -21,25 +26,66 @@ function loudnessOf(samples, rate) {
 /** The value that a share of all others stay below. */
 const percentile = (values, share) => Float32Array.from(values).sort()[Math.floor((values.length - 1) * share)] ?? 0;
 
+/** Only the middle of a voice, where hum, traffic and hiss are weakest. */
+function voiceBand(samples, rate) {
+  const result = Float32Array.from(samples);
+  for (const [kind, freq] of [['high', 180], ['high', 180], ['low', 3400], ['low', 3400]]) {
+    const share = 1 - Math.exp((-2 * Math.PI * freq) / rate);
+    let low = 0;
+    for (let i = 0; i < result.length; i += 1) {
+      low += share * (result[i] - low);
+      result[i] = kind === 'low' ? low : result[i] - low;
+    }
+  }
+  return result;
+}
+
+/**
+ * How loud the background is, as a share of the speech, and how to tell pauses in spite of it:
+ * { noise, hidden, blocks, limit }. Blocks below `limit` are pauses. In a clean recording they
+ * are simply quiet. In a noisy one they are measured where the voice is strongest, and stand out from
+ * the steady noise. `hidden` is true if the noise is too loud even for that.
+ */
+function findQuiet(samples, rate) {
+  const blocks = loudnessOf(samples, rate);
+  const loud = percentile(blocks, 0.9);
+  const noise = percentile(blocks, 0.05) / loud;
+  // Real noise goes on for a while. The dips between the syllables of a fast speaker do not.
+  let [steady, run] = [0, 0];
+  for (const value of blocks) {
+    run = value < noise * loud * 1.5 ? run + 1 : 0;
+    steady = Math.max(steady, run * BLOCK);
+  }
+  if (noise < NOISY || steady < 0.12) return { noise: Math.min(noise, NOISY / 2), hidden: false, blocks, limit: loud * QUIET };
+  const clear = loudnessOf(voiceBand(samples, rate), rate);
+  const top = percentile(clear, 0.9);
+  const floor = percentile(clear, 0.05) / top;
+  return { noise, hidden: floor > 0.3, blocks: clear, limit: top * Math.max(QUIET, floor * 1.5) };
+}
+
 /**
  * Brings a recording to the same loudness as every other, and measures it. Changes
  * `samples`. Returns { duration, speech, lips(time) }: `speech` are the stretches with
  * words in them, [from, to] in seconds, and lips() gives the mouth, { open, round }.
+ * `noise` is the background's share of the loudness, and `hidden` says that it covers the
+ * pauses. `heard` is the noise, where it was measured before.
  */
-export function analyzeVoice(samples, rate) {
+export function analyzeVoice(samples, rate, heard = null) {
   const loud = percentile(loudnessOf(samples, rate), 0.9);
   if (loud < 1e-4) throw new Error('The voiceover is silent.');
+  const { noise, hidden, blocks, limit } = findQuiet(samples, rate);
+  const background = heard ?? noise;
   // Only the words count, or a recording with long pauses would end up too loud.
-  const words = loudnessOf(samples, rate).filter((value) => value > loud * 0.15);
+  const words = loudnessOf(samples, rate).filter((value) => value > loud * Math.max(0.15, Math.min(0.5, background * 1.5)));
   const average = Math.sqrt(words.reduce((sum, value) => sum + value * value, 0) / words.length);
-  const gain = clamp(TARGET / average, 0.05, 20);
+  const gain = clamp(VOICE_LEVEL / average, 0.05, 20);
   for (let i = 0; i < samples.length; i += 1) samples[i] *= gain;
 
-  const blocks = loudnessOf(samples, rate);
-  const voiced = Math.max(0.008, loud * gain * 0.1);
+  const voiced = Math.max(0.008, loud * gain * Math.max(QUIET, Math.min(0.5, background * 1.8))); // For the lips.
+  const spoken = Math.max(0.008 / gain, limit);
   const speech = [];
   blocks.forEach((value, block) => {
-    if (value < voiced) return;
+    if (value < spoken) return;
     const from = block * BLOCK;
     const last = speech.at(-1);
     // Short gaps are part of a word.
@@ -48,9 +94,12 @@ export function analyzeVoice(samples, rate) {
   });
 
   const window = Math.round(0.045 * rate);
+  const duration = samples.length / rate;
+  // Noise swallows the soft start and end of words, so a little more is kept around them.
+  const spare = noise < NOISY ? 0 : 0.06;
   return {
-    duration: samples.length / rate,
-    speech: speech.filter(([from, to]) => to - from > 0.07),
+    duration, noise, hidden,
+    speech: speech.filter(([from, to]) => to - from > 0.07).map(([from, to]) => [Math.max(0, from - spare), Math.min(duration, to + spare)]),
     lips(time) {
       const start = Math.round(time * rate) - (window >> 1);
       let [sum, crossings, count] = [0, 0, 0];
@@ -110,22 +159,33 @@ function cutOut(samples, rate, cuts) {
  * it. `changeTempo(samples, speed)` has to keep the pitch. Returns what analyzeVoice() does,
  * for the finished `samples`, and
  *
+ * noise, hidden  how loud the background was, and whether it hides the pauses
  * source        the recording as it was uploaded, { duration, speech }
  * timeOf(time)  where a moment of the upload is now, in seconds
  */
 export async function prepareVoice(upload, rate, { autoTrimSilence, voiceSpeed, changeTempo }) {
-  const { duration, speech } = analyzeVoice(upload, rate);
-  const cuts = autoTrimSilence && speech.length ? findCuts(speech, duration) : [];
+  const { duration, speech, noise, hidden } = analyzeVoice(upload, rate);
+  const cuts = autoTrimSilence && speech.length && !hidden ? findCuts(speech, duration) : [];
   const trimmed = cuts.length ? cutOut(upload, rate, cuts) : upload;
   const samples = voiceSpeed === 1 ? trimmed : await changeTempo(trimmed, voiceSpeed);
   const pace = samples.length / trimmed.length;
   const timeOf = (time) => (time - cuts.reduce((sum, [from, to]) => sum + clamp(time - from, 0, to - from), 0)) * pace;
   return {
-    ...analyzeVoice(samples, rate),
+    ...analyzeVoice(samples, rate, noise),
     // Measured before the cuts: the short pauses that are left would be taken for parts of words.
     speech: speech.map((range) => range.map(timeOf)),
-    samples, timeOf, source: { duration, speech },
+    samples, timeOf, source: { duration, speech }, noise, hidden,
   };
+}
+
+/** What the user should know about a recording from prepareVoice(), or null if it is clean. */
+export function noiseWarning({ noise, hidden, files }) {
+  if (noise < NOISY) return null;
+  const name = files.join(' + ');
+  const level = `The background is only ${Math.round(-20 * Math.log10(noise))} dB quieter than the voice.`;
+  return hidden
+    ? `NOISY RECORDING: ${name}. ${level} The pauses cannot be heard through it, so NONE were trimmed, and lips and cuts may be off. Use a clean recording.`
+    : `NOISY RECORDING: ${name}. ${level} Pauses were found with the noise filter and trimmed more carefully, so check the timing. The noise itself stays in the video.`;
 }
 
 /**

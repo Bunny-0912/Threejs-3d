@@ -2,7 +2,7 @@ import { createRandom, DEFAULT_MOOD } from '../audio/soundEngine.js';
 import { BULLET_TIME, EYE_LEVEL, MIN_DISTANCE, SAFE_X } from '../camera/cameraDirector.js';
 import { characterPreset } from '../engine/characterSystem/characterPresets.js';
 import { HERO_ACTIONS, RIG } from '../engine/characterSystem/heroCharacter.js';
-import { REVEAL_PAUSE } from './scriptParser.js';
+import { REVEAL_PAUSE, wordTime } from './scriptParser.js';
 import { BACK_WALL, doorOf, GROUPS, isIndoor, ROADS, SPOTS } from './catalog.js';
 
 /*
@@ -60,6 +60,25 @@ const ACTION_SOUNDS = {
   clap: [['applause', 0]],
   open_door: [['lock_click', 1.1], ['door_creak', 1.6]],
 };
+/**
+ * The sounds of feelings and phones, in beats without `sfx`. `light` is for funny and happy
+ * moments, `dark` for all others, and a list of moods says where else the light one fits.
+ */
+const REACTION_SOUNDS = {
+  shocked: { light: 'shock_gasp', dark: 'shock_gasp' },
+  mindblown: { light: 'record_scratch', dark: 'suspense_sting' },
+  panicked: { light: 'heartbeat_fast', dark: 'heartbeat_fast', gain: 0.7, length: 1.5 },
+  victorious: { light: 'victory_fanfare', moods: ['epic_action'] },
+  embarrassed: { light: 'sad_trombone' },
+  starstruck: { light: 'pop_ding' },
+  call_phone: { light: 'phone_ring', dark: 'phone_ring', length: 1 },
+  use_phone: { light: 'text_ding', dark: 'text_ding' },
+};
+/** A phone in use is seen by everybody, so it goes before the faces. */
+const PHONES = ['phone_ring', 'text_ding'];
+const LIGHT_MOODS = ['comedy_playful', 'happy_upbeat'];
+/** The same reaction is not heard again for this long, in seconds. */
+const REACTION_REST = 8;
 /** Blows, in seconds into the action, and what they do to whoever they are aimed at. */
 const BLOWS = { punch: 0.59, kick: 0.4 };
 const HIT_AT = 0.16; // When hit_react takes the blow.
@@ -73,6 +92,8 @@ const QUIET = ['footsteps_walk', 'footsteps_run', 'lock_click', 'whoosh_fast', '
 /** At most this many moments with effects: within any 20 seconds, and within the first 20. */
 const SOUNDS_IN_20S = 5;
 const SOUNDS_AT_START = 4;
+/** And this many more with nothing but a feeling or a phone, within any 20 seconds. */
+const REACTIONS_IN_20S = 3;
 
 /** Shots last this long, in seconds. */
 const SHOT = { shortest: 1, usual: 1.7, longest: 2.3 };
@@ -218,24 +239,29 @@ function coverBeat({ camera, start, until, pauses, talking, partner, entering, p
 
 /**
  * Leaves out sounds until there are only a few a minute. Those that the storyboard asks for
- * always stay, and of the rest the blows and doors before the footsteps.
+ * always stay, and of the rest the blows come first and the footsteps last. Reactions have
+ * places of their own, so they never silence a door or a car, nor the other way around.
  */
 function keepSparse(sounds, silences) {
   const kept = [];
   const moments = []; // Effects within a third of a second make one.
-  const order = (cue) => (cue.asked ? 0 : IMPACTS[cue.name] ? 1 : QUIET.includes(cue.name) ? 3 : 2);
+  const reactions = []; // The moments with nothing but a reaction.
+  const order = (cue) => (cue.asked ? 0 : IMPACTS[cue.name] ? 1 : cue.reaction ? (PHONES.includes(cue.name) ? 4 : 5) : QUIET.includes(cue.name) ? 3 : 2);
   for (const cue of [...sounds].sort((a, b) => order(a) - order(b) || a.t - b.t)) {
-    const known = moments.some((t) => Math.abs(t - cue.t) < 0.35);
+    const own = cue.reaction ? reactions : moments;
+    const known = [...moments, ...reactions].some((t) => Math.abs(t - cue.t) < 0.35);
     if (!cue.asked) {
+      if (cue.reaction && kept.some(({ name, t }) => name === cue.name && Math.abs(t - cue.t) < REACTION_REST)) continue;
       if (silences.some(([from, to]) => cue.t >= from - 0.05 && cue.t < to)) continue;
-      const near = (from, to) => moments.filter((t) => t >= from && t < to).length;
-      const crowded = [0, 5, 10, 15].some((back) => near(cue.t - back, cue.t - back + 20) >= SOUNDS_IN_20S) || (cue.t < 20 && near(0, 20) >= SOUNDS_AT_START);
+      const [most, first] = cue.reaction ? [REACTIONS_IN_20S, REACTIONS_IN_20S] : [SOUNDS_IN_20S, SOUNDS_AT_START];
+      const near = (from) => own.filter((t) => t >= from && t < from + 20).length;
+      const crowded = [...own, cue.t].some((from) => from <= cue.t && cue.t < from + 20 && near(from) >= most) || (cue.t < 20 && near(0) >= first);
       if (!known && crowded) continue;
     }
-    if (!known) moments.push(cue.t);
+    if (!known) own.push(cue.t);
     kept.push(cue);
   }
-  return kept.sort((a, b) => a.t - b.t).map(({ asked, ...cue }) => cue);
+  return kept.sort((a, b) => a.t - b.t).map(({ asked, reaction, ...cue }) => cue);
 }
 
 /**
@@ -260,7 +286,8 @@ export function directEpisode(timed) {
   const sounds = [];
   const moods = [];
   const silences = []; // Before reveals and punchlines.
-  const pauses = (timed.voices ?? []).flatMap(({ at, speech = [] }) => speech.map(([from]) => at + from)); // Where words begin.
+  const speech = (timed.voices ?? []).flatMap(({ at, speech: ranges = [] }) => ranges.map(([from, to]) => [at + from, at + to]));
+  const pauses = speech.map(([from]) => from); // Where words begin.
   const windows = []; // Of bullet time.
 
   for (const part of episode.parts) for (const scene of part.scenes) for (const beat of scene.beats) {
@@ -295,6 +322,14 @@ export function directEpisode(timed) {
     scenes.push(stage);
     const sceneIndex = scenes.length - 1;
     const sound = (t, name, more = {}) => sounds.push({ t, name, asked: false, ...more });
+    /** What a feeling or a phone sounds like in the music's mood, if anything. */
+    const react = (t, name, beat) => {
+      const reaction = REACTION_SOUNDS[name];
+      if (!reaction || !beat || beat.sfx) return;
+      const { mood } = moods.at(-1);
+      const heard = LIGHT_MOODS.includes(mood) || reaction.moods?.includes(mood) ? reaction.light : reaction.dark;
+      if (heard) sound(t, heard, { gain: reaction.gain, length: reaction.length, reaction: true });
+    };
     const swing = (t, open, { creak = true, slam = false } = {}) => {
       const last = stage.door.at(-1);
       if (last.open === open) return;
@@ -414,6 +449,7 @@ export function directEpisode(timed) {
 
       const standing = ['head_turn', 'pop_bounce', 'drive_forward'].includes(action) ? 'idle' : action;
       if (standing && (standing !== actor.actions.at(-1).name || ONE_SHOTS.has(standing))) {
+        react(actAt + 0.1, standing, beat);
         change(actor.actions, clock(actAt), { name: standing });
         const until = beat?.end ?? t + 0.01;
         if (!beat?.sfx) for (let again = 0; later(actAt, again) < until; again += PERIODS[standing] ?? Infinity) {
@@ -425,7 +461,10 @@ export function directEpisode(timed) {
         actor.acted = actAt;
       }
       if (settings.expression) {
-        if (actor.faces.at(-1).expression !== settings.expression && !first) actor.pops.push(t);
+        if (actor.faces.at(-1).expression !== settings.expression && !first) {
+          actor.pops.push(t);
+          react(t + 0.05, settings.expression, beat);
+        }
         change(actor.faces, first ? -1 : t, { expression: settings.expression });
       }
       if (settings.prop !== undefined) change(actor.props, first ? -1 : t, { prop: settings.prop === 'none' ? null : settings.prop });
@@ -493,6 +532,7 @@ export function directEpisode(timed) {
     scene.beats.forEach((beat, index) => {
       const { start, end: until } = beat;
       const length = until - start;
+      if (beat.mood || (index === 0 && scene === part.scenes[0])) moods.push({ t: start, mood: beat.mood ?? part.mood ?? moods.at(-1)?.mood ?? DEFAULT_MOOD });
       // What the last beat asked for only once is over.
       for (const actor of Object.values(stage.actors)) {
         actor.told = null;
@@ -554,6 +594,7 @@ export function directEpisode(timed) {
           if (!beat.actors[actor.id]?.expression && length > 0.5) {
             const before = actor.faces.at(-1).expression;
             change(actor.faces, start + 0.45, { expression: 'shocked' });
+            react(start + 0.5, 'shocked', beat);
             actor.pops.push(start + 0.45);
             if (length > 2.6) change(actor.faces, start + 2.4, { expression: before });
           }
@@ -594,9 +635,11 @@ export function directEpisode(timed) {
         }
       }
 
-      for (const { name, at, gain, length: lasts } of beat.sfx ?? []) sound(start + at, name, { gain, length: lasts, asked: true });
+      for (const { name, at, gain, length: lasts, before, word } of beat.sfx ?? []) {
+        const from = before == null ? start : wordTime(beat, before, speech);
+        sound(Math.max(0, from + at), name, { gain, length: lasts, asked: true, ...(word && { word }) });
+      }
       if (beat.reveal) silences.push([start - REVEAL_PAUSE, start]);
-      if (beat.mood || (index === 0 && scene === part.scenes[0])) moods.push({ t: start, mood: beat.mood ?? part.mood ?? moods.at(-1)?.mood ?? DEFAULT_MOOD });
 
       // The camera, as asked for or the next of a few that suit the moment.
       const camera = { ...beat.camera };
@@ -633,6 +676,13 @@ export function directEpisode(timed) {
         people: present.filter(({ rides }) => !rides.length).map(({ id }) => id).filter((id) => !camera.with || camera.with.includes(id)),
         whole: episode.pace !== 'fast' || beat.split || camera.hold || beat.title?.style === 'card' || (beat.title && !beat.title.style),
       });
+      // The phone rings when the picture first splits for a call, and faces may react during it.
+      for (const half of beat.split ?? []) {
+        const before = scene.beats[index - 1]?.split?.find(({ who }) => who === half.who);
+        const { action, expression } = { ...half, ...beat.actors[half.who] };
+        if (!before && (action ?? 'call_phone') === 'call_phone') react(start + 0.1, 'call_phone', beat);
+        if (before && expression !== before.expression) react(start + 0.05, expression, beat);
+      }
       const split = beat.split?.map((half) => {
         const settings = { timeOfDay: 'day', expression: 'happy', ...half, ...beat.actors[half.who] };
         // Nobody walks anywhere in a split picture, so only what can be done on the spot counts.

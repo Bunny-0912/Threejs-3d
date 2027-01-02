@@ -15,7 +15,7 @@ import { designFacts } from '../src/scenes/locations.js';
 import { checkEpisode, FORMATS, parseScript, timeEpisode } from '../src/story/scriptParser.js';
 import { createStateFile } from './episodeState.mjs';
 import { directEpisode } from '../src/story/storyDirector.js';
-import { matchVoiceovers, prepareVoice } from '../src/story/voiceover.js';
+import { matchVoiceovers, noiseWarning, prepareVoice } from '../src/story/voiceover.js';
 
 /*
  * Films an episode without a screen. Run it from anywhere:
@@ -221,7 +221,7 @@ function printPlan(timeline, voices) {
   for (const { part, from, to } of timeline.parts) {
     console.log(`\nPart ${part}: ${(from / timeline.fps).toFixed(2)} to ${(to / timeline.fps).toFixed(2)} s, ${to - from} frames`);
     for (const beat of timeline.beats.filter((item) => item.part === part)) {
-      const sounds = timeline.sounds.filter(({ t }) => t >= beat.from && t < beat.to).map(({ name }) => name);
+      const sounds = timeline.sounds.filter(({ t }) => t >= beat.from && t < beat.to).map(({ name, word, t }) => (word ? `${name} on "${word}" at ${t.toFixed(2)}` : name));
       console.log(`  ${String(timeline.beats.indexOf(beat) + 1).padStart(4)}  ${beat.from.toFixed(2).padStart(7)}  ${(beat.to - beat.from).toFixed(2).padStart(5)} s  ${timeline.scenes[beat.scene].location}  ${beat.camera.shot} + ${beat.camera.move}  ${[
         beat.reveal && '(0.3 s of silence before)', beat.transition !== 'cut' && `<${beat.transition}>`,
         // A line that runs through several shots is printed once.
@@ -301,8 +301,8 @@ function printReview({ beats, scenes, sounds, moods, silences, duration, hero, c
   const rate = (moments.length / duration) * 60;
   const early = moments.filter((t) => t < 20).length;
   console.log(`  Sounds: ${moments.length} moments, ${rate.toFixed(1)} a minute, ${early} in the first 20 s. Silent pauses before reveals: ${silences.length}`);
-  if (duration > 30 && (rate > 15.5 || rate < 8)) advice.push(`${rate.toFixed(0)} sounds a minute. Aim for 10 to 15, each for something that is seen.`);
-  if (early > 4) advice.push(`${early} sounds in the first 20 s. Keep 2 to 4.`);
+  if (duration > 30 && (rate > 24 || rate < 8)) advice.push(`${rate.toFixed(0)} sounds a minute. Aim for 10 to 15, and up to 24 with reactions, each for something that is seen.`);
+  if (early > 7) advice.push(`${early} sounds in the first 20 s. Keep 2 to 4, and up to 3 reactions.`);
 
   const [from, to] = [duration * 0.47, duration * 0.63];
   const turns = [...silences.map(([, t]) => t), ...moods.slice(1).map(({ t }) => t)].some((t) => t > from && t < to);
@@ -484,11 +484,15 @@ async function main() {
   console.log(`${path.relative(process.cwd(), file)}: "${episode.title}", seed ${episode.seed}, ${episode.parts.length} part(s), ${timeline.duration.toFixed(2)} s at ${size.join('x')}`);
   const silent = episode.parts.filter(({ part }) => !voices.some(({ parts }) => parts.includes(part))).map(({ part }) => part);
   if (silent.length) console.warn(`Warning: no voiceover for part ${silent.join(', ')}. Its timing follows the text. Put the recording in episodes/, such as part${silent[0]}.mp3.`);
+  // Said again at the end of the plan, where it cannot be missed.
+  const noisy = recordings.map(noiseWarning).filter(Boolean);
+  for (const warning of noisy) console.warn(`\n!!! ${warning}`);
   if (options.plan) {
     printPlan(timeline, voices);
     printDesigns(designs, timeline);
     printUnplanned(timeline);
     printReview(timeline, episode);
+    for (const warning of noisy) console.warn(`\n!!! ${warning}`);
     return;
   }
   // From the first pictures on, this story keeps its designs. Test sheets and drafts leave no trace.

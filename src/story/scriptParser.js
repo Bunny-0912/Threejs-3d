@@ -42,7 +42,8 @@ const listOf = (value) => (value == null ? [] : Array.isArray(value) ? value : [
  *   NARRATOR: Nobody knew.
  *
  * Words in brackets may be any names from the catalog, in any order. In a stage direction,
- * `|` separates what a character does from everything else.
+ * `|` separates what a character does from everything else. A sound in braces inside a line,
+ * "Where is my {phone_ring} phone?", is heard with the word behind it.
  */
 export function parseScript(text) {
   const episode = { title: '', cast: {}, parts: [] };
@@ -353,9 +354,16 @@ export function checkEpisode(source) {
         beat.filters = listOf(beat.filters);
         beat.filters.forEach((name) => check(where, 'filter', name));
         if (beat.sfx != null) beat.sfx = listOf(beat.sfx).map((cue) => ({ at: 0, ...(typeof cue === 'string' ? { name: cue } : cue) }));
+        takeCues(beat);
         beat.sfx?.forEach((cue) => {
+          checkKeys(`${where} sfx`, cue, ['name', 'at', 'gain', 'length', 'word', 'nth', 'before']);
           check(where, 'sfx', cue.name);
           if (!cue.name) report(where, 'a sound effect needs a "name"');
+          if (!Number.isFinite(cue.at)) report(where, `"at" of ${cue.name} must be a number of seconds`);
+          if (cue.word == null || cue.before != null) return;
+          const found = findWord(beat.text, cue.word, cue.nth);
+          if (found < 0) report(where, `the sound ${cue.name} waits for "${cue.word}"${cue.nth > 1 ? ` number ${cue.nth}` : ''}, which is not in the text "${beat.text ?? ''}"`);
+          else cue.before = found;
         });
         beat.vfx = listOf(beat.vfx).map((cue) => ({ at: 0, ...(typeof cue === 'string' ? { type: cue } : cue) }));
         beat.vfx.forEach((cue) => {
@@ -389,13 +397,80 @@ export function checkEpisode(source) {
   return episode;
 }
 
+/* ------------------------------ Sounds on words --------------------------- */
+
+const wordsOf = (text) => (text ?? '').split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word));
+const plain = (word) => word.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]/gu, '');
+
+/**
+ * Takes marks such as {phone_ring} out of a beat's text, and makes sounds of them that are
+ * heard with the word behind the mark. `before` is how many words come first.
+ */
+function takeCues(beat) {
+  if (!/\{\w+\}/.test(beat.text ?? '')) return;
+  let text = '';
+  const pieces = beat.text.split(/\{(\w+)\}/);
+  pieces.forEach((piece, i) => {
+    if (i % 2) (beat.sfx ??= []).push({ name: piece, at: 0, before: wordsOf(text).length });
+    else text += piece;
+  });
+  beat.text = text.replace(/\s+/g, ' ').replace(/ ([,.!?।;:])/g, '$1').trim();
+  for (const cue of beat.sfx) if (cue.before != null) cue.word = wordsOf(beat.text)[cue.before] ?? 'the end';
+}
+
+/** Which word of a text the `nth` "phone" or "my phone" is, or -1. "phone" also finds "phones". */
+function findWord(text, wanted, nth = 1) {
+  const words = wordsOf(text).map(plain);
+  const parts = wordsOf(String(wanted)).map(plain);
+  if (!parts.length) return -1;
+  for (const same of [(a, b) => a === b, (a, b) => a.startsWith(b)]) {
+    const found = words.flatMap((_, i) => (parts.every((part, j) => words[i + j] != null && same(words[i + j], part)) ? [i] : []));
+    if (found[nth - 1] != null) return found[nth - 1];
+  }
+  return -1;
+}
+
+/**
+ * When a beat's speaker gets to a word, in seconds of the video. `before` is how many words
+ * come first, and `speech` is when somebody is heard, [from, to]. Nobody listens to the words
+ * themselves: their lengths and the pauses between them tell where each one is.
+ */
+export function wordTime(beat, before, speech) {
+  const words = wordsOf(beat.text);
+  const weigh = (list) => list.reduce((sum, word) => sum + letterTime(word) + 0.04, 0);
+  const heard = speech.map(([from, to]) => [Math.max(from, beat.start), Math.min(to, beat.end)]).filter(([from, to]) => to - from > 0.08);
+  const ranges = heard.length ? heard : [[beat.start, Math.min(beat.end, beat.start + speakingTime(beat.text))]];
+  // The phrases between commas and full stops, and the first word of each.
+  const firsts = words.flatMap((_, i) => (!i || /[.!?।…,;:—]["'”’)]*$/.test(words[i - 1]) ? [i] : []));
+  const at = (list, ahead, all) => {
+    let left = all ? (ahead / all) * list.reduce((sum, [from, to]) => sum + to - from, 0) : 0;
+    for (const [from, to] of list) {
+      if (left < to - from - 1e-6) return from + left;
+      left -= to - from;
+    }
+    return list.at(-1)[1];
+  };
+  if (firsts.length === ranges.length) { // Every phrase is one stretch of the voice.
+    const phrase = Math.max(0, firsts.findLastIndex((first) => first <= before));
+    const own = words.slice(firsts[phrase], firsts[phrase + 1]);
+    return at([ranges[phrase]], weigh(words.slice(firsts[phrase], before)), weigh(own));
+  }
+  const guess = at(ranges, weigh(words.slice(0, before)), weigh(words));
+  if (!firsts.includes(before)) return guess;
+  // A phrase starts right after a pause.
+  const onset = ranges.map(([from]) => from).sort((a, b) => Math.abs(a - guess) - Math.abs(b - guess))[0];
+  return Math.abs(onset - guess) < 0.5 ? onset : guess;
+}
+
 /* ---------------------------------- Timing -------------------------------- */
+
+/** The time the letters of a text take. Bangla vowel signs count half. */
+const letterTime = (text) => ((text.match(/[\p{L}\p{N}]/gu) ?? []).length + (text.match(/\p{M}/gu) ?? []).length * 0.5) * 0.08;
 
 /** How long it takes to say something, in seconds. Used in proportion to a recording. */
 export function speakingTime(text = '') {
-  const letters = (text.match(/[\p{L}\p{N}]/gu) ?? []).length + (text.match(/\p{M}/gu) ?? []).length * 0.5; // Bangla vowel signs.
   const pauses = (text.match(/[.!?।…,;—]/g) ?? []).length;
-  return Math.max(0.7, letters * 0.08 + pauses * 0.18 + 0.2);
+  return Math.max(0.7, letterTime(text) + pauses * 0.18 + 0.2);
 }
 
 /** The natural length of a beat. `fixed` ones keep it when the rest is stretched. */
