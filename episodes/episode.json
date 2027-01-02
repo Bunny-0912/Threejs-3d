@@ -1,0 +1,426 @@
+{
+  "title": "The Countdown",
+  "seed": "EP-3001",
+  "format": "16:9",
+  "hero": "You",
+  "cast": {
+    "You": {"character": "hero"},
+    "Girl": {"character": "younger_sister"},
+    "Mother": {"character": "mom"},
+    "Man": {"character": "businessman"},
+    "Granny": {"character": "grandma"},
+    "Cashier": {"character": "elder_sister"},
+    "Red": {"character": "friend_red"},
+    "Purple": {"character": "friend_purple"},
+    "Driver": {"character": "delivery_boy"},
+    "Neighbor": {"character": "male_teacher"},
+    "Friend": {"character": "friend_blue"}
+  },
+  "homes": {
+    "You": {},
+    "Friend": {}
+  },
+  "places": {
+    "Corner supermarket": {"location": "supermarket", "props": {"hide": ["shopping_cart"], "add": [{"type": "mirror", "at": [-2.45, -5.7], "y": 0.15, "w": 1.7, "h": 3.9}]}}
+  },
+  "parts": [
+    {
+      "mood": "suspense_mystery",
+      "voiceover": "voiceover.mp3",
+      "scenes": [
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"You": {"at": [0, -2.6], "expression": "happy"}, "Man": {"at": [-1.66, 0], "expression": "bored"}, "Granny": {"at": "door", "expression": "happy"}, "Mother": {"at": [2.5, -1], "expression": "happy"}, "Cashier": {"at": "seat", "expression": "happy", "action": "sit"}},
+          "beats": [
+            {"speaker": "narrator", "text": "Imagine walking through a crowded supermarket...", "at": 0.05, "camera": {"shot": "wide", "move": "floor_rise", "on": "You", "hold": true}, "actors": {"You": {"action": "walk_toward_camera"}}, "sfx": []},
+            {"speaker": "narrator", "text": "And suddenly, you notice something strange.", "at": 3.02, "camera": {"shot": "closeup", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "shocked", "action": "head_turn", "lookAt": "Man"}}}
+          ]
+        },
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"Man": {"at": [-2.4, 0.1], "expression": "bored"}, "Mother": {"at": [0, 0.1], "expression": "happy"}, "Red": {"at": [2.4, 0.1], "expression": "smug"}, "Granny": {"at": [-1.3, -1.6], "expression": "happy"}, "Purple": {"at": [1.3, -1.6], "expression": "excited"}},
+          "beats": [
+            {"speaker": "narrator", "text": "There's a countdown floating above every person's head.", "at": 6.07, "camera": {"shot": "wide", "move": "slow_push_in", "hold": true}, "actors": {"Man": {"countdown": "42 YEARS"}, "Mother": {"countdown": "51 YEARS"}, "Red": {"countdown": "63 YEARS"}, "Granny": {"countdown": "11 MONTHS"}, "Purple": {"countdown": "70 YEARS"}}, "sfx": [{"name": "pop_ding", "word": "countdown"}]},
+            {"speaker": "narrator", "text": "Not their age.", "at": 9.39, "camera": {"shot": "closeup", "move": "slow_push_in", "on": "Red", "hold": true}, "actors": {"Red": {"lookAt": "camera"}}},
+            {"speaker": "narrator", "text": "Not their birthday.", "at": 10.67, "camera": {"shot": "closeup", "move": "pan_slide", "on": "Purple", "hold": true}, "actors": {"Purple": {"expression": "happy"}}}
+          ]
+        },
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"You": {"at": [0.9, 0.2], "expression": "shocked"}, "Man": {"at": [-1.2, -0.6], "expression": "bored", "countdown": "42 YEARS"}},
+          "beats": [
+            {"speaker": "narrator", "text": "The exact time they have left to live.", "at": 12.09, "camera": {"shot": "closeup", "move": "dolly_zoom", "on": "You", "hold": true}, "actors": {"You": {"expression": "panicked", "lookAt": "Man"}}},
+            {"speaker": "narrator", "text": "You look at the first person.", "at": 14.81, "camera": {"shot": "over_shoulder", "move": "focus_pull", "on": "Man", "to": "You", "hold": true}, "actors": {"You": {"expression": "suspicious"}}},
+            {"speaker": "narrator", "text": "Forty-two years.", "at": 16.4, "camera": {"shot": "closeup", "move": "slow_push_in", "on": "Man", "hold": true}, "actors": {"Man": {"expression": "yawning", "lookAt": "camera"}}}
+          ]
+        },
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"You": {"at": [-0.9, 0.2], "expression": "suspicious"}, "Granny": {"at": [1.2, -0.6], "expression": "happy", "countdown": "11 MONTHS"}},
+          "beats": [
+            {"speaker": "narrator", "text": "You turn toward an elderly woman.", "at": 17.79, "camera": {"shot": "medium", "move": "pan_slide", "on": "You", "hold": true}, "actors": {"You": {"expression": "suspicious", "action": "head_turn", "lookAt": "Granny"}, "Granny": {"action": "wave"}}},
+            {"speaker": "narrator", "text": "Eleven months.", "at": 19.67, "camera": {"shot": "closeup", "move": "slow_push_in", "on": "Granny", "hold": true}, "actors": {"Granny": {"expression": "happy", "lookAt": "camera"}}}
+          ]
+        },
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"You": {"at": [2.4, 0], "expression": "suspicious"}, "Cashier": {"at": "seat", "expression": "happy", "action": "sit", "countdown": "7 DAYS"}},
+          "beats": [
+            {"speaker": "narrator", "text": "Then you look at the cashier.", "at": 20.87, "camera": {"shot": "medium", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "shocked", "lookAt": "Cashier"}}},
+            {"speaker": "narrator", "text": "Seven days.", "at": 22.5, "camera": {"shot": "closeup", "move": "slow_push_in", "on": "Cashier", "with": ["Cashier"], "hold": true}, "actors": {"Cashier": {"expression": "bored", "lookAt": "camera"}}}
+          ]
+        },
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"You": {"at": [1.2, 0.4], "expression": "suspicious"}, "Girl": {"at": "door", "expression": "happy", "countdown": {"text": "4:40", "color": "red"}}},
+          "beats": [
+            {"speaker": "narrator", "text": "But suddenly...", "at": 23.68, "camera": {"shot": "closeup", "move": "crash_zoom", "on": "You", "hold": true}, "actors": {"You": {"expression": "shocked", "lookAt": "Girl"}}},
+            {"speaker": "narrator", "text": "your eyes stop at a little girl", "at": 24.71, "camera": {"shot": "wide", "move": "slow_push_in", "on": "Girl", "with": ["Girl", "You"], "hold": true}},
+            {"speaker": "narrator", "text": "standing near the automatic entrance.", "at": 26.26, "camera": {"shot": "medium", "move": "arc_orbit", "on": "Girl", "hold": true}, "actors": {"Girl": {"action": "wave"}}},
+            {"speaker": "narrator", "text": "Above her head, glowing red numbers are counting down.", "at": 28.39, "camera": {"shot": "low_angle", "move": "slow_push_in", "on": "Girl", "hold": true}, "actors": {"Girl": {"expression": "excited"}}, "sfx": [{"name": "clock_tick", "word": "counting", "length": 1.5}]},
+            {"speaker": "narrator", "text": "Four minutes and thirty-two seconds.", "at": 31.92, "camera": {"shot": "closeup", "move": "slow_push_in", "on": "Girl", "hold": true}, "actors": {"Girl": {"expression": "happy", "countdown": {"text": "4:33", "color": "red"}, "lookAt": "camera"}}, "reveal": true, "sfx": [{"name": "suspense_sting"}]},
+            {"speaker": "narrator", "text": "Four minutes?", "at": 34.82, "camera": {"shot": "closeup", "move": "crash_zoom", "on": "You", "hold": true}, "actors": {"You": {"expression": "panicked"}}},
+            {"speaker": "narrator", "text": "That's all she has left?", "at": 35.95, "camera": {"shot": "medium", "move": "dolly_zoom", "on": "Girl", "hold": true}, "actors": {"Girl": {"action": "clap"}}, "sfx": []},
+            {"speaker": "narrator", "text": "You blink. You rub your eyes.", "at": 37.67, "camera": {"shot": "closeup", "move": "focus_pull", "on": "You", "hold": true}, "actors": {"You": {"expression": "hypnotized", "action": "head_turn", "lookAt": "camera"}}}
+          ]
+        },
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"Mother": {"at": [-2.4, 0.1], "expression": "happy", "countdown": "51 YEARS"}, "Red": {"at": [-0.8, 0.1], "expression": "smug", "countdown": "63 YEARS"}, "Man": {"at": [0.8, 0.1], "expression": "annoyed", "countdown": "42 YEARS"}, "Purple": {"at": [2.4, 0.1], "expression": "excited", "countdown": "70 YEARS"}},
+          "beats": [
+            {"speaker": "narrator", "text": "But the numbers don't disappear.", "at": 39.88, "camera": {"shot": "wide", "move": "arc_orbit", "hold": true}, "actors": {"Man": {"action": "use_phone"}, "Purple": {"action": "think_pose"}}, "sfx": []},
+            {"speaker": "narrator", "text": "In fact, you can see them above everyone.", "at": 41.84, "camera": {"shot": "closeup", "move": "group_reaction_pan", "on": "Mother", "hold": true}, "actors": {"Mother": {"expression": "relieved"}, "Red": {"expression": "bored"}}}
+          ]
+        },
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"Man": {"at": [-2.4, 0.1], "expression": "bored", "countdown": "42 YEARS"}, "Mother": {"at": [0, 0.1], "expression": "happy", "countdown": "51 YEARS"}, "Red": {"at": [2.4, 0.1], "expression": "smug", "countdown": "63 YEARS"}, "Granny": {"at": [-1.3, -1.6], "expression": "happy", "countdown": "11 MONTHS"}, "Purple": {"at": [1.3, -1.6], "expression": "excited", "countdown": "70 YEARS"}},
+          "beats": [
+            {"speaker": "narrator", "text": "Every single person in the supermarket has a countdown.", "at": 44.62, "camera": {"shot": "wide", "move": "drone_orbit", "hold": true}, "actors": {"Man": {"expression": "suspicious", "action": "think_pose"}, "Red": {"action": "use_phone"}}, "sfx": []}
+          ]
+        },
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"You": {"at": [0.2, 0.3], "expression": "shocked"}},
+          "beats": [
+            {"speaker": "narrator", "text": "You have absolutely no idea what's happening.", "at": 47.84, "camera": {"shot": "closeup", "move": "dolly_zoom", "on": "You", "hold": true}, "actors": {"You": {"expression": "mindblown", "lookAt": "camera"}}}
+          ]
+        },
+        {
+          "location": "city_street",
+          "timeOfDay": "day",
+          "actors": {"You": {"at": "far_left", "expression": "happy", "prop": "phone"}},
+          "beats": [
+            {"speaker": "narrator", "text": "Just a few minutes ago, everything was completely normal.", "at": 50.87, "camera": {"shot": "medium", "move": "follow_track", "on": "You", "hold": true}, "actors": {"You": {"at": [1.5, 0.1], "speed": 1.5}}, "transition": "eye_dive", "mood": "happy_upbeat", "filters": ["flashback_sepia"]},
+            {"speaker": "narrator", "text": "You were walking down the street...", "at": 54.09, "camera": {"shot": "wide", "move": "pan_slide", "on": "You", "hold": true}, "actors": {"You": {"at": [-1.5, 0.4], "speed": 2}}, "vehicles": [{"type": "sedan"}], "sfx": [], "filters": ["flashback_sepia"]},
+            {"speaker": "narrator", "text": "When suddenly, a powerful flash of lightning", "at": 55.62, "camera": {"shot": "low_angle", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "shocked", "action": "idle"}}, "mood": "suspense_mystery", "vfx": [{"type": "lightning_flash", "at": 1.35, "duration": 0.9}], "sfx": [{"name": "explosion", "word": "lightning", "at": 0.05}], "filters": ["flashback_sepia"]},
+            {"speaker": "narrator", "text": "lit up the sky.", "at": 57.91, "camera": {"shot": "wide", "move": "camera_shake", "on": "You", "hold": true}, "actors": {"You": {"expression": "panicked", "action": "block"}}, "vfx": [{"type": "lightning_flash", "at": 0.1, "duration": 0.9}], "sfx": [], "filters": ["flashback_sepia"]},
+            {"speaker": "narrator", "text": "Your phone went completely black.", "at": 59.18, "camera": {"shot": "medium", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "annoyed", "action": "use_phone"}}, "sfx": [{"name": "lock_click", "word": "black"}], "filters": ["flashback_sepia"]},
+            {"speaker": "narrator", "text": "A strange wave of dizziness hit you...", "at": 61.36, "camera": {"shot": "dutch_tilt", "move": "arc_orbit", "on": "You", "hold": true}, "actors": {"You": {"expression": "hypnotized", "action": "idle", "prop": "none"}}, "sfx": [{"name": "dizzy_birds", "word": "dizziness"}], "filters": ["flashback_sepia"]},
+            {"speaker": "narrator", "text": "And you collapsed.", "at": 63.76, "camera": {"shot": "wide", "move": "camera_shake", "on": "You", "hold": true}, "actors": {"You": {"action": "fall"}}, "sfx": [{"name": "slam_thud", "word": "collapsed", "at": 0.2}], "filters": ["flashback_sepia"]}
+          ]
+        },
+        {
+          "location": "city_street",
+          "timeOfDay": "day",
+          "actors": {"You": {"at": [0.2, 0.3], "expression": "hypnotized"}, "Red": {"at": [2.3, -0.9], "expression": "bored", "countdown": "63 YEARS"}, "Granny": {"at": [-1.9, -0.9], "expression": "happy", "countdown": "11 MONTHS"}},
+          "beats": [
+            {"speaker": "narrator", "text": "When you finally opened your eyes again...", "at": 65.07, "camera": {"shot": "closeup", "move": "focus_pull", "on": "You", "hold": true}, "actors": {"You": {"expression": "hypnotized", "lookAt": "camera"}}, "transition": "fade_black"},
+            {"speaker": "narrator", "text": "Something had changed.", "at": 67.33, "camera": {"shot": "wide", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "shocked", "lookAt": "Red"}}},
+            {"speaker": "narrator", "text": "Something impossible.", "at": 68.92, "camera": {"shot": "closeup", "move": "crash_zoom", "on": "Red", "hold": true}, "actors": {"Red": {"action": "use_phone"}}, "sfx": []}
+          ]
+        },
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"You": {"at": [1.4, 0], "expression": "suspicious"}},
+          "beats": [
+            {"speaker": "narrator", "text": "You slowly walk toward a mirror", "at": 70.84, "camera": {"shot": "wide", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"at": [-1.9, -3.6], "speed": 1.5}}},
+            {"speaker": "narrator", "text": "near the supermarket entrance.", "at": 72.36, "camera": {"shot": "medium", "move": "pan_slide", "on": "You", "hold": true}, "actors": {"You": {"expression": "suspicious"}}},
+            {"speaker": "narrator", "text": "You look at your own reflection.", "at": 74.08, "camera": {"shot": "closeup", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "shocked", "lookAt": "camera"}}},
+            {"speaker": "narrator", "text": "But there's something strange.", "at": 75.85, "camera": {"shot": "dutch_tilt", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "suspicious", "action": "think_pose", "lookAt": "camera"}}}
+          ]
+        },
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"Mother": {"at": [-2.4, 0.1], "expression": "happy", "countdown": "51 YEARS"}, "Red": {"at": [-0.8, 0.1], "expression": "smug", "countdown": "63 YEARS"}, "Man": {"at": [0.8, 0.1], "expression": "annoyed", "countdown": "42 YEARS"}, "Purple": {"at": [2.4, 0.1], "expression": "excited", "countdown": "70 YEARS"}},
+          "beats": [
+            {"speaker": "narrator", "text": "Everyone else has numbers above their heads.", "at": 77.79, "camera": {"shot": "closeup", "move": "group_reaction_pan", "on": "Mother", "side": -1, "hold": true}, "actors": {"Man": {"expression": "happy"}}}
+          ]
+        },
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"You": {"at": [-1.9, -3.6], "expression": "shocked"}},
+          "beats": [
+            {"speaker": "narrator", "text": "You don't.", "at": 80.35, "camera": {"shot": "closeup", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "shocked", "lookAt": "camera"}}},
+            {"speaker": "narrator", "text": "No countdown.", "at": 81.45, "camera": {"shot": "medium", "move": "arc_orbit", "on": "You", "hold": true}, "actors": {"You": {"expression": "suspicious"}}},
+            {"speaker": "narrator", "text": "No date. Nothing.", "at": 82.87, "camera": {"shot": "top_down", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "frozen"}}},
+            {"speaker": "narrator", "text": "Maybe this strange ability only lets you", "at": 84.98, "camera": {"shot": "medium", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "suspicious", "action": "think_pose", "lookAt": "camera"}}}
+          ]
+        },
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"You": {"at": [0.4, 0.3], "expression": "suspicious"}, "Man": {"at": [-1.9, -0.5], "expression": "bored", "countdown": "42 YEARS"}, "Purple": {"at": [2.5, -0.5], "expression": "happy", "countdown": "70 YEARS"}},
+          "beats": [
+            {"speaker": "narrator", "text": "see other people's futures.", "at": 87.05, "camera": {"shot": "wide", "move": "pan_slide", "hold": true}, "actors": {"Purple": {"action": "wave"}}},
+            {"speaker": "narrator", "text": "But then you notice something even more terrifying.", "at": 88.62, "camera": {"shot": "closeup", "move": "crash_zoom", "on": "You", "hold": true}, "actors": {"You": {"expression": "panicked", "lookAt": "Man", "action": "idle"}}, "mood": "horror_dark"}
+          ]
+        },
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"Mother": {"at": [-2.4, 0.1], "expression": "happy", "countdown": "51 YEARS"}, "Red": {"at": [-0.8, 0.1], "expression": "smug", "countdown": "63 YEARS"}, "Man": {"at": [0.8, 0.1], "expression": "annoyed", "countdown": "42 YEARS"}, "Purple": {"at": [2.4, 0.1], "expression": "excited", "countdown": "70 YEARS"}},
+          "beats": [
+            {"speaker": "narrator", "text": "Some people have a small", "at": 91.87, "camera": {"shot": "wide", "move": "slow_push_in", "hold": true}, "actors": {"Mother": {"lookAt": "camera"}}},
+            {"speaker": "narrator", "text": "red warning symbol beside their countdown.", "at": 93.12, "camera": {"shot": "wide", "move": "crash_zoom", "hold": true}, "actors": {"Man": {"countdown": {"warning": true}}, "Mother": {"countdown": {"warning": true}}}, "sfx": [{"name": "suspense_sting"}]},
+            {"speaker": "narrator", "text": "And whenever that symbol appears...", "at": 95.53, "camera": {"shot": "closeup", "move": "slow_push_in", "on": "Man", "hold": true}, "actors": {"Man": {"expression": "happy", "lookAt": "camera"}}, "sfx": []}
+          ]
+        },
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"You": {"at": [1, 0.3], "expression": "panicked"}, "Girl": {"at": [-1.2, -2], "expression": "happy", "countdown": {"text": "3:45", "color": "red", "warning": true}}},
+          "beats": [
+            {"speaker": "narrator", "text": "Something dangerous is about to happen.", "at": 97.34, "camera": {"shot": "dutch_tilt", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "frozen", "lookAt": "camera"}}},
+            {"speaker": "narrator", "text": "You suddenly remember the little girl.", "at": 99.75, "camera": {"shot": "closeup", "move": "crash_zoom", "on": "You", "hold": true}, "actors": {"You": {"expression": "shocked", "lookAt": "Girl"}}, "mood": "epic_action"},
+            {"speaker": "narrator", "text": "Her countdown is still running.", "at": 101.73, "camera": {"shot": "medium", "move": "slow_push_in", "on": "Girl", "with": ["Girl"], "hold": true}, "actors": {"Girl": {"expression": "happy", "countdown": {"text": "3:43", "color": "red", "warning": true}, "lookAt": "door"}}, "sfx": [{"name": "clock_tick", "word": "countdown", "length": 1.5}]},
+            {"speaker": "narrator", "text": "Three minutes and forty seconds.", "at": 103.53, "camera": {"shot": "closeup", "move": "slow_push_in", "on": "Girl", "hold": true}, "actors": {"Girl": {"expression": "excited", "countdown": {"text": "3:41", "color": "red", "warning": true}}}},
+            {"speaker": "narrator", "text": "You quickly look around.", "at": 105.92, "camera": {"shot": "medium", "move": "camera_shake", "on": "You", "hold": true}, "actors": {"You": {"expression": "panicked", "action": "head_turn", "lookAt": "door"}}, "sfx": ["whoosh_fast"]}
+          ]
+        },
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"Mother": {"at": [2.6, -0.9], "expression": "bored", "lookAt": "Cashier", "prop": "money_bag", "countdown": "51 YEARS"}, "Cashier": {"at": "seat", "expression": "happy", "action": "sit", "countdown": "7 DAYS"}},
+          "beats": [
+            {"speaker": "narrator", "text": "Her mother is busy paying for groceries.", "at": 107.25, "camera": {"shot": "wide", "move": "slow_push_in", "on": "Mother", "hold": true}, "actors": {"Mother": {"expression": "annoyed", "lookAt": "Cashier"}}, "sfx": []}
+          ]
+        },
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"You": {"at": [2.2, 0.4], "expression": "panicked"}, "Girl": {"at": [-1, -2.2], "expression": "happy", "countdown": {"text": "3:36", "color": "red", "warning": true}}},
+          "beats": [
+            {"speaker": "narrator", "text": "The little girl is slowly walking toward the automatic doors.", "at": 109.31, "camera": {"shot": "side_angle_doorway", "move": "slow_push_in", "on": "Girl", "with": ["Girl"], "hold": true}, "actors": {"Girl": {"at": "door", "speed": 1.5}}, "door": "open"}
+          ]
+        },
+        {
+          "location": "city_street",
+          "timeOfDay": "day",
+          "actors": {},
+          "beats": [
+            {"speaker": "narrator", "text": "Outside, a delivery truck is approaching.", "at": 112.63, "camera": {"shot": "wide", "move": "follow_track", "on": "vehicle", "hold": true}, "vehicles": [{"type": "delivery_van", "driver": "Driver", "id": "truck", "from": -16, "to": -3}], "sfx": [{"name": "car_engine", "word": "truck", "length": 2}]},
+            {"speaker": "narrator", "text": "The driver is looking down at his phone.", "at": 115.14, "camera": {"shot": "closeup", "move": "follow_track", "on": "vehicle", "hold": true}, "actors": {"Driver": {"expression": "bored", "prop": "phone"}}, "vehicles": [{"type": "delivery_van", "driver": "Driver", "id": "truck", "to": 9}], "sfx": [{"name": "text_ding", "word": "phone"}]}
+          ]
+        },
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"You": {"at": [2, 0.3], "expression": "panicked"}, "Girl": {"at": [-2.4, -3.6], "expression": "happy", "countdown": {"text": "3:29", "color": "red", "warning": true}}},
+          "beats": [
+            {"speaker": "narrator", "text": "You look at the red warning symbol.", "at": 117.41, "camera": {"shot": "over_shoulder", "move": "focus_pull", "on": "Girl", "to": "You", "hold": true}, "actors": {"You": {"expression": "shocked", "lookAt": "Girl"}}},
+            {"speaker": "narrator", "text": "It's getting brighter.", "at": 119.51, "camera": {"shot": "closeup", "move": "crash_zoom", "on": "Girl", "hold": true}, "actors": {"Girl": {"expression": "happy", "lookAt": "camera", "countdown": {"warning": "bright"}}}, "sfx": [{"name": "power_charge", "gain": 0.7}]},
+            {"speaker": "narrator", "text": "Suddenly, you understand what's about to happen.", "at": 120.93, "camera": {"shot": "closeup", "move": "dolly_zoom", "on": "You", "hold": true}, "actors": {"You": {"expression": "panicked", "lookAt": "camera"}}, "reveal": true, "sfx": [{"name": "heartbeat_fast", "length": 2}]},
+            {"speaker": "narrator", "text": "You have to move.", "at": 123.79, "camera": {"shot": "low_angle", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "determined", "lookAt": "door", "action": "fight_stance"}}},
+            {"speaker": "narrator", "text": "You run toward the entrance.", "at": 124.99, "camera": {"shot": "wide", "move": "pan_slide", "on": "You", "hold": true}, "actors": {"You": {"expression": "determined", "action": "idle", "at": [-0.7, -3.4], "run": true}}, "sfx": [{"name": "footsteps_run", "word": "run", "length": 1.2}]},
+            {"speaker": "narrator", "text": "You grab the little girl's hand", "at": 126.58, "camera": {"shot": "medium", "move": "slow_push_in", "on": "Girl", "hold": true}, "actors": {"You": {"expression": "determined", "lookAt": "Girl", "action": "point"}, "Girl": {"expression": "shocked", "lookAt": "You"}}},
+            {"speaker": "narrator", "text": "and pull her away from the doors.", "at": 127.87, "camera": {"shot": "wide", "move": "pan_slide", "on": "You", "hold": true}, "actors": {"Girl": {"at": [0.2, -0.6], "run": true, "countdown": {"warning": "bright"}}, "You": {"at": [2.1, -0.3], "run": true, "action": "idle"}}, "sfx": ["whoosh_fast"]},
+            {"speaker": "narrator", "text": "A moment later...", "at": 129.67, "camera": {"shot": "closeup", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "panicked", "lookAt": "door"}}, "sfx": []}
+          ]
+        },
+        {
+          "location": "city_street",
+          "timeOfDay": "day",
+          "actors": {},
+          "beats": [
+            {"speaker": "narrator", "text": "The delivery truck rushes past the entrance.", "at": 130.81, "camera": {"shot": "low_angle", "move": "follow_track", "on": "vehicle", "hold": true}, "vehicles": [{"type": "delivery_van", "driver": "Driver", "id": "truck", "from": -15, "to": 15, "speed": 14}], "sfx": [{"name": "car_horn", "word": "truck"}, {"name": "tire_screech", "word": "past"}]}
+          ]
+        },
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"You": {"at": [1.1, -0.2], "expression": "relieved"}, "Girl": {"at": [-0.9, -0.2], "expression": "relieved", "countdown": {"text": "3:16", "color": "red", "warning": true}}},
+          "beats": [
+            {"speaker": "narrator", "text": "The little girl is safe.", "at": 133.31, "camera": {"shot": "medium", "move": "arc_orbit", "on": "Girl", "hold": true}, "actors": {"Girl": {"expression": "happy", "lookAt": "You", "pop": true}, "You": {"expression": "relieved", "lookAt": "Girl"}}, "mood": "happy_upbeat"},
+            {"speaker": "narrator", "text": "You look at her again.", "at": 134.9, "camera": {"shot": "over_shoulder", "move": "focus_pull", "on": "Girl", "to": "You", "hold": true}, "actors": {"You": {"expression": "suspicious"}}},
+            {"speaker": "narrator", "text": "The red warning symbol has disappeared.", "at": 136.25, "camera": {"shot": "closeup", "move": "slow_push_in", "on": "Girl", "hold": true}, "actors": {"Girl": {"expression": "happy", "lookAt": "camera", "countdown": {"warning": false}}}, "sfx": [{"name": "pop_ding", "word": "disappeared"}]},
+            {"speaker": "narrator", "text": "And the countdown is gone too.", "at": 138.33, "camera": {"shot": "medium", "move": "pan_slide", "on": "Girl", "hold": true}, "actors": {"Girl": {"expression": "excited", "action": "clap", "countdown": "none"}}, "sfx": []},
+            {"speaker": "narrator", "text": "For the first time, you begin to understand something.", "at": 140.07, "camera": {"shot": "closeup", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "relieved", "lookAt": "camera"}}, "mood": "emotional_sad"}
+          ]
+        },
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"Mother": {"at": [-2.4, 0.1], "expression": "happy", "countdown": "51 YEARS"}, "Red": {"at": [-0.8, 0.1], "expression": "smug", "countdown": "63 YEARS"}, "Man": {"at": [0.8, 0.1], "expression": "annoyed", "countdown": "42 YEARS"}, "Purple": {"at": [2.4, 0.1], "expression": "excited", "countdown": "70 YEARS"}, "You": {"at": [0, 1], "expression": "determined"}},
+          "beats": [
+            {"speaker": "narrator", "text": "This ability isn't just showing you when people will die.", "at": 143.21, "camera": {"shot": "wide", "move": "drone_orbit", "hold": true}, "actors": {"You": {"expression": "determined"}}}
+          ]
+        },
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"You": {"at": [0.2, 0], "expression": "determined"}},
+          "beats": [
+            {"speaker": "narrator", "text": "It might be giving you a chance to stop it.", "at": 146.43, "camera": {"shot": "low_angle", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "proud", "lookAt": "camera"}}}
+          ]
+        },
+        {
+          "location": "front_yard",
+          "timeOfDay": "night",
+          "actors": {"You": {"at": [2.5, 1], "expression": "relieved"}, "Neighbor": {"at": [-1.5, -2.2], "expression": "bored", "countdown": "18 HOURS"}},
+          "beats": [
+            {"speaker": "narrator", "text": "But that night, when you return home...", "at": 148.87, "camera": {"shot": "wide", "move": "drone_flyover", "hold": true}, "actors": {"You": {"at": [1.4, 0], "speed": 1.3}}, "transition": "fade_black", "mood": "suspense_mystery"},
+            {"speaker": "narrator", "text": "You discover something much worse.", "at": 151.17, "camera": {"shot": "closeup", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "shocked", "lookAt": "Neighbor"}}},
+            {"speaker": "narrator", "text": "Your neighbor is standing outside his apartment.", "at": 153.39, "camera": {"shot": "medium", "move": "arc_orbit", "on": "Neighbor", "hold": true}, "actors": {"Neighbor": {"expression": "happy", "action": "wave"}}},
+            {"speaker": "narrator", "text": "You look above his head.", "at": 155.82, "camera": {"shot": "over_shoulder", "move": "focus_pull", "on": "Neighbor", "to": "You", "hold": true}, "actors": {"You": {"expression": "suspicious"}}},
+            {"speaker": "narrator", "text": "Eighteen hours left.", "at": 157.18, "camera": {"shot": "closeup", "move": "crash_zoom", "on": "Neighbor", "hold": true}, "actors": {"Neighbor": {"expression": "happy", "lookAt": "camera"}}, "sfx": [{"name": "suspense_sting"}]},
+            {"speaker": "narrator", "text": "You freeze.", "at": 159.07, "camera": {"shot": "closeup", "move": "dolly_zoom", "on": "You", "hold": true}, "actors": {"You": {"expression": "frozen", "lookAt": "camera"}}},
+            {"speaker": "narrator", "text": "Eighteen hours.", "at": 160.24, "camera": {"shot": "dutch_tilt", "move": "slow_push_in", "on": "Neighbor", "hold": true}, "actors": {"Neighbor": {"expression": "yawning"}}, "sfx": []}
+          ]
+        },
+        {
+          "location": "Corner supermarket",
+          "timeOfDay": "day",
+          "actors": {"You": {"at": [1.1, -0.2], "expression": "determined"}, "Girl": {"at": [-0.9, -0.2], "expression": "shocked", "countdown": {"text": "3:16", "color": "red", "warning": "bright"}}},
+          "beats": [
+            {"speaker": "narrator", "text": "You know what you saw today.", "at": 162.15, "camera": {"shot": "medium", "move": "slow_push_in", "on": "Girl", "hold": true}, "actors": {"You": {"lookAt": "Girl"}, "Girl": {"expression": "panicked"}}, "filters": ["flashback_sepia"], "sfx": []}
+          ]
+        },
+        {
+          "location": "front_yard",
+          "timeOfDay": "night",
+          "actors": {"You": {"at": [1.4, 0], "expression": "frozen"}, "Neighbor": {"at": [-1.5, -1.6], "expression": "happy", "countdown": "18 HOURS"}},
+          "beats": [
+            {"speaker": "narrator", "text": "You know those numbers are real.", "at": 163.89, "camera": {"shot": "over_shoulder", "move": "slow_push_in", "on": "Neighbor", "to": "You", "hold": true}, "actors": {"Neighbor": {"action": "use_phone"}}, "sfx": []},
+            {"speaker": "narrator", "text": "But can you really interfere with someone's future?", "at": 165.8, "camera": {"shot": "medium", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "suspicious", "action": "think_pose", "lookAt": "camera"}}},
+            {"speaker": "narrator", "text": "And what happens if you try to change something", "at": 168.47, "camera": {"shot": "wide", "move": "pan_slide", "hold": true}, "actors": {"You": {"expression": "guilty", "lookAt": "Neighbor"}}},
+            {"speaker": "narrator", "text": "that is already supposed to happen?", "at": 170.47, "camera": {"shot": "closeup", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "panicked", "lookAt": "camera", "action": "idle"}}}
+          ]
+        },
+        {
+          "location": "bedroom",
+          "timeOfDay": "night",
+          "home": "You",
+          "actors": {"You": {"at": [0.3, -0.3], "expression": "determined"}},
+          "beats": [
+            {"speaker": "narrator", "text": "You decide to speak to him the next morning.", "at": 172.63, "camera": {"shot": "wide", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "determined", "action": "think_pose"}}, "transition": "fade_black"},
+            {"speaker": "narrator", "text": "But before you can do that...", "at": 174.71, "camera": {"shot": "medium", "move": "pan_slide", "on": "You", "hold": true}, "actors": {"You": {"expression": "yawning", "action": "stretch"}}},
+            {"speaker": "narrator", "text": "Your phone suddenly rings.", "at": 176.08, "camera": {"shot": "closeup", "move": "crash_zoom", "on": "You", "hold": true}, "actors": {"You": {"expression": "shocked", "action": "idle"}}, "sfx": [{"name": "phone_ring", "word": "phone", "length": 1.4}]},
+            {"speaker": "narrator", "text": "It's your best friend.", "at": 177.67, "camera": {"shot": "medium", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "happy", "action": "use_phone"}}, "mood": "happy_upbeat", "sfx": []}
+          ]
+        },
+        {
+          "location": "bedroom",
+          "timeOfDay": "night",
+          "home": "You",
+          "actors": {"You": {"at": [0.3, -0.3], "expression": "happy", "action": "call_phone"}},
+          "beats": [
+            {"speaker": "narrator", "text": "You answer the call.", "at": 178.81, "camera": {"shot": "split_screen", "move": "slow_push_in", "hold": true}, "split": [{"who": "You", "location": "bedroom", "home": "You", "timeOfDay": "night", "action": "call_phone", "expression": "happy"}, {"who": "Friend", "location": "living_room", "home": "Friend", "timeOfDay": "night", "action": "call_phone", "expression": "happy"}], "sfx": []},
+            {"speaker": "narrator", "text": "And the moment you hear his voice, you look above his head.", "at": 179.92, "camera": {"shot": "split_screen", "move": "slow_push_in", "hold": true}, "split": [{"who": "You", "location": "bedroom", "home": "You", "timeOfDay": "night", "action": "call_phone", "expression": "suspicious"}, {"who": "Friend", "location": "living_room", "home": "Friend", "timeOfDay": "night", "action": "call_phone", "expression": "excited", "countdown": "42 YEARS"}], "sfx": [{"name": "pop_ding"}]}
+          ]
+        },
+        {
+          "location": "living_room",
+          "timeOfDay": "night",
+          "home": "Friend",
+          "actors": {"Friend": {"at": [0.2, -0.3], "expression": "excited", "action": "call_phone", "countdown": "42 YEARS"}},
+          "beats": [
+            {"speaker": "narrator", "text": "Forty-two years left.", "at": 182.99, "camera": {"shot": "closeup", "move": "slow_push_in", "on": "Friend", "hold": true}, "actors": {"Friend": {"expression": "happy"}}, "sfx": []}
+          ]
+        },
+        {
+          "location": "bedroom",
+          "timeOfDay": "night",
+          "home": "You",
+          "actors": {"You": {"at": [0.3, -0.3], "expression": "happy", "action": "call_phone"}},
+          "beats": [
+            {"speaker": "narrator", "text": "You breathe a sigh of relief.", "at": 184.78, "camera": {"shot": "closeup", "move": "arc_orbit", "on": "You", "hold": true}, "actors": {"You": {"expression": "relieved"}}, "sfx": []}
+          ]
+        },
+        {
+          "location": "living_room",
+          "timeOfDay": "night",
+          "home": "Friend",
+          "actors": {"Friend": {"at": [0.2, -0.3], "expression": "happy", "action": "call_phone", "countdown": "42 YEARS"}},
+          "beats": [
+            {"speaker": "narrator", "text": "At least he's going to live a long life.", "at": 186.63, "camera": {"shot": "medium", "move": "slow_push_in", "on": "Friend", "hold": true}, "actors": {"Friend": {"expression": "excited"}}, "sfx": []},
+            {"speaker": "narrator", "text": "But then...", "at": 188.63, "camera": {"shot": "closeup", "move": "slow_push_in", "on": "Friend", "hold": true}, "actors": {"Friend": {"expression": "happy"}}, "sfx": []},
+            {"speaker": "narrator", "text": "A red warning symbol suddenly appears.", "at": 189.47, "camera": {"shot": "closeup", "move": "crash_zoom", "on": "Friend", "hold": true}, "actors": {"Friend": {"countdown": {"warning": true}}}, "reveal": true, "mood": "horror_dark", "sfx": [{"name": "suspense_sting"}]}
+          ]
+        },
+        {
+          "location": "bedroom",
+          "timeOfDay": "night",
+          "home": "You",
+          "actors": {"You": {"at": [0.3, -0.3], "expression": "shocked", "action": "call_phone"}},
+          "beats": [
+            {"speaker": "narrator", "text": "You stare at the numbers.", "at": 191.89, "camera": {"shot": "closeup", "move": "dolly_zoom", "on": "You", "hold": true}, "actors": {"You": {"expression": "panicked", "lookAt": "camera"}}, "sfx": []}
+          ]
+        },
+        {
+          "location": "living_room",
+          "timeOfDay": "night",
+          "home": "Friend",
+          "actors": {"Friend": {"at": [0.2, -0.3], "expression": "happy", "action": "call_phone", "countdown": {"text": "42 YEARS", "warning": true}}},
+          "beats": [
+            {"speaker": "narrator", "text": "Something is wrong.", "at": 193.34, "camera": {"shot": "dutch_tilt", "move": "slow_push_in", "on": "Friend", "hold": true}, "actors": {"Friend": {"expression": "suspicious"}}, "sfx": []}
+          ]
+        },
+        {
+          "location": "bedroom",
+          "timeOfDay": "night",
+          "home": "You",
+          "actors": {"You": {"at": [0.3, -0.3], "expression": "happy", "action": "call_phone"}},
+          "beats": [
+            {"speaker": "narrator", "text": "The countdown begins changing.", "at": 194.69, "camera": {"shot": "split_screen", "move": "slow_push_in", "hold": true}, "split": [{"who": "You", "location": "bedroom", "home": "You", "timeOfDay": "night", "action": "call_phone", "expression": "panicked"}, {"who": "Friend", "location": "living_room", "home": "Friend", "timeOfDay": "night", "action": "call_phone", "expression": "suspicious", "countdown": {"text": "42 YEARS", "warning": "bright"}}], "sfx": [{"name": "heartbeat_fast", "length": 1.5}]}
+          ]
+        },
+        {
+          "location": "living_room",
+          "timeOfDay": "night",
+          "home": "Friend",
+          "actors": {"Friend": {"at": [0.2, -0.3], "expression": "suspicious", "action": "call_phone", "countdown": {"text": "42 YEARS", "warning": "bright", "color": "red"}}},
+          "beats": [
+            {"speaker": "narrator", "text": "Forty-two years...", "at": 196.49, "camera": {"shot": "medium", "move": "slow_push_in", "on": "Friend", "hold": true}, "actors": {"Friend": {"expression": "suspicious"}}, "sfx": ["clock_tick"]},
+            {"speaker": "narrator", "text": "Forty-one years...", "at": 197.91, "camera": {"shot": "closeup", "move": "slow_push_in", "on": "Friend", "hold": true}, "actors": {"Friend": {"countdown": {"text": "41 YEARS", "warning": "bright", "color": "red"}}}, "sfx": ["clock_tick"]},
+            {"speaker": "narrator", "text": "Forty years...", "at": 199.29, "camera": {"shot": "dutch_tilt", "move": "slow_push_in", "on": "Friend", "hold": true}, "actors": {"Friend": {"countdown": {"text": "40 YEARS", "warning": "bright", "color": "red"}}}, "sfx": ["clock_tick"]},
+            {"speaker": "narrator", "text": "The numbers are dropping rapidly.", "at": 200.58, "camera": {"shot": "closeup", "move": "crash_zoom", "on": "Friend", "hold": true}, "actors": {"Friend": {"expression": "shocked", "countdown": {"text": "39 YEARS", "warning": "bright", "color": "red", "to": 2, "over": 1.6}}}, "sfx": [{"name": "power_charge", "gain": 0.8}]},
+            {"speaker": "narrator", "text": "Your friend is in danger.", "at": 202.44, "camera": {"shot": "low_angle", "move": "slow_push_in", "on": "Friend", "hold": true}, "actors": {"Friend": {"expression": "panicked", "action": "idle", "countdown": {"text": "1 YEAR", "warning": "bright", "color": "red"}}}, "mood": "epic_action"}
+          ]
+        },
+        {
+          "location": "bedroom",
+          "timeOfDay": "night",
+          "home": "You",
+          "actors": {"You": {"at": [0.3, -0.3], "expression": "panicked"}},
+          "beats": [
+            {"speaker": "narrator", "text": "And this time... you might not have enough time to save him.", "at": 204.02, "camera": {"shot": "closeup", "move": "dolly_zoom", "on": "You", "hold": true}, "actors": {"You": {"expression": "panicked", "lookAt": "camera"}}, "sfx": [{"name": "heartbeat_fast", "length": 2}]},
+            {"speaker": "narrator", "text": "You grab your keys.", "at": 207.14, "camera": {"shot": "medium", "move": "camera_shake", "on": "You", "hold": true}, "actors": {"You": {"expression": "determined", "action": "point"}}, "sfx": [{"name": "lock_click", "word": "keys"}]},
+            {"speaker": "narrator", "text": "You rush toward the door.", "at": 208.29, "camera": {"shot": "wide", "move": "pan_slide", "on": "You", "hold": true}, "actors": {"You": {"exit": "door", "run": true}}, "sfx": [{"name": "footsteps_run", "word": "rush", "length": 1}]}
+          ]
+        },
+        {
+          "location": "front_yard",
+          "timeOfDay": "night",
+          "actors": {"You": {"at": [-1.4, -2.5], "expression": "determined"}},
+          "beats": [
+            {"speaker": "narrator", "text": "Because the next few minutes", "at": 209.59, "camera": {"shot": "wide", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "determined", "at": [0.2, 0.8], "run": true}}},
+            {"speaker": "narrator", "text": "could change everything.", "at": 210.88, "camera": {"shot": "closeup", "move": "slow_push_in", "on": "You", "hold": true}, "actors": {"You": {"expression": "determined", "lookAt": "camera"}}, "sfx": []}
+          ]
+        }
+      ]
+    }
+  ]
+}

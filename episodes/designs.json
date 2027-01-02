@@ -1,0 +1,79 @@
+{
+ "EP-3001": {
+  "homes": [
+   "",
+   "You",
+   "Friend"
+  ],
+  "places": {
+   "Corner supermarket / supermarket": {
+    "location": "supermarket",
+    "variant": 0,
+    "signature": [
+     "sky",
+     "dots",
+     "tiles",
+     "tiles",
+     "#E6D3AE",
+     "#7e6bc5",
+     "#F5B82E",
+     "6"
+    ]
+   },
+   "city_street": {
+    "location": "city_street",
+    "variant": 0,
+    "signature": [
+     "forest",
+     "boards",
+     "#B8503C",
+     "true",
+     "3",
+     "#F5B82E",
+     "#E5709A"
+    ]
+   },
+   "front_yard": {
+    "location": "front_yard",
+    "variant": 0,
+    "signature": [
+     "sand",
+     "planks",
+     "#D9633F",
+     "true",
+     "1",
+     "#3E9E58",
+     "#1F9C94"
+    ]
+   },
+   "You / bedroom": {
+    "location": "bedroom",
+    "variant": 0,
+    "signature": [
+     "sky",
+     "stripes",
+     "boards",
+     "herringbone",
+     "#B9763C",
+     "#d75e62",
+     "#3E9E58",
+     "3"
+    ]
+   },
+   "Friend / living_room": {
+    "location": "living_room",
+    "variant": 0,
+    "signature": [
+     "forest",
+     "stripes",
+     "plain",
+     "planks",
+     "#D69A58",
+     "#C98A4B",
+     "#1F9C94",
+     "5"
+    ]
+   }
+  }
+ }
+}
