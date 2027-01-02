@@ -38,7 +38,8 @@ Do not render before step 5 is done.
 4. **Check the timing:** `npm run episode -- --plan`. It lists the speech it heard in each recording and when every beat starts. Lips follow the recording's loudness, but only for the beat's `speaker`. So every spoken beat must cover its own words:
    - Set `at` (seconds from the start of that recording) on each spoken beat, using the `Speech` ranges. Without `at`, time is shared out by text length and lines move to the nearest pause, which is only a guess.
    - With one file for all parts, `at` counts from the start of the file, in every part.
-   - Silent beats, such as titles and entrances, must fall in pauses of the recording, or run under `narrator` lines.
+   - `at` always means the **uploaded** recording, before trimming and speeding up. The script converts it, so `at` stays right when `voiceSpeed` or `autoTrimSilence` changes.
+   - Long pauses are trimmed, so silent beats have no room of their own. Put titles `over` a spoken line and entrances under one. To keep the recording's pauses for silent beats, set `"autoTrimSilence": false`.
    - The ranges do not say which words are in them. If the match is unclear, ask the user for the time of each line.
 5. **Show the user the beat table** (time, line, shot and move, actions, sounds, mood) and get a yes, unless they said to go ahead.
 6. **Render:** `npm run episode -- --final`. For long episodes render part by part first. Finished parts are kept and reused.
@@ -84,7 +85,16 @@ npm run episode -- --final     # Film what is missing, then make final_episode.m
 }
 ```
 
-**Episode:** `title`, `seed`, `format` (`16:9`, `9:16`, `1:1`), `fps` (30), `subtitles` (true), `music.volume` (0.5), `cast`, `parts`.
+**Episode:** `title`, `seed`, `format` (`16:9`, `9:16`, `1:1`), `fps` (30), `subtitles` (true), `voiceSpeed` (1.10), `autoTrimSilence` (true), `music.volume` (0.5), `cast`, `parts`.
+
+**Voiceover processing:** happens to every uploaded recording before timing and lip-sync. The uploaded files are never changed.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `autoTrimSilence` | `true` | Cuts every silent pause longer than 0.35 s down to 0.18 s, also at the start and end. `false` keeps all pauses. |
+| `voiceSpeed` | `1.10` | Speaking speed at the same pitch, from 0.5 to 2. `1` leaves it as recorded. The 0.18 s pauses get faster too. |
+
+A beat's `duration` is in seconds of the finished video.
 
 **Cast member:** `character`, `hair`, `hairColor`, `look` with `skinColor`, `outfitStyle`, `bottoms`, `topColor`, `pantsColor`, `shoeColor`. `narrator` is always available as a speaker and is never seen.
 
@@ -137,6 +147,8 @@ A screenplay in `episodes/script.txt` works too, when there is no `episode.json`
 ```text
 TITLE: The Lost Phone
 SEED: EP-2041
+VOICE_SPEED: 1.10
+AUTO_TRIM_SILENCE: true
 CAST: Rafi = friend_blue, Mina = mom
 
 PART 1 (suspense_mystery)
@@ -276,7 +288,7 @@ Indoors the camera stays within x ±6.5 and z ±5.5, so it never goes through a 
 - `src/story/scriptParser.js`: screenplay, checks and timing
 - `src/story/storyDirector.js`: cues for everybody, and `stateAt(time)`
 - `src/story/episodeStage.js`: draws that state in 3D. `overlays.js`: titles, subtitles, filters, effects. `handProps.js`: things in hands
-- `src/story/voiceover.js`: loudness, speech and lips, and which file belongs to which part
+- `src/story/voiceover.js`: pause trimming, loudness, speech and lips, and which file belongs to which part
 - `src/camera/cameraDirector.js`: every shot and move
 - `src/audio/soundEngine.js`: music, effects and the mix
 - `src/episode.js`: `window.loadEpisode()`, `window.seek(t)`, `window.captureFrame(t)`

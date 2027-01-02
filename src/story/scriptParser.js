@@ -23,6 +23,8 @@ const listOf = (value) => (value == null ? [] : Array.isArray(value) ? value : [
  *   TITLE: The Lost Phone
  *   SEED: EP-2041
  *   FORMAT: 16:9
+ *   VOICE_SPEED: 1.10
+ *   AUTO_TRIM_SILENCE: true
  *   CAST: Rafi = friend_blue, Mina = mom
  *
  *   PART 1 (suspense_mystery)
@@ -104,10 +106,14 @@ export function parseScript(text) {
     const content = raw.trim();
     if (!content || content.startsWith('#')) return;
 
-    const header = content.match(/^(TITLE|SEED|FORMAT|CAST)\s*:\s*(.+)$/);
+    const header = content.match(/^(TITLE|SEED|FORMAT|VOICE_SPEED|AUTO_TRIM_SILENCE|CAST)\s*:\s*(.+)$/);
     if (header) {
       const [, key, value] = header;
-      if (key !== 'CAST') episode[key.toLowerCase()] = value.trim();
+      if (key === 'VOICE_SPEED') episode.voiceSpeed = Number(value);
+      else if (key === 'AUTO_TRIM_SILENCE') {
+        if (!['true', 'false'].includes(value.trim())) fail(line, 'AUTO_TRIM_SILENCE must be true or false.');
+        episode.autoTrimSilence = value.trim() === 'true';
+      } else if (key !== 'CAST') episode[key.toLowerCase()] = value.trim();
       else for (const entry of value.split(',')) {
         const [name, character] = entry.split('=').map((item) => item.trim());
         if (!character) fail(line, 'Write the cast as "Rafi = friend_blue, Mina = mom".');
@@ -181,11 +187,16 @@ export function checkEpisode(source) {
   episode.format ??= '16:9';
   episode.fps ??= 30;
   episode.subtitles ??= true;
+  episode.autoTrimSilence ??= true;
+  episode.voiceSpeed ??= 1.1;
   episode.music = { volume: 0.5, ...episode.music };
   if (!episode.seed) report('episode', 'needs a "seed", such as "EP-2041": it keeps rooms, colors and music the same in every part');
   episode.seed = String(episode.seed);
   if (!Object.hasOwn(FORMATS, episode.format)) report('episode', `unknown format "${episode.format}". Use one of: ${Object.keys(FORMATS).join(', ')}`);
   if (!Number.isInteger(episode.fps) || episode.fps < 10 || episode.fps > 60) report('episode', 'fps must be a whole number from 10 to 60');
+
+  if (typeof episode.autoTrimSilence !== 'boolean') report('episode', 'autoTrimSilence must be true or false');
+  if (!(typeof episode.voiceSpeed === 'number' && episode.voiceSpeed >= 0.5 && episode.voiceSpeed <= 2)) report('episode', 'voiceSpeed must be a number from 0.5 to 2, such as 1.1');
 
   episode.cast ??= {};
   for (const [id, entry] of Object.entries(episode.cast)) {
@@ -321,7 +332,7 @@ function placeBeats(beats, total, speech) {
     if (starts[to] == null) continue;
     const room = starts[to] - starts[from];
     if (room < 0.1 * (to - from)) {
-      throw new Error(`Beat "${beats[from].text ?? `number ${from + 1}`}" has no time: check the "at" settings against the voiceover's ${total.toFixed(2)} seconds.`);
+      throw new Error(`Beat "${beats[from].text ?? `number ${from + 1}`}" has no time. Check its "at" and the next one. autoTrimSilence shortens long pauses, so a silent beat cannot fill one: put it under a line, or turn autoTrimSilence off.`);
     }
     const section = natural.slice(from, to);
     const fixed = section.reduce((sum, item) => sum + (item.fixed ? item.length : 0), 0);
@@ -347,7 +358,8 @@ function placeBeats(beats, total, speech) {
 /**
  * Gives every beat its `start` and `end` in the finished video, in seconds and on whole
  * frames. `recordings` are the voiceovers in order, [{ parts: [1, 2], duration, speech }]:
- * the parts of each are made exactly as long as it is. Parts without one follow the pace
+ * the parts of each are made exactly as long as it is. A beat's `at` is a time in the uploaded
+ * file, and the recording's timeOf() tells where trimming and speeding up have moved it. Parts without one follow the pace
  * of their text.
  *
  * Returns { episode, parts: [{ part, from, to }], voices: [{ at }], frames, duration },
@@ -363,7 +375,10 @@ export function timeEpisode(checked, recordings = []) {
     const recording = recordings.find((item) => item.parts.includes(p + 1)) ?? null;
     const group = recording ? episode.parts.filter(({ part }) => recording.parts.includes(part)) : [episode.parts[p]];
     const beats = group.flatMap((part) => part.scenes.flatMap((scene) => scene.beats));
-    const starts = placeBeats(beats, recording?.duration, recording?.speech ?? []);
+    const starts = placeBeats(
+      recording?.timeOf ? beats.map((beat) => (beat.at == null ? beat : { ...beat, at: recording.timeOf(beat.at) })) : beats,
+      recording?.duration, recording?.speech ?? [],
+    );
     const first = frame;
     // Rounded up at the end, so that the last syllable is never cut off.
     const marks = starts.map((at, i) => first + (i === starts.length - 1 ? Math.ceil(at * fps - 1e-6) : Math.round(at * fps)));

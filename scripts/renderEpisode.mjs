@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { mixSoundtrack, SAMPLE_RATE } from '../src/audio/soundEngine.js';
 import { checkEpisode, FORMATS, parseScript, timeEpisode } from '../src/story/scriptParser.js';
 import { directEpisode } from '../src/story/storyDirector.js';
-import { analyzeVoice, matchVoiceovers } from '../src/story/voiceover.js';
+import { matchVoiceovers, prepareVoice } from '../src/story/voiceover.js';
 
 /*
  * Films an episode without a screen. Run it from anywhere:
@@ -60,14 +60,25 @@ function ffmpeg(args) {
   return { child, done };
 }
 
-async function decode(file) {
-  const { child, done } = ffmpeg(['-i', file, '-vn', '-ac', '1', '-ar', String(SAMPLE_RATE), '-f', 'f32le', 'pipe:1']);
-  child.stdin.end();
+const RAW_SOUND = ['-ac', '1', '-ar', String(SAMPLE_RATE), '-f', 'f32le'];
+
+/** Runs sound through ffmpeg and returns its samples. `input` goes to ffmpeg's pipe:0. */
+async function readSound(args, input) {
+  const { child, done } = ffmpeg([...args, ...RAW_SOUND, 'pipe:1']);
+  child.stdin.end(input);
   const bytes = await done;
   const samples = new Float32Array(Math.floor(bytes.length / 4));
   Buffer.from(samples.buffer).set(bytes.subarray(0, samples.length * 4));
   return samples;
 }
+
+const decode = (file) => readSound(['-i', file, '-vn']);
+
+/** Makes a voice faster or slower at the same pitch. */
+const changeTempo = (samples, speed) => readSound(
+  [...RAW_SOUND, '-i', 'pipe:0', '-af', `atempo=${speed}`],
+  Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength),
+);
 
 /** Writes both channels from `from` to `to` seconds as a 16-bit WAV file. */
 async function writeWav(file, [left, right], from, to) {
@@ -104,7 +115,7 @@ async function readEpisode(chosen) {
   return { file, episode: checkEpisode(file.endsWith('.json') ? JSON.parse(text) : parseScript(text)) };
 }
 
-async function listen(parts) {
+async function listen({ parts, autoTrimSilence, voiceSpeed }) {
   const files = (await readdir(EPISODES)).filter((name) => AUDIO.test(name));
   return Promise.all(matchVoiceovers(files, parts).map(async ({ parts: own, files: names }) => {
     const pieces = await Promise.all(names.map((name) => decode(path.join(EPISODES, name))));
@@ -114,7 +125,7 @@ async function listen(parts) {
       samples.set(piece, at);
       at += piece.length;
     }
-    return { parts: own, files: names, samples, ...analyzeVoice(samples, SAMPLE_RATE) };
+    return { parts: own, files: names, ...await prepareVoice(samples, SAMPLE_RATE, { autoTrimSilence, voiceSpeed, changeTempo }) };
   }));
 }
 
@@ -134,9 +145,9 @@ function readLips(voices, { fps, frames }) {
 }
 
 function printPlan(timeline, voices) {
-  for (const { parts, files, at, duration, speech } of voices) {
-    console.log(`\nVoiceover ${files.join(' + ')}: part ${parts.join(', ')}, ${duration.toFixed(2)} s, starts at ${at.toFixed(2)} s.`);
-    console.log(`  Speech, in seconds from its own start: ${speech.map(([from, to]) => `${from.toFixed(2)}-${to.toFixed(2)}`).join('  ')}`);
+  for (const { parts, files, at, duration, source } of voices) {
+    console.log(`\nVoiceover ${files.join(' + ')}: part ${parts.join(', ')}, ${source.duration.toFixed(2)} s, now ${duration.toFixed(2)} s, starts at ${at.toFixed(2)} s.`);
+    console.log(`  Speech, in seconds of the uploaded recording, for "at": ${source.speech.map(([from, to]) => `${from.toFixed(2)}-${to.toFixed(2)}`).join('  ')}`);
   }
   for (const { part, from, to } of timeline.parts) {
     console.log(`\nPart ${part}: ${(from / timeline.fps).toFixed(2)} to ${(to / timeline.fps).toFixed(2)} s, ${to - from} frames`);
@@ -254,7 +265,7 @@ async function main() {
   const size = FORMATS[episode.format].map((length) => (options.draft ? length / 2 : length));
   if (options.part !== null && !episode.parts[options.part - 1]) throw new Error(`There is no part ${options.part}: the episode has ${episode.parts.length}.`);
 
-  const recordings = await listen(episode.parts);
+  const recordings = await listen(episode);
   const timed = timeEpisode(episode, recordings);
   const timeline = directEpisode(timed);
   const { voices } = timed;

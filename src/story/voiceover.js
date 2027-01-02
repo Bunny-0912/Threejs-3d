@@ -68,6 +68,66 @@ export function analyzeVoice(samples, rate) {
   };
 }
 
+/** Pauses longer than LONG_PAUSE seconds are cut down to SHORT_PAUSE. */
+const LONG_PAUSE = 0.35;
+const SHORT_PAUSE = 0.18;
+
+/** The stretches, [from, to] in seconds, to cut out of a recording's long pauses. */
+function findCuts(speech, duration) {
+  const cuts = [];
+  for (let i = 0; i <= speech.length; i += 1) {
+    const from = i ? speech[i - 1][1] : 0;
+    const to = speech[i]?.[0] ?? duration;
+    if (to - from <= LONG_PAUSE) continue;
+    // What stays lies next to the words, so that none loses its soft start or end.
+    const after = !i ? 0 : i === speech.length ? SHORT_PAUSE : SHORT_PAUSE / 2;
+    cuts.push([from + after, to - (SHORT_PAUSE - after)]);
+  }
+  return cuts;
+}
+
+/** Cuts stretches out of samples, and blends the ends into each other so nothing clicks. */
+function cutOut(samples, rate, cuts) {
+  const ranges = cuts.map((cut) => cut.map((time) => Math.round(time * rate)));
+  const result = new Float32Array(samples.length - ranges.reduce((sum, [from, to]) => sum + to - from, 0));
+  const blend = Math.round(0.01 * rate);
+  let [read, write] = [0, 0];
+  for (const [from, to] of [...ranges, [samples.length, samples.length]]) {
+    result.set(samples.subarray(read, from), write);
+    write += from - read;
+    read = to;
+    if (to === from) continue;
+    for (let i = 1; i <= Math.min(blend, write); i += 1) {
+      const old = i / (blend + 1);
+      result[write - i] = result[write - i] * old + samples[to - i] * (1 - old);
+    }
+  }
+  return result;
+}
+
+/**
+ * Prepares a recording for the video: shortens its long pauses, speeds it up and measures
+ * it. `changeTempo(samples, speed)` has to keep the pitch. Returns what analyzeVoice() does,
+ * for the finished `samples`, and
+ *
+ * source        the recording as it was uploaded, { duration, speech }
+ * timeOf(time)  where a moment of the upload is now, in seconds
+ */
+export async function prepareVoice(upload, rate, { autoTrimSilence, voiceSpeed, changeTempo }) {
+  const { duration, speech } = analyzeVoice(upload, rate);
+  const cuts = autoTrimSilence && speech.length ? findCuts(speech, duration) : [];
+  const trimmed = cuts.length ? cutOut(upload, rate, cuts) : upload;
+  const samples = voiceSpeed === 1 ? trimmed : await changeTempo(trimmed, voiceSpeed);
+  const pace = samples.length / trimmed.length;
+  const timeOf = (time) => (time - cuts.reduce((sum, [from, to]) => sum + clamp(time - from, 0, to - from), 0)) * pace;
+  return {
+    ...analyzeVoice(samples, rate),
+    // Measured before the cuts: the short pauses that are left would be taken for parts of words.
+    speech: speech.map((range) => range.map(timeOf)),
+    samples, timeOf, source: { duration, speech },
+  };
+}
+
 /**
  * Decides which files belong to which parts: [{ parts: [1], files: ['part1.mp3'] }]. Parts
  * may name their own `voiceover`. Otherwise names like part2.mp3 decide, then the order, and
