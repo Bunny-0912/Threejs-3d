@@ -505,12 +505,24 @@ const PROPS = {
     shine(k, w / 2, h / 2, [w / 4, 0, glass + 0.02]);
     k.box([0.08, h, 0.06], [0, 0, glass + 0.03], p.trim, { ink: 0.012, r: 0 });
     k.box([w, 0.08, 0.06], [0, h / 2, glass + 0.03], p.trim, { ink: 0.012, r: 0 });
-    k.box([w + 0.7, 0.13, 0.46], [0, -t - 0.13, 0.18], p.trim);
+    // Behind curtains, the sill is too shallow to poke through them.
+    k.box([w + 0.7, 0.13, curtains ? 0.14 : 0.46], [0, -t - 0.13, curtains ? 0.07 : 0.18], p.trim);
     if (flowers) {
       k.box([w + 0.2, 0.42, 0.5], [0, -t - 0.55, 0.3], p.wood);
-      for (let x = -w / 2 + 0.15, i = 0; x < w / 2; x += 0.3, i += 1) {
-        k.ball([0.19, 0.16, 0.19], [x, -t - 0.08, 0.36], LEAF);
-        k.ball([0.1, 0.1, 0.1], [x, 0.03 - t, 0.46], ['#FF8FB1', GOLD, RED][i % 3]);
+      // Two rows of leaves, a few that hang over the front, and flowers on stems.
+      const top = -t - 0.13;
+      const colors = ['#FF8FB1', GOLD, RED, '#FFFFFF', '#B78CF2'];
+      for (let x = -w / 2, i = 0; x <= w / 2 + 0.01; x += w / 7, i += 1) {
+        k.ball([0.17, 0.17, 0.14], [x, top + 0.05, 0.22], darker(LEAF, 0.15));
+        k.ball([0.16, 0.14, 0.14], [x, top + 0.02, 0.44], LEAF);
+        if (i % 3 === 1) k.ball([0.1, 0.17, 0.05], [x, top - 0.14, 0.57], LEAF);
+        const [y, z] = i % 2 ? [top + 0.42, 0.24] : [top + 0.27, 0.46];
+        k.rod([x, top, z], [x, y, z], 0.018, darker(LEAF, 0.15), { ink: 0, sides: 5 });
+        for (let petal = 0; petal < 5; petal += 1) {
+          const angle = (petal / 5) * TAU;
+          k.ball([0.055, 0.055, 0.03], [x + Math.sin(angle) * 0.065, y + Math.cos(angle) * 0.065, z], colors[i % 5], { ink: 0.01, sides: 8 });
+        }
+        k.ball([0.04, 0.04, 0.03], [x, y, z + 0.03], i % 5 === 1 ? '#FF9F45' : GOLD, { ink: 0, sides: 8 });
       }
     }
     if (!curtains) return;
@@ -520,8 +532,11 @@ const PROPS = {
     for (const side of [-1, 1]) {
       k.ball([0.1, 0.1, 0.1], [side * reach, rod, 0.34], DARK);
       k.rod([side * (reach - 0.12), rod, 0], [side * (reach - 0.12), rod, 0.34], 0.035, DARK);
-      for (let i = 0; i < 4; i += 1) k.cyl([0.1, 0.13, h + 0.95], [side * (w / 2 - 0.06 + i * 0.17), -0.5, 0.24 + (i % 2) * 0.08], i % 2 ? darker(curtains, 0.1) : curtains, { sides: 10 });
-      k.box([0.68, 0.1, 0.3], [side * (w / 2 + 0.2), h * 0.3, 0.3], GOLD);
+      for (let i = 0; i < 4; i += 1) k.cyl([0.125, 0.13, h + 0.95], [side * (w / 2 - 0.06 + i * 0.17), -0.5, 0.3 + (i % 2) * 0.08], i % 2 ? darker(curtains, 0.1) : curtains, { sides: 12 });
+      // One outline around the whole curtain, which no fold can break.
+      const size = [0.77 + 2 * INK.wall, h + 0.95 + 2 * INK.wall, 0.34];
+      k.push('ink', new THREE.BoxGeometry(...size), new THREE.Matrix4().setPosition(side * (w / 2 + 0.195), (h + 0.95) / 2 - 0.5, 0.33));
+      k.box([0.8, 0.1, 0.34], [side * (w / 2 + 0.195), h * 0.3, 0.36], GOLD);
     }
   },
   /** (wall) */
@@ -863,23 +878,28 @@ const PROPS = {
     }
   },
   /** (wall) */
-  poster({ k, p, color }) {
-    k.box([1.5, 2, 0.03], [0, 0, 0.02], color);
-    k.ball([0.45, 0.45, 0.01], [0, 1.15, 0.045], GOLD, { ink: 0 });
-    k.box([0.24, 0.75, 0.02], [0, 0.72, 0.05], PAPER, { r: 0.1 });
-    for (const x of [-0.2, 0.2]) k.box([0.14, 0.3, 0.02], [x, 0.65, 0.05], p.a, { r: 0.04 });
-    k.text('GO', [0, 0.15, 0.045], 0.07, '#FFFFFF');
+  poster({ k, p, color, size = 1 }) {
+    k.within(new THREE.Matrix4().makeScale(size, size, 1), () => {
+      k.box([1.5, 2, 0.03], [0, 0, 0.02], color);
+      k.ball([0.45, 0.45, 0.01], [0, 1.15, 0.045], GOLD, { ink: 0 });
+      k.box([0.24, 0.75, 0.02], [0, 0.72, 0.05], PAPER, { r: 0.1 });
+      for (const x of [-0.2, 0.2]) k.box([0.14, 0.3, 0.02], [x, 0.65, 0.05], p.a, { r: 0.04 });
+      k.text('GO', [0, 0.15, 0.045], 0.07, '#FFFFFF');
+    });
   },
 
   /* Garage */
   /** (wall) Rolls up into the box above it. */
   garage_door({ k, color = '#D8CDB8', w = 6 }) {
     const h = TALL;
-    for (const side of [-1, 1]) k.box([0.22, h + 0.2, 0.2], [side * (w / 2 + 0.11), 0, 0.08], DARK, { layer: 'wall' });
-    k.box([w + 0.5, 0.55, 0.5], [0, h, 0.25], STEEL, { layer: 'wall' });
-    for (let i = 0; i < 8; i += 1) k.box([w, h / 8 - 0.02, 0.1], [0, (i * h) / 8, 0.06], i % 2 ? color : darker(color, 0.06), { layer: 'wall', r: 0.05 });
-    for (const x of [-0.36, -0.12, 0.12, 0.36]) k.box([w * 0.18, 0.5, 0.04], [x * w, h * 0.77, 0.12], '#BFE6F5', { layer: 'wall', r: 0 });
-    k.box([0.7, 0.12, 0.1], [0, 0.5, 0.16], DARK);
+    const wall = { layer: 'wall' };
+    // The shutter is inside its opening in the wall, and a thick frame stands out around it.
+    for (const side of [-1, 1]) k.box([0.34, h + 0.1, 0.5], [side * (w / 2 + 0.17), 0, 0.09], DARK, wall);
+    k.box([w + 0.74, 0.55, 0.6], [0, h, 0.2], STEEL, wall);
+    k.box([w, h, 0.04], [0, 0, -0.16], darker(color, 0.5), { ...wall, ink: 0, r: 0 });
+    for (let i = 0; i < 8; i += 1) k.box([w, h / 8 - 0.02, 0.1], [0, (i * h) / 8, -0.06], i % 2 ? color : darker(color, 0.06), { ...wall, r: 0.05 });
+    for (const x of [-0.36, -0.12, 0.12, 0.36]) k.box([w * 0.18, 0.5, 0.04], [x * w, h * 0.77, 0], '#BFE6F5', { ...wall, r: 0 });
+    k.box([0.7, 0.12, 0.1], [0, 0.5, 0.04], DARK);
   },
   /** (wall) */
   workbench({ k, p, color = p.wood, w = 3.4 }) {
@@ -1844,7 +1864,13 @@ function buildDoor(c, materials, { x = ROOM.door, y = 0, style = 'panel', color 
     inset(0.75, 1.9, -w * side, 2.5, lighter(color, 0.2));
     inset(0.75, 1.5, -w * side, 0.45, lighter(color, 0.2));
   }
-  for (const at of [0.6, 2.4, 4.2]) leaf.cyl([0.05, 0.05, 0.3], [-0.03, at, -thick], METAL, { layer: 'wall' });
+  // Hinge plates, and the lock's plate on both faces. All of it is on the leaf, so it swings along.
+  for (const at of [0.6, 2.4, 4.2]) leaf.box([0.14, 0.34, 0.03], [-0.12, at, -thick - 0.01], METAL, { layer: 'wall', r: 0.01 });
+  const grip = DOOR_ACTION.handleY * RIG.scale;
+  for (const z of [-thick - 0.02, 0.02]) {
+    leaf.box([0.2, 0.86, 0.03], [-DOOR.handle, grip - 0.5, z], lighter(METAL, 0.25), { layer: 'wall', r: 0.01 });
+    leaf.dial(0.035, 0.04, [-DOOR.handle, grip - 0.32, z], DARK, { layer: 'wall', ink: 0, sides: 10 });
+  }
 
   const lever = new Kit();
   lever.rod([0, 0, 0], [0, 0, DOOR.grip - thick], 0.035, METAL, { layer: 'wall' });
@@ -1856,7 +1882,7 @@ function buildDoor(c, materials, { x = ROOM.door, y = 0, style = 'panel', color 
   const pivot = new THREE.Group();
   pivot.name = 'doorPivot';
   const handle = lever.bake(materials);
-  handle.position.set(-DOOR.handle, DOOR_ACTION.handleY * RIG.scale, -DOOR.grip);
+  handle.position.set(-DOOR.handle, grip, -DOOR.grip);
   pivot.add(leaf.bake(materials), handle);
   object.add(pivot);
   return { object, pivot, handle };
@@ -1864,9 +1890,10 @@ function buildDoor(c, materials, { x = ROOM.door, y = 0, style = 'panel', color 
 
 /**
  * Four-square walls with an unbroken outline, a ceiling with a trim, and a door on the left
- * of the back wall. `windows` are [{ x, y, w, h, curtains }], also in the back wall.
+ * of the back wall. `windows` are [{ x, y, w, h, curtains }], also in the back wall,
+ * and `opening` is [from, to, top] of a hole in it that reaches the floor.
  */
-function buildRoom(c, { lines = 'planks', panel, tiled = false, windows = [], door = {} } = {}) {
+function buildRoom(c, { lines = 'planks', panel, tiled = false, windows = [], opening, door = {} } = {}) {
   const { k, p, place, setDoor } = c;
   const { left, right, back, front, height, overlap, door: doorX } = ROOM;
   const width = right - left;
@@ -1877,18 +1904,25 @@ function buildRoom(c, { lines = 'planks', panel, tiled = false, windows = [], do
 
   k.at(start, 0, back, 0, () => k.wall(width + 2 * overlap, height, p.wall, {
     door: [doorway[0] - start, doorway[1] - start, DOOR.height],
-    windows: windows.map(({ x, y, w, h }) => [x - w / 2 - start, x + w / 2 - start, y, y + h]),
+    windows: [
+      ...windows.map(({ x, y, w, h }) => [x - w / 2 - start, x + w / 2 - start, y, y + h]),
+      ...(opening ? [[opening[0] - start, opening[1] - start, 0.005, opening[2]]] : []),
+    ],
   }));
-  const side = mix(p.wall, '#FFFFFF', 0.08);
+  // The side walls are about 6% darker than the back wall, so the corners have depth.
+  const shade = (color) => `#${new THREE.Color(color).multiplyScalar(0.94 ** 2.2).getHexString()}`;
+  const side = shade(p.wall);
   k.at(left, 0, front, Math.PI / 2, () => k.wall(depth, height, side));
   k.at(right, 0, back - overlap, -Math.PI / 2, () => k.wall(depth, height, side));
   k.box([width + 0.7, 0.3, depth + 0.35], [0, height, (front + back) / 2], lighter(p.wall, 0.55), { ...flat, ink: INK.wall });
 
   // Strips along the walls, which leave the doorway free.
   const strip = (h, d, y, color, ink, doors) => {
-    const parts = doors ? [[left, doorway[0] - 0.2], [doorway[1] + 0.2, right]] : [[left, right]];
+    const end = doorway[1] + 0.2;
+    const beside = opening ? [[end, opening[0]], [opening[1], right]] : [[end, right]];
+    const parts = doors ? [[left, doorway[0] - 0.2], ...beside] : [[left, right]];
     for (const [from, to] of parts) k.box([to - from, h, d], [(from + to) / 2, y, back + d / 2], color, { ...flat, ink });
-    for (const edge of [-1, 1]) k.box([d, h, front - back], [edge * (right - d / 2), y, (front + back) / 2], color, { ...flat, ink });
+    for (const edge of [-1, 1]) k.box([d, h, front - back], [edge * (right - d / 2), y, (front + back) / 2], color === panel ? shade(color) : color, { ...flat, ink });
   };
   if (panel) {
     strip(1.5, 0.03, 0, panel, 0, true);
@@ -2017,10 +2051,10 @@ const DESK_CHAIR = DESK_SEAT - SEAT_DEPTH / 2;
 /** The street of city_street: two lanes between curbs, and the far one's middle. */
 const STREET = { near: -2.8, far: -13.2, lane: -10.6, curb: 0.15, shops: -16.4 };
 
-/** A desk whose user faces the camera, with a chair. */
-function workplace({ place, setSeat }, type, x, z, { chair = 'chair', color } = {}) {
+/** A desk whose user faces the camera, with a chair, moved `tuck` closer to the camera. */
+function workplace({ place, setSeat }, type, x, z, { chair = 'chair', color, tuck = 0 } = {}) {
   place(type, x, z);
-  place(chair, x, z + DESK_CHAIR, 0, { color });
+  place(chair, x, z + DESK_CHAIR + tuck, 0, { color });
   setSeat(x, z + DESK_SEAT, 0, { desk: true });
 }
 
@@ -2037,7 +2071,7 @@ const LOCATIONS = {
       const { p, place, setSeat, dice } = c;
       buildRoom(c, { panel: darker(p.wall, 0.12), windows: [{ x: 0.6, y: 3, w: 2.4, h: 2.3, curtains: p.b }] });
       place('side_table', -2.8, BACK + 0.6);
-      place('picture', -2.85, BACK, 0, { y: 3.1, w: 1.1, h: 1.3, color: p.d });
+      place('picture', -3.22, BACK, 0, { y: 3.1, w: 1.1, h: 1.3, color: p.d });
       place('sofa', 0.6, BACK, 0, { w: 4.2, color: p.a });
       setSeat(0.6 - 0.8, BACK + SEAT_DEPTH, 0);
       place('rug', 0.6, -3.1, 0, { color: p.b, w: 6.4, d: 4, round: dice.chance(0.5) });
@@ -2069,8 +2103,8 @@ const LOCATIONS = {
       place('toaster', -1.9, BACK + 1, 0.15, { y: TABLE, color: p.c });
       place('coffee_maker', 4.3, BACK + 1, 0, { y: TABLE });
       place('dining_table', 4.3, -0.7, 0, { w: 3.4 });
-      for (const x of [-0.85, 0.85]) place('chair', 4.3 + x, -0.7 + DESK_CHAIR, 0, { color: p.d });
-      setSeat(4.3 - 0.85, -0.7 + DESK_SEAT, 0, { desk: true });
+      for (const x of [-0.85, 0.85]) place('chair', 4.3 + x, -1.1 + DESK_CHAIR, 0, { color: p.d });
+      setSeat(4.3 - 0.85, -1.1 + DESK_SEAT, 0, { desk: true, reach: 0.3 });
       place('pendant_lamp', 4.3, -0.9, 0, { y: 4.9, color: p.b });
       place('plant', -5.4, -2, 0, { color: p.e });
       place('switches', -3.62, BACK);
@@ -2084,9 +2118,9 @@ const LOCATIONS = {
       place('nightstand', -2.6, BACK);
       place('bed', 0.9, BACK, 0, { color: p.a });
       setBed(0.9, BACK + 1.6);
-      place('poster', 2.5, BACK, 0, { y: 3.2, color: p.b });
+      place('poster', -3.24, BACK, 0, { y: 3.1, color: p.b, size: 0.76 }); // Between the door and the curtains.
       place('wardrobe', 5.05, BACK);
-      workplace(c, 'study_desk', 4.9, -1.5, { color: p.d });
+      workplace(c, 'study_desk', 4.9, -1.5, { color: p.d, tuck: 0.55 });
       place('rug', -0.4, -1.5, 0, { color: p.e, w: 5, d: 3.2, round: true });
       place('plant', -5.4, -2, 0, { color: p.b });
       place('switches', -3.75, BACK);
@@ -2116,8 +2150,8 @@ const LOCATIONS = {
       k.rod([6.9, 0.35, BACK + 0.2], [6.9, 0.14, BACK + 0.7], 0.1, PAPER, { layer: 'wall' });
 
       // The porch, with steps down to the path.
-      const [w, deep] = [7.2, 3];
-      const porch = door + 0.8; // Wider on the right, where the camera looks at the door from.
+      const [w, deep] = [7.7, 3];
+      const porch = door + 1.05; // Wider on the right, where the camera looks at the door from.
       k.box([w, step, deep], [porch, 0, BACK + deep / 2], p.wood, { layer: 'floor', r: 0.02 });
       for (let x = -w / 2 + 0.7; x < w / 2; x += 0.7) k.box([0.03, 0.005, deep], [porch + x, step, BACK + deep / 2], darker(p.wood, 0.25), { ink: 0, r: 0, layer: 'floor' });
       k.box([3, step / 2, 0.6], [door, 0, BACK + deep + 0.3], lighter(p.wood, 0.15), { layer: 'floor', r: 0.02 });
@@ -2160,7 +2194,7 @@ const LOCATIONS = {
     label: 'Garage', kind: 'workshop', lamps: [[-0.7, 5, -3.6], [4.6, 5, -3.4]],
     build(c) {
       const { k, p, place } = c;
-      buildRoom(c, { lines: 'tiles', panel: darker(p.wall, 0.14), door: { color: p.b } });
+      buildRoom(c, { lines: 'tiles', panel: darker(p.wall, 0.14), door: { color: p.b }, opening: [2.1, 7.1, TALL] });
       place('workbench', -0.9, BACK, 0, { w: 3.8 });
       place('tool_rack', -0.9, BACK, 0, { y: 2.9, w: 3.6 });
       place('garage_door', 4.6, BACK, 0, { w: 5 });
@@ -2182,15 +2216,16 @@ const LOCATIONS = {
       buildRoom(c, { panel: darker(p.wall, 0.12), door: { style: 'school', color: p.b } });
       place('sign', ROOM.door, BACK, 0, { y: 5.1, words: 'ROOM 101', size: 0.05, color: DARK });
       place('whiteboard', 0.3, BACK, 0, { y: 2.6, w: 6 });
-      place('us_flag', 3.55, BACK, 0, { y: 3.7 });
+      place('us_flag', 3.9, BACK, 0, { y: 3.7 });
       place('calendar', 4.3, BACK, 0, { y: 2.5, color: p.a });
       place('wall_map', 6.1, BACK, 0, { y: 2.9 });
-      place('clock', 6.3, BACK, 0, { y: 4.75 });
+      place('clock', 6.65, BACK, 0, { y: 4.75 });
       workplace(c, 'teacher_desk', 4.7, -3.3, { color: p.a });
-      // The class looks at the whiteboard.
-      place('student_desk', -6.55, -2.7, Math.PI, { color: p.b });
-      place('student_desk', -4.35, -2.7, Math.PI, { color: p.b });
-      place('student_desk', -6.55, 1.4, Math.PI, { color: p.b });
+      // The class is turned toward the whiteboard.
+      const turn = Math.PI - 0.3;
+      place('student_desk', -6.05, -2.3, turn, { color: p.b });
+      place('student_desk', -3.9, -2.3, turn, { color: p.b });
+      place('student_desk', -6.05, 1.4, turn, { color: p.b });
       place('switches', -3.55, BACK);
     },
   },
@@ -2728,8 +2763,8 @@ export function createEnvironment() {
         door = { ...buildDoor(c, materials, spec), x: spec.x ?? ROOM.door, y: spec.y ?? 0 };
       },
       /** `x` and `z` are the middle of the seat's front edge. */
-      setSeat(x, z, rotationY, { y = 0, desk = false } = {}) {
-        seat = { position: new THREE.Vector3(x, SEAT + y, z), rotationY, desk };
+      setSeat(x, z, rotationY, { y = 0, desk = false, reach } = {}) {
+        seat = { position: new THREE.Vector3(x, SEAT + y, z), rotationY, desk, reach };
       },
       /** `x` and `z` are the middle of the bed, whose head is at -x. */
       setBed(x, z) {
@@ -2883,7 +2918,7 @@ export function createEnvironment() {
     /** Poses a hero for sit, stand or write on the set's own seat. Returns where he is. */
     useSeat(hero, name, time) {
       const tall = RIG.scale * hero.height;
-      const { position: edge, rotationY: turn } = seat;
+      const { position: edge, rotationY: turn, reach = 0 } = seat; // `reach` is for a desk further away.
       const base = edge.y - SEAT;
       const forward = new THREE.Vector3(Math.sin(turn), 0, Math.cos(turn));
       const root = edge.clone().addScaledVector(forward, 0.2).setY(base);
@@ -2892,10 +2927,12 @@ export function createEnvironment() {
         // The desk is higher above the seat than in the action's own props.
         const lean = 0.2;
         const raise = (TABLE - SEAT) / tall - 0.41;
+        const stoop = 0.5; // How far his shoulders are bent over the desk.
+        const further = reach / tall;
         const { leftY, leftZ, rightY, rightZ } = actionPose(name, time);
         Object.assign(pose, {
-          leftY: leftY + raise * Math.cos(lean), leftZ: leftZ - raise * Math.sin(lean),
-          rightY: rightY + raise * Math.cos(lean), rightZ: rightZ - raise * Math.sin(lean),
+          leftY: leftY + raise * Math.cos(lean) + further * Math.sin(stoop), leftZ: leftZ - raise * Math.sin(lean) + further * Math.cos(stoop),
+          rightY: rightY + raise * Math.cos(lean) + further * Math.sin(stoop), rightZ: rightZ - raise * Math.sin(lean) + further * Math.cos(stoop),
         });
       }
       hero.setAction(name, time, pose);
@@ -2906,7 +2943,7 @@ export function createEnvironment() {
       if (name === 'write') {
         holdPen(hero, (TABLE + base - hero.object.position.y) / tall);
         paper.visible = true;
-        paper.position.copy(root).addScaledVector(forward, 0.5).setY(TABLE + base);
+        paper.position.copy(root).addScaledVector(forward, 0.5 + reach).setY(TABLE + base);
         paper.rotation.y = turn;
       }
       // Seats that face the side are seen from there.
