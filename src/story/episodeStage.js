@@ -3,7 +3,7 @@ import { applyCamera, cameraAt, EYE_LEVEL } from '../camera/cameraDirector.js';
 import { createDepthOfField } from '../camera/depthOfField.js';
 import { setHairPreview } from '../engine/characterSystem/characterPresets.js';
 import { actionPose, createHeroCharacter, HERO_ACTIONS } from '../engine/characterSystem/heroCharacter.js';
-import { createToonLights } from '../engine/characterSystem/toon.js';
+import { createToonLights, lightSkin } from '../engine/characterSystem/toon.js';
 import { createVehicle, driveVehicle, leaveVehicle, VEHICLE_SCALE } from '../props/vehicles.js';
 import { createClouds, SKY_FAR, STAGE } from '../scene/demoScene.js';
 import { createEnvironment } from '../scenes/environments.js';
@@ -115,6 +115,7 @@ function createEpisodeScene(timeline, mouth) {
     env.paintFloor(floor.material);
     ambient.color.copy(look.ambient);
     sun.color.copy(look.sun);
+    lightSkin(look.skin, look.ambient, look.sun);
     clouds.visible = !active;
     const [x, y, z] = look.sunAt ?? STAGE.sun;
     sun.position.set(x + centerX, y, z);

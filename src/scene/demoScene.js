@@ -11,7 +11,7 @@ import {
   createVehicle, driveVehicle, frameBox, leaveVehicle, VEHICLE_SECTIONS, VEHICLES, vehicleAngle,
 } from '../props/vehicles.js';
 import { createEnvironment, ENVIRONMENT_SECTIONS, OPEN_FIELD, TIMES_OF_DAY } from '../scenes/environments.js';
-import { blobGeometry, createToonLights, toonMaterial, toonMesh } from '../engine/characterSystem/toon.js';
+import { blobGeometry, createToonLights, lightSkin, toonMaterial, toonMesh } from '../engine/characterSystem/toon.js';
 
 const BACKDROP = '#b9dcf2';
 const FOV = 28;
@@ -221,6 +221,7 @@ export function createDemoScene() {
     env.paintFloor(floor.material);
     ambient.color.copy(look.ambient);
     sun.color.copy(look.sun);
+    lightSkin(look.skin, look.ambient, look.sun);
 
     Object.assign(camera, { fov: FOV, near: STAGE.near, far: set ? SKY_FAR : STAGE.far });
     camera.updateProjectionMatrix();

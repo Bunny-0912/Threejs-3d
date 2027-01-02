@@ -67,38 +67,38 @@ export function createDice(text, part = null) {
 /*
  * `shade` is what surfaces get out of the light and `sun` the main light. `lamp` is the
  * strength of up to two warm lamps, which make pools of light around them. Together they
- * stay near 1, which shows colors unchanged and keeps white heads white.
+ * stay near 1, which shows colors unchanged. `skin` is how white skin looks in that light.
  */
 export const LIGHTING = {
   field: {
-    day: { shade: [0.58, 0.57, 0.68], sun: [0.42, 0.43, 0.32] },
-    sunset: { shade: [0.6, 0.5, 0.58], sun: [0.4, 0.33, 0.2] },
-    night: { shade: [0.4, 0.44, 0.68], sun: [0.25, 0.27, 0.27] },
+    day: { shade: [0.58, 0.57, 0.68], sun: [0.42, 0.43, 0.32], skin: '#FFFFFF' },
+    sunset: { shade: [0.6, 0.5, 0.58], sun: [0.4, 0.33, 0.2], skin: '#FFF0E4' },
+    night: { shade: [0.4, 0.44, 0.68], sun: [0.25, 0.27, 0.27], skin: '#D3D9FF' },
   },
   sunny: {
-    day: { shade: [0.5, 0.52, 0.66], sun: [0.54, 0.5, 0.34], lamp: 0 },
-    sunset: { shade: [0.55, 0.44, 0.54], sun: [0.48, 0.34, 0.16], lamp: 0.08 },
-    night: { shade: [0.34, 0.38, 0.62], sun: [0.24, 0.27, 0.3], lamp: 0.3 },
+    day: { shade: [0.5, 0.52, 0.66], sun: [0.54, 0.5, 0.34], lamp: 0, skin: '#FFFFFF' },
+    sunset: { shade: [0.55, 0.44, 0.54], sun: [0.48, 0.34, 0.16], lamp: 0.08, skin: '#FFF0E2' },
+    night: { shade: [0.34, 0.38, 0.62], sun: [0.24, 0.27, 0.3], lamp: 0.3, skin: '#CDD4FF' },
   },
   cozy: {
-    day: { shade: [0.62, 0.59, 0.62], sun: [0.4, 0.39, 0.33], lamp: 0 },
-    sunset: { shade: [0.6, 0.49, 0.5], sun: [0.38, 0.3, 0.18], lamp: 0.12 },
-    night: { shade: [0.47, 0.43, 0.53], sun: [0.26, 0.24, 0.2], lamp: 0.34 },
+    day: { shade: [0.62, 0.59, 0.62], sun: [0.4, 0.39, 0.33], lamp: 0, skin: '#FBF1EE' },
+    sunset: { shade: [0.6, 0.49, 0.5], sun: [0.38, 0.3, 0.18], lamp: 0.12, skin: '#FFEFE2' },
+    night: { shade: [0.47, 0.43, 0.53], sun: [0.26, 0.24, 0.2], lamp: 0.34, skin: '#E3DAEE' },
   },
   crisp: {
-    day: { shade: [0.62, 0.63, 0.69], sun: [0.39, 0.37, 0.3], lamp: 0 },
-    sunset: { shade: [0.62, 0.53, 0.56], sun: [0.37, 0.3, 0.2], lamp: 0.06 },
-    night: { shade: [0.5, 0.54, 0.68], sun: [0.27, 0.26, 0.24], lamp: 0.2 },
+    day: { shade: [0.62, 0.63, 0.69], sun: [0.39, 0.37, 0.3], lamp: 0, skin: '#F9F4F8' },
+    sunset: { shade: [0.62, 0.53, 0.56], sun: [0.37, 0.3, 0.2], lamp: 0.06, skin: '#FDEFE8' },
+    night: { shade: [0.5, 0.54, 0.68], sun: [0.27, 0.26, 0.24], lamp: 0.2, skin: '#DADDF7' },
   },
   workshop: {
-    day: { shade: [0.5, 0.48, 0.56], sun: [0.34, 0.32, 0.28], lamp: 0.24 },
-    sunset: { shade: [0.5, 0.42, 0.48], sun: [0.32, 0.26, 0.18], lamp: 0.26 },
-    night: { shade: [0.38, 0.38, 0.52], sun: [0.22, 0.22, 0.22], lamp: 0.4 },
+    day: { shade: [0.5, 0.48, 0.56], sun: [0.34, 0.32, 0.28], lamp: 0.24, skin: '#F3EAEE' },
+    sunset: { shade: [0.5, 0.42, 0.48], sun: [0.32, 0.26, 0.18], lamp: 0.26, skin: '#F9E8DE' },
+    night: { shade: [0.38, 0.38, 0.52], sun: [0.22, 0.22, 0.22], lamp: 0.4, skin: '#D6D5F0' },
   },
   cinema: {
-    day: { shade: [0.5, 0.45, 0.6], sun: [0.28, 0.27, 0.3], lamp: 0.2 },
-    sunset: { shade: [0.49, 0.43, 0.58], sun: [0.28, 0.25, 0.27], lamp: 0.2 },
-    night: { shade: [0.44, 0.42, 0.6], sun: [0.26, 0.26, 0.3], lamp: 0.22 },
+    day: { shade: [0.5, 0.45, 0.6], sun: [0.28, 0.27, 0.3], lamp: 0.2, skin: '#E0D7EE' },
+    sunset: { shade: [0.49, 0.43, 0.58], sun: [0.28, 0.25, 0.27], lamp: 0.2, skin: '#E2D5E8' },
+    night: { shade: [0.44, 0.42, 0.6], sun: [0.26, 0.26, 0.3], lamp: 0.22, skin: '#D5CFF0' },
   },
 };
 export const LAMP_COLOR = [1, 0.84, 0.5];

@@ -209,9 +209,9 @@ export function createEnvironment() {
   }
 
   function lookOf(kind, time, { ground, indoor, backdrop }) {
-    const { shade, sun } = LIGHTING[kind][time];
+    const { shade, sun, skin } = LIGHTING[kind][time];
     return {
-      ambient: new THREE.Color().setRGB(...shade), sun: new THREE.Color().setRGB(...sun),
+      ambient: new THREE.Color().setRGB(...shade), sun: new THREE.Color().setRGB(...sun), skin,
       ground, backdrop, indoor,
       fog: indoor ? [14, 90] : [24, 150], // Hazier the further away.
       sunAt: indoor ? SUN.indoor : SUN.outdoor,

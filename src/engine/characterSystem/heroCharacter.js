@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { characterPreset, DEFAULT_CHARACTER, LOOK_KEYS } from './characterPresets.js';
 import { createFaceTexture, DEFAULT_EXPRESSION, projectFaceUVs } from './faceTexture.js';
 import { createHeadwear } from './headwear.js';
-import { clothMaterial, blobGeometry, headMaterial, OUTLINE_COLOR, ribTexture, Sweep, toonMaterial, toonMesh, tubeGeometry } from './toon.js';
+import { clothMaterial, blobGeometry, headMaterial, OUTLINE_COLOR, ribTexture, skinMaterial, Sweep, toonMaterial, toonMesh, tubeGeometry } from './toon.js';
 
 /*
  * The 3D toon hero, and everyone else in characterPresets.js: they share his body, so what
@@ -253,7 +253,7 @@ export function createHeroCharacter(character = DEFAULT_CHARACTER, { life = { ..
   const preset = characterPreset(character, look);
   const body = flatLids === undefined ? preset : { ...preset, flatLids };
   const bodyScale = SCALE * body.height;
-  const skin = toonMaterial(body.skinColor);
+  const skin = skinMaterial(body.skinColor);
 
   const root = new THREE.Group();
   root.scale.set(bodyScale * body.width, bodyScale, bodyScale);

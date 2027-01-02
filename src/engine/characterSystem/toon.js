@@ -28,24 +28,65 @@ const banded = createRamp([0.49, 0.56, 0.6], [0.56, 0.86, 0.2], [0.24, 0.31, 0.2
 export const paintRamp = createRamp([0.12, 0.92]);
 /** Everything in full light: for the head, which paints its own shadow. */
 const bright = createRamp([-2, -1]);
-/** The shade on heads, '#DCD8F0' on pure white. */
-export const CRESCENT_COLOR = '#DCD8F0';
+/** For hands and bare arms and legs: softer than cloth, as skin is never dark. */
+const gentle = createRamp([-2, -1, 0.45], [0.49, 0.56, 0.4], [0.24, 0.31, 0.15]);
+
+/** The thin crescent on heads, and the soft shade towards their chin. Both on white skin. */
+export const CRESCENT_COLOR = '#CFC3EC';
+export const CHIN_COLOR = '#E2D8F0';
+
+/** What the scene's light makes of white skin, and its full strength. Shared by everybody in the picture. */
+const skinLight = { value: new THREE.Color(1, 1, 1) };
+const fullLight = { value: new THREE.Color(1, 1, 1) };
 
 /**
- * Paint for a round head: clean and bright, with one soft lavender crescent along the lower
- * edge. It belongs to the picture rather than the ball, so it stays put when the head turns.
+ * Before every picture: fully lit white skin shows as `color` in a scene lit by `ambient` and
+ * `sun`, however strong they are. So skin looks the same from every angle and in every shot of
+ * a place. Lamps only add a little of their warmth to it.
+ */
+export function lightSkin(color, ambient, sun) {
+  skinLight.value.set(color);
+  fullLight.value.copy(ambient).add(sun);
+}
+
+/** Puts skin in that light. `paint` is GLSL that may color `diffuseColor` first. */
+function inSkinLight(shader, uniforms, paint = '') {
+  Object.assign(shader.uniforms, { skinLight, fullLight }, uniforms);
+  const names = ['skinLight', 'fullLight', ...Object.keys(uniforms)];
+  shader.fragmentShader = `${names.map((name) => `uniform vec3 ${name};`).join('\n')}\n${shader.fragmentShader}`
+    .replace('#include <map_fragment>', `#include <map_fragment>\n${paint}`)
+    .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      vec3 skin = max(diffuseColor.rgb, vec3(0.001));
+      vec3 light = (reflectedLight.directDiffuse + reflectedLight.indirectDiffuse) / skin;
+      reflectedLight.directDiffuse = skin * (min(light / fullLight, 1.0) * skinLight + 0.15 * max(light - fullLight, 0.0));
+      reflectedLight.indirectDiffuse = vec3(0.0);`);
+}
+
+/** Paint for hands, arms and legs. */
+export function skinMaterial(color) {
+  const material = toonMaterial(color, { gradientMap: gentle });
+  material.onBeforeCompile = (shader) => inSkinLight(shader, {});
+  return material;
+}
+
+/**
+ * Paint for a round head: clean and bright, with a thin lavender crescent along the upper left
+ * edge and a soft shade towards the chin. They belong to the picture rather than the ball, so
+ * they stay put when the head turns, and look the same wherever in the picture it is.
  */
 export function headMaterial(map) {
   const material = toonMaterial('#FFFFFF', { map, gradientMap: bright });
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.crescent = { value: new THREE.Color(CRESCENT_COLOR) };
-    shader.fragmentShader = `uniform vec3 crescent;\n${shader.fragmentShader}`.replace(
-      '#include <map_fragment>',
-      `#include <map_fragment>
-      float fromLight = length(normalize(vNormal).xy - vec2(-0.13, 0.2));
-      diffuseColor.rgb *= mix(vec3(1.0), crescent, smoothstep(0.9, 0.98, fromLight));`,
-    );
-  };
+  material.onBeforeCompile = (shader) => inSkinLight(
+    shader,
+    { crescent: { value: new THREE.Color(CRESCENT_COLOR) }, chin: { value: new THREE.Color(CHIN_COLOR) } },
+    `// Where on the round outline: (0, 0) is its middle and 1 the edge, as the camera sees it.
+      vec3 ahead = normalize(vViewPosition);
+      vec3 aside = normalize(vec3(ahead.z, 0.0, -ahead.x));
+      vec2 onHead = vec2(dot(aside, normalize(vNormal)), dot(cross(ahead, aside), normalize(vNormal)));
+      float low = smoothstep(0.72, 1.22, length(onHead - vec2(-0.04, 0.3)));
+      float edge = smoothstep(0.945, 0.962, length(onHead - vec2(0.085, -0.085)));
+      diffuseColor.rgb *= mix(mix(vec3(1.0), chin, low), crescent, edge);`,
+  );
   return material;
 }
 
